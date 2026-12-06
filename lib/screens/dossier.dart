@@ -42,7 +42,9 @@ class DossierPage extends StatelessWidget {
     final photos = st.photosOf(car.id);
     final off = build.where((b) => b.place == 'Off the car').length;
     final openJobs = openWork(st.wishOf(car.id), st.notesOf(car.id));
-    final changed = car.spec.where((l) => l.changed).length;
+    final changed = car.spec
+        .where((l) => l.changed && l.factory.isNotEmpty)
+        .length;
     final docs = st.docsOf(car.id);
     final today = DateTime.now();
     final soon = dueSoon(docs, today);
@@ -99,7 +101,7 @@ class DossierPage extends StatelessWidget {
         Icons.alt_route,
         'Factory vs now',
         changed == 0 ? 'No changes recorded' : '$changed modified',
-        () => openPage(context, SpecEditor(car: car)),
+        () => openPage(context, FactoryVsNowPage(carId: car.id)),
       ),
       (
         Icons.compare,
@@ -211,10 +213,7 @@ class _Stat extends StatelessWidget {
       children: [
         FittedBox(
           fit: BoxFit.scaleDown,
-          child: Text(
-            '$n',
-            style: PL.display(30),
-          ),
+          child: Text('$n', style: PL.display(30)),
         ),
         Text(
           label,
@@ -278,7 +277,9 @@ class IdPanel extends StatelessWidget {
     final drive = car.spec.where((l) => l.key == 'Drive').firstOrNull;
     final changedMech = [
       for (final l in car.spec)
-        if (l.changed && const ['Engine', 'Gearbox', 'Drive'].contains(l.key))
+        if (l.changed &&
+            l.factory.isNotEmpty &&
+            const ['Engine', 'Gearbox', 'Drive'].contains(l.key))
           l,
     ];
     final info = Column(
