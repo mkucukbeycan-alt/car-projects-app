@@ -1,0 +1,256 @@
+// Import a cost workbook: pick the file, check what was found against the
+// totals Excel saved, choose the car, write.
+import 'package:file_picker/file_picker.dart';
+import 'package:garage_money/garage_money.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../calc.dart';
+import '../format.dart';
+import '../importer.dart';
+import '../models.dart';
+import '../store.dart';
+import '../theme.dart';
+import '../widgets.dart';
+import 'car_page.dart';
+
+class ImportPage extends StatefulWidget {
+  final String? carId;
+  const ImportPage({super.key, this.carId});
+  @override
+  State<ImportPage> createState() => _ImportPageState();
+}
+
+class _ImportPageState extends State<ImportPage> {
+  ImportPlan? plan;
+  String? err;
+  bool busy = false;
+  String target = ''; // car id, '' = new car
+  final name = TextEditingController();
+  String currency = 'USD';
+
+  Future<void> _pick() async {
+    final f = await FilePicker.pickFile(
+      type: FileType.custom,
+      allowedExtensions: const ['xlsx'],
+    );
+    if (f == null) return;
+    try {
+      final p = parseWorkbook(f.name, await f.xFile.readAsBytes());
+      if (!mounted) return;
+      final st = StoreScope.of(context);
+      final same = st.cars.where((c) => c.importFile == p.fileName);
+      setState(() {
+        plan = p;
+        err = null;
+        target = widget.carId ?? (same.isEmpty ? '' : same.first.id);
+        name.text = p.fileName
+            .replaceAll(RegExp(r'\.xlsx$', caseSensitive: false), '')
+            .replaceAll('_', ' ');
+      });
+    } catch (e) {
+      setState(() {
+        plan = null;
+        err = e is FormatException ? e.message : 'Could not read this file: $e';
+      });
+    }
+  }
+
+  Future<void> _import() async {
+    final st = StoreScope.of(context);
+    final p = plan!;
+    if (target.isEmpty && name.text.trim().isEmpty) {
+      return snack(context, 'Name the new car.');
+    }
+    setState(() => busy = true);
+    final r = await st.applyImport(
+      p,
+      carId: target.isEmpty ? null : target,
+      newName: name.text.trim(),
+      currency: currency,
+    );
+    if (!mounted) return;
+    snack(
+      context,
+      'Imported ${r.costs} costs'
+      '${r.removed > 0 ? ', removed ${r.removed} no longer in the file' : ''}'
+      '${r.rates > 0 ? ', added ${r.rates} rate days' : ''}.',
+    );
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        builder: (_) => StoreScope(
+          store: st,
+          child: CarPage(carId: r.carId),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final st = StoreScope.of(context);
+    final p = plan;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Import Excel')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text(
+            'Reads the Harcamalar (costs), Bütçe (budget) and Kur (rates) '
+            'sheets. "Araç" is the purchase, "Bakım" tags are maintenance, '
+            'other tags such as V8 become projects, everything else is '
+            'restoration & upgrade. Importing the same file again updates the '
+            'imported rows; costs you added in the app stay.',
+            style: TextStyle(color: PL.muted),
+          ),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: busy ? null : _pick,
+            icon: const Icon(Icons.folder_open),
+            label: Text(
+              p == null ? 'Choose .xlsx file' : 'Choose another file',
+            ),
+          ),
+          if (err != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: Text(err!, style: const TextStyle(color: PL.red)),
+            ),
+          if (p != null) ..._preview(st, p),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _preview(Store st, ImportPlan p) {
+    // Check the sums with the file's own rates plus the ones already saved.
+    final rates = {
+      for (final r in st.rates) r.date: r,
+      for (final r in p.rates) r.date: r,
+    }.values.toList()..sort((a, b) => a.date.compareTo(b.date));
+    final m = Money(rates);
+    final car = Car('', {'faiz': p.faiz, 'stopaj': p.stopaj});
+    final costs = [for (final c in p.costs) Cost(c['id'], c)];
+    final t = carTotals(car, costs, const [], m);
+    final buy = p.purchase;
+    Widget check(String label, double app, double? xl) {
+      final ok = xl == null || (app - xl).abs() < 0.01;
+      return ListTile(
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        leading: Icon(
+          xl == null
+              ? Icons.remove
+              : ok
+              ? Icons.check_circle
+              : Icons.error,
+          color: xl == null
+              ? PL.muted
+              : ok
+              ? PL.green
+              : PL.orange,
+        ),
+        title: Text(label),
+        trailing: Text(
+          xl == null ? usd2(app) : '${usd2(app)}  ·  Excel ${usd2(xl)}',
+        ),
+      );
+    }
+
+    return [
+      const SectionTitle('What was found'),
+      Text(p.fileName, style: PL.heading(18)),
+      const SizedBox(height: 8),
+      Text(
+        '${p.costs.length} costs: ${p.count(CostType.restoration)} restoration & upgrade, '
+        '${p.count(CostType.maintenance)} maintenance, ${p.count(CostType.purchase)} purchase\n'
+        '${p.budgets.length} budget lines · ${p.rates.length} rate days'
+        '${p.faiz == null ? '' : ' · deposit interest ${nf(p.faiz! * 100, 0)}%'}'
+        '${p.projects.isEmpty ? '' : '\nProjects: ${p.projects.join(', ')}'}'
+        '${buy == null ? '' : '\nPurchase: ${amt(buy['tutar'], buy['pb'])} on ${fmtD(buy['tarih'])}'}',
+      ),
+      const SectionTitle('Check against Excel'),
+      check('Total in USD', t.all.usd, p.xlUsd),
+      if (p.xlEur != null)
+        ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(
+            (t.all.eur - p.xlEur!).abs() < 0.01
+                ? Icons.check_circle
+                : Icons.error,
+            color: (t.all.eur - p.xlEur!).abs() < 0.01 ? PL.green : PL.orange,
+          ),
+          title: const Text('Total in EUR'),
+          trailing: Text('${eur(t.all.eur)}  ·  Excel ${eur(p.xlEur)}'),
+        ),
+      for (final e in p.xlTagUsd.entries)
+        check(
+          'Tag ${e.key}',
+          e.key.toLowerCase() == 'bakım'
+              ? t.byType[CostType.maintenance]!.usd
+              : t.byProject[e.key]?.usd ?? 0,
+          e.value,
+        ),
+      if (t.undated > 0)
+        Text(
+          '${t.undated} cost(s) have no rate for their date yet.',
+          style: const TextStyle(color: PL.orange),
+        ),
+      for (final n in p.notes)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text('• $n', style: const TextStyle(color: PL.muted)),
+        ),
+      const SectionTitle('Into which car'),
+      DropdownButtonFormField<String>(
+        initialValue: target,
+        isExpanded: true,
+        items: [
+          const DropdownMenuItem(value: '', child: Text('A new car')),
+          for (final c in st.cars)
+            DropdownMenuItem(
+              value: c.id,
+              child: Text(
+                c.importFile.isEmpty
+                    ? c.title
+                    : '${c.title} (from ${c.importFile})',
+              ),
+            ),
+        ],
+        onChanged: (v) => setState(() => target = v ?? ''),
+      ),
+      if (target.isEmpty) ...[
+        TextField(
+          controller: name,
+          decoration: const InputDecoration(labelText: 'Name of the new car'),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            const Expanded(child: Text('Show its costs in')),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'USD', label: Text('USD')),
+                ButtonSegment(value: 'EUR', label: Text('EUR')),
+              ],
+              selected: {currency},
+              onSelectionChanged: (v) => setState(() => currency = v.first),
+            ),
+          ],
+        ),
+      ],
+      const SizedBox(height: 20),
+      FilledButton.icon(
+        onPressed: busy ? null : _import,
+        icon: busy
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.download_done),
+        label: const Text('Import'),
+      ),
+    ];
+  }
+}

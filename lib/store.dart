@@ -1,0 +1,288 @@
+// Live copy of the garage. Firestore keeps an offline copy on the phone, so
+// everything works without signal and syncs when back online.
+//
+// users/{uid}/garage/{carId}            the car
+// users/{uid}/garage/{carId}/costs/*    what was spent
+// users/{uid}/garage/{carId}/budget/*   what is planned (Bütçe)
+// users/{uid}/meta/kur                  exchange rates, shared with the
+//                                       diecast app (same Firebase project)
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:garage_money/garage_money.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'edit.dart';
+import 'importer.dart';
+import 'models.dart';
+
+class Store extends ChangeNotifier {
+  final String uid;
+  final FirebaseFirestore db;
+  Store(this.uid, {FirebaseFirestore? db})
+    : db = db ?? FirebaseFirestore.instance;
+
+  DocumentReference<Map<String, dynamic>> get root =>
+      db.collection('users').doc(uid);
+  CollectionReference<Map<String, dynamic>> get carsRef =>
+      root.collection('garage');
+  CollectionReference<Map<String, dynamic>> costsRef(String car) =>
+      carsRef.doc(car).collection('costs');
+  CollectionReference<Map<String, dynamic>> budgetRef(String car) =>
+      carsRef.doc(car).collection('budget');
+  DocumentReference<Map<String, dynamic>> metaRef(String id) =>
+      root.collection('meta').doc(id);
+
+  List<Car> cars = [];
+  final costs = <String, List<Cost>>{};
+  final budgets = <String, List<Budget>>{};
+  List<Rate> rates = [];
+  bool carsLoaded = false;
+  Object? error;
+
+  final _subs = <StreamSubscription>[];
+  final _carSubs = <String, List<StreamSubscription>>{};
+
+  Money get money => Money(rates);
+
+  Car? car(String id) {
+    for (final c in cars) {
+      if (c.id == id) return c;
+    }
+    return null;
+  }
+
+  List<Cost> costsOf(String car) => costs[car] ?? const [];
+  List<Budget> budgetOf(String car) => budgets[car] ?? const [];
+
+  void start() {
+    _subs.add(
+      carsRef.snapshots().listen((q) {
+        cars = q.docs.map((d) => Car(d.id, d.data())).toList()
+          ..sort((a, b) => a.ord.compareTo(b.ord));
+        _watchCars();
+        carsLoaded = true;
+        notifyListeners();
+      }, onError: _onError),
+    );
+    _subs.add(
+      metaRef('kur').snapshots().listen((d) {
+        final rows = (d.data()?['rows'] as List?) ?? const [];
+        rates = [
+          for (final r in rows)
+            if (r is Map && r['u'] is num && r['e'] is num)
+              Rate(
+                '${r['d']}',
+                (r['u'] as num).toDouble(),
+                (r['e'] as num).toDouble(),
+              ),
+        ]..sort((a, b) => a.date.compareTo(b.date));
+        notifyListeners();
+      }, onError: _onError),
+    );
+  }
+
+  /// One listener pair per car; there are only a handful of cars.
+  void _watchCars() {
+    final ids = cars.map((c) => c.id).toSet();
+    for (final gone in _carSubs.keys.where((k) => !ids.contains(k)).toList()) {
+      for (final s in _carSubs.remove(gone)!) {
+        s.cancel();
+      }
+      costs.remove(gone);
+      budgets.remove(gone);
+    }
+    for (final id in ids.where((k) => !_carSubs.containsKey(k))) {
+      _carSubs[id] = [
+        costsRef(id).snapshots().listen((q) {
+          costs[id] = q.docs.map((d) => Cost(d.id, d.data())).toList()
+            ..sort((a, b) => b.tarih.compareTo(a.tarih));
+          notifyListeners();
+        }, onError: _onError),
+        budgetRef(id).snapshots().listen((q) {
+          budgets[id] = q.docs.map((d) => Budget(d.id, d.data())).toList()
+            ..sort((a, b) => (a.no ?? 1 << 30).compareTo(b.no ?? 1 << 30));
+          notifyListeners();
+        }, onError: _onError),
+      ];
+    }
+  }
+
+  void _onError(Object e) {
+    error = e;
+    notifyListeners();
+  }
+
+  // ---------------- editing ----------------
+  // Writes are not awaited by the screens: Firestore applies them to the
+  // offline copy at once and syncs when there is signal.
+
+  String saveCar(Map<String, dynamic> data, {String? id}) {
+    final ref = id == null ? carsRef.doc() : carsRef.doc(id);
+    if (id == null) {
+      data['ord'] = cars.fold<num>(0, (m, c) => c.ord > m ? c.ord : m) + 1;
+      ref.set(clean(data)).catchError(_onError);
+    } else {
+      // Merge, so fields this form does not show (projects, import info)
+      // stay; emptied fields are removed.
+      ref
+          .set({
+            for (final e in data.entries)
+              e.key:
+                  e.value == null ||
+                      (e.value is String && e.value.trim().isEmpty)
+                  ? FieldValue.delete()
+                  : e.value is String
+                  ? e.value.trim()
+                  : e.value,
+          }, SetOptions(merge: true))
+          .catchError(_onError);
+    }
+    return ref.id;
+  }
+
+  /// Deletes the car with all its costs and budget lines.
+  Future<void> deleteCar(String id) async {
+    final refs = [
+      for (final c in costsOf(id)) costsRef(id).doc(c.id),
+      for (final b in budgetOf(id)) budgetRef(id).doc(b.id),
+      carsRef.doc(id),
+    ];
+    await _commit([for (final r in refs) (b) => b.delete(r)]);
+  }
+
+  String saveCost(String car, Map<String, dynamic> data, {String? id}) {
+    final ref = id == null ? costsRef(car).doc() : costsRef(car).doc(id);
+    ref.set(clean(data)).catchError(_onError);
+    return ref.id;
+  }
+
+  void deleteCost(String car, String id) =>
+      costsRef(car).doc(id).delete().catchError(_onError);
+
+  String saveBudget(String car, Map<String, dynamic> data, {String? id}) {
+    final ref = id == null ? budgetRef(car).doc() : budgetRef(car).doc(id);
+    ref.set(clean(data)).catchError(_onError);
+    return ref.id;
+  }
+
+  void deleteBudget(String car, String id) =>
+      budgetRef(car).doc(id).delete().catchError(_onError);
+
+  void saveRates(List<Rate> list) {
+    final rows = [
+      for (final r in list..sort((a, b) => a.date.compareTo(b.date)))
+        {'d': r.date, 'u': r.usd, 'e': r.eur},
+    ];
+    metaRef('kur').set({'rows': rows}).catchError(_onError);
+  }
+
+  /// Rates from [got] for days not saved yet. Never changes a saved day.
+  int addMissingRates(List<Rate> got) {
+    final have = {for (final r in rates) r.date: r};
+    var n = 0;
+    for (final r in got) {
+      if (have.containsKey(r.date)) continue;
+      have[r.date] = r;
+      n++;
+    }
+    if (n > 0) saveRates(have.values.toList());
+    return n;
+  }
+
+  /// Writes an Excel import into [carId], or into a new car when null.
+  /// Rows that came from an earlier import of the file are replaced; costs
+  /// and budget lines added in the app are left alone.
+  Future<ImportOutcome> applyImport(
+    ImportPlan p, {
+    String? carId,
+    String newName = '',
+    String currency = 'USD',
+  }) async {
+    final id = carId ?? carsRef.doc().id;
+    final old = car(id);
+    final costIds = {for (final c in p.costs) c['id'] as String};
+    final budgetIds = {for (final b in p.budgets) b['id'] as String};
+    final staleCosts = [
+      for (final c in costsOf(id))
+        if (c.src == 'xlsx' && !costIds.contains(c.id)) c.id,
+    ];
+    final staleBudget = [
+      for (final b in budgetOf(id))
+        if (b.src == 'xlsx' && !budgetIds.contains(b.id)) b.id,
+    ];
+    final ops = <void Function(WriteBatch)>[
+      (b) => b.set(carsRef.doc(id), {
+        if (old == null) ...{
+          'name': newName,
+          'currency': currency,
+          'status': CarStatus.garage.key,
+          'ord': cars.fold<num>(0, (m, c) => c.ord > m ? c.ord : m) + 1,
+        },
+        'faiz': ?p.faiz,
+        'stopaj': p.stopaj,
+        'projects': {...?old?.projects, ...p.projects}.toList(),
+        'importFile': p.fileName,
+        'importedAt': todayStr(),
+      }, SetOptions(merge: true)),
+      for (final c in p.costs)
+        (b) => b.set(costsRef(id).doc(c['id']), clean(c)),
+      for (final x in p.budgets)
+        (b) => b.set(budgetRef(id).doc(x['id']), clean(x)),
+      for (final s in staleCosts) (b) => b.delete(costsRef(id).doc(s)),
+      for (final s in staleBudget) (b) => b.delete(budgetRef(id).doc(s)),
+    ];
+    await _commit(ops);
+    final rates = addMissingRates(p.rates);
+    return ImportOutcome(id, p.costs.length, staleCosts.length, rates);
+  }
+
+  /// Runs [ops] in batches under Firestore's 500-write limit. Waits only for
+  /// the local write when offline, so it never hangs without signal.
+  Future<void> _commit(List<void Function(WriteBatch)> ops) async {
+    final futures = <Future<void>>[];
+    for (var i = 0; i < ops.length; i += 400) {
+      final b = db.batch();
+      for (final op in ops.skip(i).take(400)) {
+        op(b);
+      }
+      futures.add(b.commit());
+    }
+    // Firestore resolves commits only once the server confirms; offline the
+    // local copy already has them, so don't wait forever.
+    await Future.any([
+      Future.wait(futures),
+      Future.delayed(const Duration(seconds: 4)),
+    ]).catchError((Object e) => _onError(e));
+  }
+
+  @override
+  void dispose() {
+    for (final s in _subs) {
+      s.cancel();
+    }
+    for (final l in _carSubs.values) {
+      for (final s in l) {
+        s.cancel();
+      }
+    }
+    super.dispose();
+  }
+}
+
+class ImportOutcome {
+  final String carId;
+  final int costs;
+  final int removed;
+  final int rates;
+  const ImportOutcome(this.carId, this.costs, this.removed, this.rates);
+}
+
+/// Makes a [Store] available to the widget tree.
+class StoreScope extends InheritedNotifier<Store> {
+  const StoreScope({super.key, required Store store, required super.child})
+    : super(notifier: store);
+
+  static Store of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<StoreScope>()!.notifier!;
+}
