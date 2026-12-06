@@ -50,12 +50,13 @@ these paths: each user reads and writes only their own data.
    tests but builds no APK.
 2. **Secrets**: copy the `SIGNING_BUNDLE` secret from the diecast repo to this
    one so the APKs are signed with your key.
-3. **Web**: the browser version uses the diecast app's web config, so the
-   same Google sign-in works on `mkucukbeycan-alt.github.io`. Turn Pages on
-   once (Settings > Pages > Source: GitHub Actions); every push to `main`
-   then publishes https://mkucukbeycan-alt.github.io/car-projects-app/.
-   Pages on a private repo needs GitHub Pro. In Chrome, use the install
-   icon in the address bar to get a desktop window and icon.
+3. **Web**: the browser version is published with Firebase Hosting at
+   https://diecast-inventory-72605.web.app on every push to `main`. It uses
+   the diecast app's web config, so the same Google sign-in works. One-time
+   setup: Firebase console > Project settings > Service accounts > Generate
+   new private key; paste the whole JSON file into a repo secret named
+   `FIREBASE_SERVICE_ACCOUNT`. In Chrome, use the install icon in the
+   address bar to get a desktop window and icon.
 
 ## Checking an import against your own file
 
