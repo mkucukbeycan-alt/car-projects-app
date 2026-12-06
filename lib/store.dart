@@ -23,6 +23,7 @@ import 'package:material_ui/material_ui.dart';
 import 'edit.dart';
 import 'importer.dart';
 import 'models.dart';
+import 'changes.dart';
 import 'record.dart';
 
 class Store extends ChangeNotifier {
@@ -254,6 +255,12 @@ class Store extends ChangeNotifier {
 
   String saveCar(Map<String, dynamic> data, {String? id, bool isNew = false}) {
     final ref = id == null ? carsRef.doc() : carsRef.doc(id);
+    final old = id == null || isNew ? null : car(id);
+    if (old != null) {
+      for (final t in carChanges(old, data)) {
+        logChange(old.id, t, group: 'Car');
+      }
+    }
     if (id == null || isNew) {
       data['ord'] = cars.fold<num>(0, (m, c) => c.ord > m ? c.ord : m) + 1;
       ref.set(clean(data)).catchError(_onError);
@@ -274,6 +281,98 @@ class Store extends ChangeNotifier {
           .catchError(_onError);
     }
     return ref.id;
+  }
+
+  // ---------------- automatic history ----------------
+  // Every change to what is on a car is written to its notebook as a
+  // dated "Change" entry, so the history keeps itself.
+
+  void logChange(String car, String title, {String group = ''}) =>
+      saveDoc(notesRef(car), {
+        'kind': 'Change',
+        'tarih': todayStr(),
+        'title': title,
+        'group': group,
+        'confidence': 'Confirmed',
+        'status': 'Settled',
+        'from': 'app',
+        'src': 'auto',
+      });
+
+  BuildItem? _buildItem(String car, String? id) {
+    if (id == null) return null;
+    for (final b in buildOf(car)) {
+      if (b.id == id) return b;
+    }
+    return null;
+  }
+
+  /// Saves a build sheet item and logs what changed.
+  String saveBuild(String car, Map<String, dynamic> data, {String? id}) {
+    final t = buildChange(_buildItem(car, id), data);
+    final nid = saveDoc(buildRef(car), data, id: id);
+    if (t != null) logChange(car, t, group: '${data['unit'] ?? ''}');
+    return nid;
+  }
+
+  void deleteBuild(String car, BuildItem b) {
+    deleteDoc(buildRef(car), b.id);
+    logChange(car, 'Removed ${b.name} from the build sheet', group: b.unit);
+  }
+
+  /// Saves a wishlist item and logs a new item or a change of status.
+  String saveWish(String car, Map<String, dynamic> data, {String? id}) {
+    WishItem? old;
+    for (final w in wishOf(car)) {
+      if (w.id == id) old = w;
+    }
+    final nid = saveDoc(wishRef(car), data, id: id);
+    final st = '${data['status'] ?? 'Open'}';
+    if (old == null) {
+      logChange(car, 'Wishlist: added ${data['title']}', group: 'Wishlist');
+    } else if (old.status != st) {
+      logChange(car, 'Wishlist: ${data['title']} → $st', group: 'Wishlist');
+    }
+    return nid;
+  }
+
+  void setWishStatus(String car, WishItem w, String status) {
+    wishRef(car).doc(w.id).update({'status': status}).catchError(_onError);
+    if (w.status != status) {
+      logChange(car, 'Wishlist: ${w.title} → $status', group: 'Wishlist');
+    }
+  }
+
+  /// Saves a spare part; a part kept for a car logs its moves on that car.
+  String savePart(Map<String, dynamic> data, {String? id}) {
+    SparePart? old;
+    for (final p in parts) {
+      if (p.id == id) old = p;
+    }
+    final nid = saveDoc(partsRef, data, id: id);
+    final car = '${data['carId'] ?? ''}';
+    final st = '${data['status'] ?? ''}';
+    if (car.isNotEmpty && this.car(car) != null) {
+      if (old == null) {
+        logChange(car, 'Spare part: ${data['name']} ($st)', group: 'Spares');
+      } else {
+        final no = '${data['partNo'] ?? ''}'.trim();
+        final d = [
+          if (old.status != st) '${old.status} → $st',
+          if (old.carId != car) 'now kept for this car',
+          if (old.partNo != no)
+            'part number ${old.partNo.isEmpty ? '—' : old.partNo} → ${no.isEmpty ? '—' : no}',
+        ];
+        if (d.isNotEmpty) {
+          logChange(
+            car,
+            'Spare part: ${data['name']}: ${d.join('; ')}',
+            group: 'Spares',
+          );
+        }
+      }
+    }
+    return nid;
   }
 
   /// Deletes the car with all its costs and budget lines.
@@ -427,6 +526,9 @@ class Store extends ChangeNotifier {
   /// the local write when offline, so it never hangs without signal.
   /// Adds pasted build sheet lines to a car, after the ones it has.
   Future<void> addBuildItems(String car, List<Map<String, dynamic>> rows) {
+    if (rows.isNotEmpty) {
+      logChange(car, 'Pasted ${rows.length} parts into the build sheet');
+    }
     var ord = buildOf(car).fold<num>(0, (m, b) => b.ord > m ? b.ord : m);
     return _commit([
       for (final r in rows)
@@ -437,6 +539,19 @@ class Store extends ChangeNotifier {
   /// Adds what [rec] holds to a car: build sheet lines, notebook entries,
   /// wishlist, jobs and spare parts. [from] names where it came from.
   Future<void> addRecord(String car, RecordImport rec, String from) {
+    final n = [
+      if (rec.build.isNotEmpty) '${rec.build.length} build sheet parts',
+      if (rec.notes.isNotEmpty) '${rec.notes.length} notebook entries',
+      if (rec.wish.isNotEmpty) '${rec.wish.length} wishlist items',
+      if (rec.jobs.isNotEmpty) '${rec.jobs.length} jobs',
+      if (rec.spares.isNotEmpty) '${rec.spares.length} spare parts',
+    ];
+    if (n.isNotEmpty) {
+      logChange(
+        car,
+        'Imported a ${from.isEmpty ? '' : '$from '}record: ${n.join(', ')}',
+      );
+    }
     var ord = buildOf(car).fold<num>(0, (m, b) => b.ord > m ? b.ord : m);
     var word = wishOf(car).fold<num>(0, (m, b) => b.ord > m ? b.ord : m);
     var jord = DateTime.now().millisecondsSinceEpoch;

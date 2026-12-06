@@ -294,7 +294,7 @@ class _PartEditorState extends State<PartEditor> {
               if (name.text.trim().isEmpty) {
                 return snack(context, 'Name the part.');
               }
-              st.saveDoc(st.partsRef, {
+              st.savePart({
                 'name': name.text,
                 'partNo': partNo.text,
                 'carId': carId,

@@ -170,6 +170,9 @@ class _JobEditorState extends State<JobEditor> {
       );
     }
     final st = StoreScope.of(context);
+    if (j == null) {
+      st.logChange(widget.car.id, 'Job: ${title.text.trim()}', group: 'Jobs');
+    }
     st.saveDoc(st.jobsRef(widget.car.id), {
       'tarih': date,
       'title': title.text,
