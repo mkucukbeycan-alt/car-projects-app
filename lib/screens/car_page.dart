@@ -1,0 +1,379 @@
+// One car: its totals, the cost list with filters, and the budget.
+import 'package:garage_money/garage_money.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../calc.dart';
+import '../format.dart';
+import '../models.dart';
+import '../store.dart';
+import '../theme.dart';
+import '../widgets.dart';
+import 'car_editor.dart';
+import 'cost_editor.dart';
+import 'import_page.dart';
+
+class CarPage extends StatefulWidget {
+  final String carId;
+  const CarPage({super.key, required this.carId});
+  @override
+  State<CarPage> createState() => _CarPageState();
+}
+
+class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
+  late final tabs = TabController(length: 2, vsync: this)
+    ..addListener(() => setState(() {}));
+  CostType? type; // null = all
+  String project = ''; // '' = all
+
+  @override
+  void dispose() {
+    tabs.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final st = StoreScope.of(context);
+    final car = st.car(widget.carId);
+    if (car == null) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: const Center(child: Text('This car was deleted.')),
+      );
+    }
+    final m = st.money;
+    final costs = st.costsOf(car.id);
+    final budgets = st.budgetOf(car.id);
+    final t = carTotals(car, costs, budgets, m);
+    final projects = {...car.projects, ...costs.map((c) => c.project)}
+      ..remove('');
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(car.title),
+        actions: [
+          IconButton(
+            tooltip: 'Import Excel into this car',
+            icon: const Icon(Icons.upload_file),
+            onPressed: () => openPage(context, ImportPage(carId: car.id)),
+          ),
+          IconButton(
+            tooltip: 'Edit car',
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () => openPage(context, CarEditor(car: car)),
+          ),
+        ],
+        bottom: TabBar(
+          controller: tabs,
+          tabs: [
+            Tab(text: 'Costs (${costs.length})'),
+            Tab(text: 'Budget (${budgets.length})'),
+          ],
+        ),
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        icon: const Icon(Icons.add),
+        label: Text(tabs.index == 0 ? 'Add cost' : 'Add budget line'),
+        onPressed: () => openPage(
+          context,
+          tabs.index == 0
+              ? CostEditor(car: car, preset: type, project: project)
+              : BudgetEditor(car: car),
+        ),
+      ),
+      body: TabBarView(
+        controller: tabs,
+        children: [
+          _costsTab(context, car, costs, t, projects.toList()..sort(), m),
+          _budgetTab(context, car, costs, budgets, t, m),
+        ],
+      ),
+    );
+  }
+
+  Widget _header(Car car, CarTotals t, Money m) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+    child: Wrap(
+      spacing: 26,
+      runSpacing: 12,
+      children: [
+        Stat(usd(t.all.usd), 'Spent (USD at payment date)'),
+        Stat(eur(t.all.eur), 'In EUR', size: 20),
+        Stat(
+          tl(t.all.tlWithInterest),
+          'TL with ${nf(car.faiz * 100, 0)}% deposit interest',
+          size: 20,
+        ),
+        if (t.budgetLeftUsd > 0)
+          Stat(
+            usd(t.projectedUsd),
+            'Projected with budget',
+            size: 20,
+            color: PL.yellow,
+          ),
+        if (t.undated > 0)
+          Stat(
+            '${t.undated}',
+            'without date or rate',
+            size: 20,
+            color: PL.orange,
+          ),
+      ],
+    ),
+  );
+
+  Widget _costsTab(
+    BuildContext context,
+    Car car,
+    List<Cost> all,
+    CarTotals t,
+    List<String> projects,
+    Money m,
+  ) {
+    final list = all
+        .where(
+          (c) =>
+              (type == null || c.type == type) &&
+              (project.isEmpty || c.project == project),
+        )
+        .toList();
+    final sum = Sum();
+    for (final c in list) {
+      sum.add(valueOf(c, car, m));
+    }
+    Widget chip(String label, bool sel, VoidCallback onTap, [Color? color]) =>
+        Padding(
+          padding: const EdgeInsets.only(right: 6),
+          child: FilterChip(
+            label: Text(label),
+            selected: sel,
+            selectedColor: (color ?? PL.red).withValues(alpha: .25),
+            onSelected: (_) => onTap(),
+          ),
+        );
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 96),
+      children: [
+        _header(car, t, m),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+          child: Row(
+            children: [
+              chip(
+                'All',
+                type == null && project.isEmpty,
+                () => setState(() {
+                  type = null;
+                  project = '';
+                }),
+              ),
+              for (final ty in CostType.values)
+                chip(
+                  '${ty.label} · ${usd(t.byType[ty]!.usd)}',
+                  type == ty,
+                  () => setState(() => type = type == ty ? null : ty),
+                  typeColor(ty),
+                ),
+              for (final p in projects)
+                chip(
+                  '$p · ${usd(t.byProject[p]?.usd ?? 0)}',
+                  project == p,
+                  () => setState(() => project = project == p ? '' : p),
+                  PL.yellow,
+                ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: Text(
+            '${list.length} cost(s) · ${usd2(sum.usd)} · ${tl(sum.tlWithInterest)} with interest',
+            style: const TextStyle(color: PL.muted, fontSize: 12),
+          ),
+        ),
+        for (final c in list) _CostTile(car: car, cost: c, m: m),
+        if (list.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(32),
+            child: Center(child: Text('No costs here yet.')),
+          ),
+      ],
+    );
+  }
+
+  Widget _budgetTab(
+    BuildContext context,
+    Car car,
+    List<Cost> costs,
+    List<Budget> budgets,
+    CarTotals t,
+    Money m,
+  ) {
+    final lines = [for (final b in budgets) budgetLine(b, costs, m)];
+    final open = lines
+        .where((l) => !l.b.cancelled && (l.b.tutar ?? 0) > 0)
+        .toList();
+    final unpriced = lines
+        .where((l) => !l.b.cancelled && (l.b.tutar ?? 0) == 0)
+        .toList();
+    final cancelled = lines.where((l) => l.b.cancelled).toList();
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 96),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+          child: Wrap(
+            spacing: 26,
+            runSpacing: 12,
+            children: [
+              Stat(
+                usd(t.budgetLeftUsd),
+                'Still to spend (today\'s rate)',
+                color: PL.yellow,
+              ),
+              Stat(usd(t.projectedUsd), 'Projected total', size: 20),
+            ],
+          ),
+        ),
+        if (open.isNotEmpty) const SectionTitle('Planned'),
+        for (final l in open) _BudgetTile(car: car, line: l),
+        if (unpriced.isNotEmpty) const SectionTitle('Ideas, not priced yet'),
+        for (final l in unpriced) _BudgetTile(car: car, line: l),
+        if (cancelled.isNotEmpty) const SectionTitle('Cancelled'),
+        for (final l in cancelled) _BudgetTile(car: car, line: l),
+        if (lines.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(32),
+            child: Center(child: Text('No budget lines yet.')),
+          ),
+      ],
+    );
+  }
+}
+
+class _CostTile extends StatelessWidget {
+  final Car car;
+  final Cost cost;
+  final Money m;
+  const _CostTile({required this.car, required this.cost, required this.m});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = cost;
+    final v = valueOf(c, car, m);
+    return InkWell(
+      onTap: () => openPage(context, CostEditor(car: car, cost: c)),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(0, 8, 16, 8),
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: PL.border)),
+        ),
+        child: Row(
+          children: [
+            Container(width: 4, height: 38, color: typeColor(c.type)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    c.item.isEmpty ? '(no description)' : c.item,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    [
+                      c.tarih.isEmpty ? 'no date' : fmtD(c.tarih),
+                      c.type.label,
+                      if (c.project.isNotEmpty) c.project,
+                    ].join(' · '),
+                    style: const TextStyle(fontSize: 12, color: PL.muted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  amt(c.tutar, c.pb),
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                if (c.pb != 'USD' && v != null)
+                  Text(
+                    usd2(v.usd),
+                    style: const TextStyle(fontSize: 12, color: PL.muted),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BudgetTile extends StatelessWidget {
+  final Car car;
+  final BudgetLine line;
+  const _BudgetTile({required this.car, required this.line});
+
+  @override
+  Widget build(BuildContext context) {
+    final b = line.b;
+    final planned = b.tutar ?? 0;
+    final frac = planned > 0 ? (line.spent / planned).clamp(0.0, 1.0) : 0.0;
+    final color = line.over
+        ? PL.orange
+        : line.done
+        ? PL.green
+        : PL.yellow;
+    return ListTile(
+      onTap: () => openPage(context, BudgetEditor(car: car, budget: b)),
+      title: Text(
+        b.item,
+        style: b.cancelled
+            ? const TextStyle(
+                decoration: TextDecoration.lineThrough,
+                color: PL.muted,
+              )
+            : null,
+      ),
+      subtitle: b.cancelled || planned == 0
+          ? Text(
+              [
+                if (b.cancelled && planned > 0) 'was ${amt(planned, b.pb)}',
+                if (b.project.isNotEmpty) b.project,
+              ].join(' · '),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 4),
+                LinearProgressIndicator(
+                  value: frac,
+                  color: color,
+                  backgroundColor: PL.border,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Spent ${amt(line.spent, b.pb)} of ${amt(planned, b.pb)}'
+                  '${line.costs.isEmpty ? '' : ' · ${line.costs.length} linked'}'
+                  '${b.project.isEmpty ? '' : ' · ${b.project}'}',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ],
+            ),
+      trailing: b.cancelled || planned == 0
+          ? null
+          : Text(
+              line.over
+                  ? 'over ${amt(-line.left, b.pb)}'
+                  : amt(line.left, b.pb),
+              style: TextStyle(color: color, fontWeight: FontWeight.w600),
+            ),
+    );
+  }
+}
