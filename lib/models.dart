@@ -377,3 +377,88 @@ class GarageCost {
       until = _s(m['until']),
       note = _s(m['note']);
 }
+
+/// Where a part on the build sheet came from.
+const buildOrigins = [
+  'Original',
+  'Original, refinished',
+  'Replacement',
+  'Aftermarket',
+  'Upgrade',
+  'Not known',
+];
+
+/// How sure we are of what a build sheet line says.
+const confidences = ['Confirmed', 'Hypothesis', 'Unknown'];
+
+/// Where the part is now.
+const buildPlaces = ['Fitted', 'Off the car', 'Spare'];
+
+/// One line of a car's build sheet: what is actually there, against the
+/// factory original. Grouped by unit ("Engine: 2.8 V6", "Gearbox").
+class BuildItem {
+  final String id;
+  final String unit;
+  final String name;
+  final String number; // casting or part numbers as read
+  final String origin; // one of buildOrigins
+  final String confidence; // one of confidences
+  final String place; // one of buildPlaces
+  final String note;
+  final String photoRefs; // photo file names from elsewhere, e.g. OneDrive
+  final String src;
+  final num ord;
+
+  BuildItem(this.id, Map<String, dynamic> m)
+    : unit = _s(m['unit']),
+      name = _s(m['name']),
+      number = _s(m['number']),
+      origin = buildOrigins.contains(_s(m['origin']))
+          ? _s(m['origin'])
+          : 'Not known',
+      confidence = confidences.contains(_s(m['confidence']))
+          ? _s(m['confidence'])
+          : 'Unknown',
+      place = buildPlaces.contains(_s(m['place']))
+          ? _s(m['place'])
+          : buildPlaces.first,
+      note = _s(m['note']),
+      photoRefs = _s(m['photoRefs']),
+      src = _s(m['src']),
+      ord = (m['ord'] as num?) ?? 0;
+
+  bool get changed => origin != 'Original' && origin != 'Not known';
+}
+
+/// Roles a photo plays for a part.
+const photoRoles = [
+  'Overall',
+  'ID / number',
+  'Before',
+  'After',
+  'Fitted',
+  'Problem',
+  'Receipt',
+];
+
+/// A photo of a car. It can show several build sheet items; one with no
+/// items is in the inbox, waiting to be tagged.
+class CarPhoto {
+  final String id;
+  final String url;
+  final String thumb;
+  final String role;
+  final String tarih;
+  final String caption;
+  final List<String> items;
+
+  CarPhoto(this.id, Map<String, dynamic> m)
+    : url = _s(m['url']),
+      thumb = _s(m['thumb']),
+      role = photoRoles.contains(_s(m['role'])) ? _s(m['role']) : 'Overall',
+      tarih = _s(m['tarih']),
+      caption = _s(m['caption']),
+      items = _l(m['items']);
+
+  bool get inInbox => items.isEmpty;
+}
