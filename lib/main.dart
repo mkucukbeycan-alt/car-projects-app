@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
 import 'firebase_web.dart';
+import 'logos.dart';
 import 'screens/garage.dart';
 import 'store.dart';
 import 'theme.dart';
@@ -11,6 +12,7 @@ import 'theme.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: kIsWeb ? webFirebaseOptions : null);
+  await Logos.load();
   runApp(const CarProjectsApp());
 }
 

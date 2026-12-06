@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../calc.dart';
 import '../format.dart';
+import '../logos.dart';
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
@@ -49,7 +50,16 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
       ..remove('');
     return Scaffold(
       appBar: AppBar(
-        title: Text(car.title),
+        title: Row(
+          children: [
+            if (Logos.forCar(car.logo, car.make.isEmpty ? car.name : car.make)
+                case final b?) ...[
+              LogoBadge(b, size: 30),
+              const SizedBox(width: 10),
+            ],
+            Expanded(child: Text(car.title, overflow: TextOverflow.ellipsis)),
+          ],
+        ),
         actions: [
           IconButton(
             tooltip: 'Import Excel into this car',

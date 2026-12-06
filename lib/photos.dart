@@ -1,0 +1,117 @@
+// Car photos: a 1200 px picture and a 240 px thumbnail, uploaded to
+// Firebase Storage under users/{uid}/cars/{carId}/.
+import 'dart:typed_data';
+
+import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter/foundation.dart' show compute, kIsWeb;
+import 'package:image/image.dart' as im;
+import 'package:image_picker/image_picker.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'net_photo.dart';
+import 'theme.dart';
+
+(Uint8List, Uint8List) _resize(Uint8List bytes) {
+  final src = im.decodeImage(bytes);
+  if (src == null) throw const FormatException('Could not read this picture.');
+  final o = im.bakeOrientation(src);
+  im.Image fit(int max) {
+    if (o.width <= max && o.height <= max) return o;
+    return o.width >= o.height
+        ? im.copyResize(o, width: max)
+        : im.copyResize(o, height: max);
+  }
+
+  // The thumbnail is cropped square from the middle, for the list.
+  final side = o.width < o.height ? o.width : o.height;
+  final sq = im.copyCrop(
+    o,
+    x: (o.width - side) ~/ 2,
+    y: (o.height - side) ~/ 2,
+    width: side,
+    height: side,
+  );
+  return (
+    im.encodeJpg(fit(1200), quality: 85),
+    im.encodeJpg(im.copyResize(sq, width: 240), quality: 80),
+  );
+}
+
+/// Asks camera or gallery and returns the picture's bytes, or null.
+Future<Uint8List?> pickPhoto(BuildContext context) async {
+  final src = kIsWeb
+      ? ImageSource.gallery
+      : await showModalBottomSheet<ImageSource>(
+          context: context,
+          showDragHandle: true,
+          builder: (c) => SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.photo_camera_outlined),
+                  title: const Text('Take a photo'),
+                  onTap: () => Navigator.pop(c, ImageSource.camera),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.photo_library_outlined),
+                  title: const Text('Choose from gallery'),
+                  onTap: () => Navigator.pop(c, ImageSource.gallery),
+                ),
+                const SizedBox(height: 12),
+              ],
+            ),
+          ),
+        );
+  if (src == null) return null;
+  final f = await ImagePicker().pickImage(source: src);
+  return f?.readAsBytes();
+}
+
+/// Uploads a car photo; returns (picture URL, thumbnail URL).
+Future<(String, String)> uploadCarPhoto(
+  String uid,
+  String carId,
+  Uint8List bytes,
+) async {
+  final (big, small) = await compute(_resize, bytes);
+  final id = 'p${DateTime.now().millisecondsSinceEpoch}';
+  final dir = FirebaseStorage.instance.ref('users/$uid/cars/$carId');
+  final meta = SettableMetadata(contentType: 'image/jpeg');
+  final a = dir.child('$id.jpg'), b = dir.child('${id}_t.jpg');
+  await a.putData(big, meta).timeout(const Duration(minutes: 2));
+  await b.putData(small, meta).timeout(const Duration(minutes: 1));
+  return (await a.getDownloadURL(), await b.getDownloadURL());
+}
+
+/// Square car picture: the photo, else nothing but a placeholder icon.
+class CarThumb extends StatelessWidget {
+  final String url;
+  final double size;
+  const CarThumb(this.url, {super.key, this.size = 72});
+  @override
+  Widget build(BuildContext context) {
+    final ph = Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: PL.surface2,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: PL.border),
+      ),
+      child: Icon(Icons.directions_car, color: PL.muted, size: size * .45),
+    );
+    if (url.isEmpty) return ph;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: NetPhoto(
+        imageUrl: url,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        placeholder: (_, _) => ph,
+        errorWidget: (_, _, _) => ph,
+      ),
+    );
+  }
+}

@@ -117,9 +117,12 @@ class Store extends ChangeNotifier {
   // Writes are not awaited by the screens: Firestore applies them to the
   // offline copy at once and syncs when there is signal.
 
-  String saveCar(Map<String, dynamic> data, {String? id}) {
+  /// A fresh id for a car not saved yet (its photo is uploaded under it).
+  String newCarId() => carsRef.doc().id;
+
+  String saveCar(Map<String, dynamic> data, {String? id, bool isNew = false}) {
     final ref = id == null ? carsRef.doc() : carsRef.doc(id);
-    if (id == null) {
+    if (id == null || isNew) {
       data['ord'] = cars.fold<num>(0, (m, c) => c.ord > m ? c.ord : m) + 1;
       ref.set(clean(data)).catchError(_onError);
     } else {

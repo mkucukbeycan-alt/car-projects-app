@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../calc.dart';
 import '../format.dart';
+import '../logos.dart';
 import '../models.dart';
+import '../photos.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -126,6 +128,35 @@ class _CarCard extends StatelessWidget {
   final CarTotals totals;
   const _CarCard({required this.car, required this.totals});
 
+  /// The photo with the brand logo on its corner; the logo alone if there
+  /// is no photo yet.
+  Widget _thumb() {
+    final brand = Logos.forCar(
+      car.logo,
+      car.make.isEmpty ? car.name : car.make,
+    );
+    if (car.thumb.isEmpty && brand != null) {
+      return Container(
+        width: 72,
+        height: 72,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF4F5F7),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Image.asset(brand.asset, fit: BoxFit.contain),
+      );
+    }
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        CarThumb(car.thumb),
+        if (brand != null)
+          Positioned(right: -6, bottom: -6, child: LogoBadge(brand, size: 28)),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = totals;
@@ -143,6 +174,8 @@ class _CarCard extends StatelessWidget {
             children: [
               Row(
                 children: [
+                  _thumb(),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Text(
                       car.title.isEmpty ? 'Unnamed car' : car.title,
