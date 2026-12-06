@@ -26,7 +26,12 @@ Store _store() {
       'km': 95000,
       'currency': 'EUR',
     }),
-    Car('c2', {'name': "74' Mustang II", 'make': 'Ford', 'year': 1974}),
+    Car('c2', {
+      'name': "74' Mustang II",
+      'make': 'Ford',
+      'year': 1974,
+      'color': 'Black',
+    }),
   ];
   st.build['c1'] = [
     BuildItem('b1', {
@@ -80,13 +85,11 @@ void main() {
     final st = _store();
     await _show(t, st, const CarsPage());
     expect(t.takeException(), isNull);
-    expect(
-      find.text('2007 · Porsche · 997 C4S Cabriolet · BRC metallic'),
-      findsOneWidget,
-    );
+    expect(find.text('Porsche 997.1 Carrera 4S Cabrio'), findsOneWidget);
+    expect(find.text('2007 · BRC metallic · 95,000 km'), findsOneWidget);
     expect(find.text('Park a car'), findsOneWidget);
-    await t.scrollUntilVisible(find.text('Library'), 200);
-    expect(find.text('Tools & supplies'), findsOneWidget);
+    expect(find.textContaining('LIBRARY'), findsOneWidget);
+    expect(find.text('WORKBENCH'), findsOneWidget);
   });
 
   testWidgets('every car tab opens', (t) async {
