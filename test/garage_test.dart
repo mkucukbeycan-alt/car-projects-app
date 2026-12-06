@@ -89,7 +89,7 @@ void main() {
     expect(find.text('2007 · BRC metallic · 95,000 km'), findsOneWidget);
     expect(find.text('Park a car'), findsOneWidget);
     expect(find.textContaining('LIBRARY'), findsOneWidget);
-    expect(find.text('WORKBENCH'), findsOneWidget);
+    expect(find.text('TO DO'), findsOneWidget);
   });
 
   testWidgets('every car tab opens', (t) async {

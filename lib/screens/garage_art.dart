@@ -1,280 +1,196 @@
-// Drawings for the garage home screen: cars seen from above, shelves along
-// the back wall, the workbench and the floor. All plain painters, so they
-// scale with the screen and need no image files.
-import 'dart:math' as math;
-
+// Pieces of the garage home screen: a car outline seen from above that
+// holds the car's own photo and logo, and the concrete floor.
 import 'package:material_ui/material_ui.dart';
 
-/// A car's paint from the colour written on it ("Black", "BRC metallic").
-Color paintOf(String color) {
-  final c = color.toLowerCase();
-  bool has(String s) => c.contains(s);
-  if (has('black') || has('siyah')) return const Color(0xFF1B1D21);
-  if (has('white') || has('beyaz')) return const Color(0xFFE9ECEF);
-  if (has('red') || has('kırmızı')) return const Color(0xFFB3150F);
-  if (has('blue') || has('mavi')) return const Color(0xFF2B5DA8);
-  if (has('green') || has('yeşil')) return const Color(0xFF2F6B45);
-  if (has('yellow') || has('sarı')) return const Color(0xFFE6B422);
-  if (has('orange') || has('turuncu')) return const Color(0xFFD9661F);
-  if (has('brown') || has('kahve')) return const Color(0xFF5B3A24);
-  if (has('gold') || has('bronze')) return const Color(0xFFB08D57);
-  return const Color(0xFFA9B4C0); // silver, grey, metallic, unknown
+import '../logos.dart';
+import '../net_photo.dart';
+import '../theme.dart';
+
+/// A car seen from above, nose to the right, scaled to [s] (drawn on a
+/// 300 × 140 grid).
+Path carOutline(Size s) {
+  final x = s.width / 300, y = s.height / 140;
+  return Path()
+    ..moveTo(30 * x, 22 * y)
+    ..cubicTo(90 * x, 8 * y, 200 * x, 8 * y, 245 * x, 16 * y)
+    ..cubicTo(282 * x, 22 * y, 296 * x, 45 * y, 297 * x, 70 * y)
+    ..cubicTo(296 * x, 95 * y, 282 * x, 118 * y, 245 * x, 124 * y)
+    ..cubicTo(200 * x, 132 * y, 90 * x, 132 * y, 30 * x, 118 * y)
+    ..cubicTo(12 * x, 114 * y, 4 * x, 96 * y, 4 * x, 70 * y)
+    ..cubicTo(4 * x, 44 * y, 12 * x, 26 * y, 30 * x, 22 * y)
+    ..close();
 }
 
-/// A car from above, nose up. [classic] cars are longer and squarer.
-class TopCarPainter extends CustomPainter {
-  final Color colour;
-  final bool classic;
-  const TopCarPainter(this.colour, {this.classic = false});
+/// Faint windscreen and rear window lines, so the shape reads as a car.
+Path _glass(Size s) {
+  final x = s.width / 300, y = s.height / 140;
+  return Path()
+    ..moveTo(178 * x, 28 * y)
+    ..quadraticBezierTo(204 * x, 70 * y, 178 * x, 112 * y)
+    ..moveTo(96 * x, 30 * y)
+    ..quadraticBezierTo(80 * x, 70 * y, 96 * x, 110 * y);
+}
 
+class _OutlineClip extends CustomClipper<Path> {
+  const _OutlineClip();
+  @override
+  Path getClip(Size size) => carOutline(size);
+  @override
+  bool shouldReclip(_OutlineClip old) => false;
+}
+
+class _OutlinePainter extends CustomPainter {
+  final bool dashed;
+  const _OutlinePainter({this.dashed = false});
   @override
   void paint(Canvas canvas, Size s) {
-    final w = s.width, h = s.height;
-    final dark = colour.computeLuminance() < .2;
-    final body = Paint()
-      ..shader = LinearGradient(
-        colors: [
-          Color.lerp(colour, Colors.black, .35)!,
-          Color.lerp(colour, Colors.white, dark ? .22 : .35)!,
-          Color.lerp(colour, Colors.black, .35)!,
-        ],
-      ).createShader(Offset.zero & s);
-    final tyre = Paint()..color = const Color(0xFF0A0A0A);
-    final glass = Paint()
-      ..color = dark ? const Color(0xFF59606A) : const Color(0xFF1F2733);
-    // Shadow.
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(w * .02, h * .02, w * .98, h),
-        Radius.circular(w * .3),
-      ),
-      Paint()
-        ..color = Colors.black54
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
-    );
-    // Tyres.
-    for (final y in [h * .13, h * .70]) {
-      for (final x in [-w * .06, w * .9]) {
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromLTWH(x, y, w * .16, h * .16),
-            const Radius.circular(3),
-          ),
-          tyre,
-        );
+    final path = carOutline(s);
+    if (dashed) {
+      final p = Paint()
+        ..color = PL.muted.withValues(alpha: .5)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5;
+      for (final m in path.computeMetrics()) {
+        for (var d = 0.0; d < m.length; d += 12) {
+          canvas.drawPath(m.extractPath(d, d + 6), p);
+        }
       }
+      return;
     }
-    final r = classic ? w * .08 : w * .3;
-    final shape = RRect.fromRectAndCorners(
-      Rect.fromLTWH(0, 0, w, h),
-      topLeft: Radius.elliptical(r, r * 1.2),
-      topRight: Radius.elliptical(r, r * 1.2),
-      bottomLeft: Radius.elliptical(r * .8, r),
-      bottomRight: Radius.elliptical(r * .8, r),
-    );
-    canvas.drawRRect(shape, body);
-    if (classic) {
-      // Long bonnet with a centre line, chrome bumpers.
-      final chrome = Paint()..color = const Color(0xFFCBD5E1);
-      canvas.drawRect(
-        Rect.fromLTWH(-w * .02, -h * .01, w * 1.04, h * .02),
-        chrome,
-      );
-      canvas.drawRect(
-        Rect.fromLTWH(-w * .02, h * .99, w * 1.04, h * .02),
-        chrome,
-      );
-      canvas.drawLine(
-        Offset(w / 2, h * .04),
-        Offset(w / 2, h * .3),
-        Paint()
-          ..color = Colors.white24
-          ..strokeWidth = 1.5,
-      );
-    } else {
-      // Round headlights.
-      final lamp = Paint()..color = const Color(0xFFFEF9C3);
-      canvas.drawOval(Rect.fromLTWH(w * .05, h * .03, w * .22, h * .06), lamp);
-      canvas.drawOval(Rect.fromLTWH(w * .73, h * .03, w * .22, h * .06), lamp);
-    }
-    // Windscreen, roof, rear window.
-    final top = classic ? h * .36 : h * .32;
+    final line = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2;
     canvas.drawPath(
-      Path()
-        ..moveTo(w * .1, top + h * .08)
-        ..quadraticBezierTo(w * .5, top - h * .02, w * .9, top + h * .08)
-        ..lineTo(w * .84, top + h * .17)
-        ..lineTo(w * .16, top + h * .17)
-        ..close(),
-      glass,
+      _glass(s),
+      line..color = Colors.white.withValues(alpha: .22),
     );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(w * .15, top + h * .18, w * .7, h * .2),
-        const Radius.circular(4),
-      ),
-      Paint()..color = Color.lerp(colour, Colors.black, .15)!,
-    );
-    canvas.drawPath(
-      Path()
-        ..moveTo(w * .16, top + h * .39)
-        ..lineTo(w * .84, top + h * .39)
-        ..lineTo(w * .9, top + h * .48)
-        ..quadraticBezierTo(w * .5, top + h * .53, w * .1, top + h * .48)
-        ..close(),
-      glass,
-    );
-    // Tail lights.
-    final tail = Paint()..color = const Color(0xFFDC2626);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(w * .06, h * .93, w * .2, h * .03),
-        const Radius.circular(2),
-      ),
-      tail,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(w * .74, h * .93, w * .2, h * .03),
-        const Radius.circular(2),
-      ),
-      tail,
-    );
+    final roof = Paint()
+      ..color = Colors.white.withValues(alpha: .1)
+      ..strokeWidth = 1;
+    final x = s.width / 300, y = s.height / 140;
+    canvas.drawLine(Offset(178 * x, 28 * y), Offset(96 * x, 30 * y), roof);
+    canvas.drawLine(Offset(178 * x, 112 * y), Offset(96 * x, 110 * y), roof);
+    canvas.drawPath(path, line..color = Colors.white.withValues(alpha: .3));
   }
 
   @override
-  bool shouldRepaint(TopCarPainter o) =>
-      o.colour != colour || o.classic != classic;
+  bool shouldRepaint(_OutlinePainter o) => o.dashed != dashed;
 }
 
-enum ShelfKind { parts, tools, library }
-
-/// A shelf unit on the back wall, seen from the front.
-class ShelfPainter extends CustomPainter {
-  final ShelfKind kind;
-  const ShelfPainter(this.kind);
+/// The car's photo inside its outline, with the brand logo on the bonnet.
+/// With no photo the logo sits large on dark paint; [empty] is a free bay.
+class CarShape extends StatelessWidget {
+  final String photo;
+  final Brand? logo;
+  final bool empty;
+  const CarShape({super.key, this.photo = '', this.logo, this.empty = false});
 
   @override
-  void paint(Canvas canvas, Size s) {
-    final w = s.width, h = s.height;
-    final frame = Paint()
-      ..color = const Color(0xFF6B7280)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3;
-    void box(double x, double y, double bw, double bh, int c) =>
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromLTWH(w * x, h * y, w * bw, h * bh),
-            const Radius.circular(2),
-          ),
-          Paint()..color = Color(c),
-        );
-    switch (kind) {
-      case ShelfKind.parts:
-        canvas.drawRect(Rect.fromLTWH(1, 1, w - 2, h - 2), frame);
-        canvas.drawLine(Offset(0, h * .5), Offset(w, h * .5), frame);
-        box(.07, .12, .22, .36, 0xFFC2410C);
-        box(.32, .2, .18, .28, 0xFF1D4ED8);
-        box(.54, .08, .38, .40, 0xFFA16207);
-        box(.07, .62, .3, .36, 0xFF525252);
-        canvas.drawCircle(
-          Offset(w * .48, h * .8),
-          h * .16,
-          Paint()..color = Colors.black,
-        );
-        box(.64, .6, .28, .38, 0xFFE10600);
-      case ShelfKind.tools:
-        canvas.drawRect(
-          Offset.zero & s,
-          Paint()..color = const Color(0xFF8B6B47),
-        );
-        final hole = Paint()..color = const Color(0xFF5A4330);
-        for (var x = 6.0; x < w; x += 12) {
-          for (var y = 6.0; y < h; y += 12) {
-            canvas.drawCircle(Offset(x, y), 1.3, hole);
-          }
-        }
-        final steel = Paint()
-          ..color = const Color(0xFFD1D5DB)
-          ..strokeWidth = 4
-          ..strokeCap = StrokeCap.round;
-        for (final x in [.12, .26, .4]) {
-          canvas.drawLine(
-            Offset(w * x, h * .15),
-            Offset(w * x, h * (.6 + x / 2)),
-            steel,
+  Widget build(BuildContext context) => AspectRatio(
+    aspectRatio: 300 / 140,
+    child: LayoutBuilder(
+      builder: (context, box) {
+        final size = Size(box.maxWidth, box.maxHeight);
+        if (empty) {
+          return CustomPaint(
+            painter: const _OutlinePainter(dashed: true),
+            child: const Center(
+              child: Icon(Icons.add, color: PL.muted, size: 28),
+            ),
           );
         }
-        box(.55, .12, .1, .5, 0xFFE10600);
-        box(.72, .12, .12, .4, 0xFFFACC15);
-        canvas.drawCircle(
-          Offset(w * .78, h * .78),
-          h * .12,
-          Paint()
-            ..color = const Color(0xFF9CA3AF)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 3,
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            // Soft shadow on the floor.
+            Positioned.fill(
+              child: CustomPaint(painter: _ShadowPainter(carOutline(size))),
+            ),
+            Positioned.fill(
+              child: ClipPath(
+                clipper: const _OutlineClip(),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (photo.isNotEmpty)
+                      NetPhoto(imageUrl: photo, fit: BoxFit.cover)
+                    else
+                      Container(
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Color(0xFF3A3F47), Color(0xFF1B1E23)],
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        child: logo == null
+                            ? null
+                            : Container(
+                                width: size.width * .26,
+                                height: size.height * .43,
+                                padding: EdgeInsets.all(size.height * .04),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF4F5F7),
+                                  borderRadius: BorderRadius.circular(
+                                    size.height * .09,
+                                  ),
+                                ),
+                                child: Image.asset(
+                                  logo!.asset,
+                                  fit: BoxFit.contain,
+                                ),
+                              ),
+                      ),
+                    // A little gloss across the roof.
+                    const DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Color(0x22FFFFFF),
+                            Color(0x00FFFFFF),
+                            Color(0x33000000),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const Positioned.fill(
+              child: CustomPaint(painter: _OutlinePainter()),
+            ),
+            if (logo != null && photo.isNotEmpty)
+              Positioned(
+                right: size.width * .07,
+                top: size.height / 2 - 15,
+                child: LogoBadge(logo!, size: 30),
+              ),
+          ],
         );
-      case ShelfKind.library:
-        canvas.drawRect(Rect.fromLTWH(1, 1, w - 2, h - 2), frame);
-        canvas.drawLine(Offset(0, h * .55), Offset(w, h * .55), frame);
-        final books = [
-          0xFFB91C1C, 0xFF1E3A8A, 0xFFCA8A04, 0xFF14532D, //
-          0xFFE5E7EB, 0xFF7C2D12, 0xFF334155,
-        ];
-        var x = .06;
-        for (var i = 0; i < books.length && x < .9; i++) {
-          final bw = .08 + (i % 3) * .02;
-          final bh = .32 + (i % 2) * .1;
-          box(x, .53 - bh, bw, bh, books[i]);
-          x += bw + .015;
-        }
-        box(.08, .64, .16, .32, 0xFFF5F5F4);
-        box(.3, .68, .16, .28, 0xFF0EA5E9);
-        box(.55, .72, .3, .24, 0xFF78350F);
-    }
-  }
-
-  @override
-  bool shouldRepaint(ShelfPainter o) => o.kind != kind;
+      },
+    ),
+  );
 }
 
-/// The workbench, from above: wood top, a vice and some tools.
-class BenchPainter extends CustomPainter {
-  const BenchPainter();
+class _ShadowPainter extends CustomPainter {
+  final Path path;
+  const _ShadowPainter(this.path);
   @override
-  void paint(Canvas canvas, Size s) {
-    final w = s.width, h = s.height;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(Offset.zero & s, const Radius.circular(4)),
-      Paint()..color = const Color(0xFF6B5033),
-    );
-    final grain = Paint()
-      ..color = Colors.black12
-      ..strokeWidth = 1;
-    for (var y = 6.0; y < h; y += 7) {
-      canvas.drawLine(Offset(4, y), Offset(w - 4, y), grain);
-    }
-    canvas.drawCircle(
-      Offset(w * .17, h * .5),
-      h * .22,
-      Paint()..color = const Color(0xFF6B7280),
-    );
-    canvas.drawRect(
-      Rect.fromLTWH(w * .36, h * .22, w * .5, h * .15),
-      Paint()..color = const Color(0xFF9CA3AF),
-    );
-    canvas.drawRect(
-      Rect.fromLTWH(w * .36, h * .55, w * .34, h * .15),
-      Paint()..color = const Color(0xFFE10600),
-    );
-  }
-
+  void paint(Canvas canvas, Size s) => canvas.drawPath(
+    path.shift(const Offset(2, 5)),
+    Paint()
+      ..color = Colors.black.withValues(alpha: .6)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
+  );
   @override
-  bool shouldRepaint(BenchPainter o) => false;
+  bool shouldRepaint(_ShadowPainter o) => false;
 }
 
-/// Concrete floor with expansion joints and a soft light pool per bay.
+/// Plain concrete with expansion joints and light falling from above.
 class FloorPainter extends CustomPainter {
   const FloorPainter();
   @override
@@ -282,38 +198,21 @@ class FloorPainter extends CustomPainter {
     canvas.drawRect(
       Offset.zero & s,
       Paint()
-        ..shader = const RadialGradient(
-          center: Alignment(0, -.3),
-          radius: 1.1,
-          colors: [Color(0xFF3A3D42), Color(0xFF1C1E21)],
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF2E3136), Color(0xFF1A1C20)],
         ).createShader(Offset.zero & s),
     );
     final joint = Paint()
-      ..color = Colors.white.withValues(alpha: .035)
+      ..color = Colors.white.withValues(alpha: .03)
       ..strokeWidth = 1;
-    const step = 96.0;
-    for (var x = 0.0; x < s.width; x += step) {
+    const step = 120.0;
+    for (var x = step; x < s.width; x += step) {
       canvas.drawLine(Offset(x, 0), Offset(x, s.height), joint);
     }
-    for (var y = 0.0; y < s.height; y += step) {
+    for (var y = step; y < s.height; y += step) {
       canvas.drawLine(Offset(0, y), Offset(s.width, y), joint);
-    }
-    // A few oil stains, always in the same place.
-    final rnd = math.Random(7);
-    for (var i = 0; i < 5; i++) {
-      canvas.drawOval(
-        Rect.fromCenter(
-          center: Offset(
-            rnd.nextDouble() * s.width,
-            rnd.nextDouble() * s.height,
-          ),
-          width: 18 + rnd.nextDouble() * 20,
-          height: 10 + rnd.nextDouble() * 10,
-        ),
-        Paint()
-          ..color = Colors.black.withValues(alpha: .12)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
-      );
     }
   }
 

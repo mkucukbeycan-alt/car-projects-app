@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../progress.dart';
 import '../format.dart';
+import '../logos.dart';
 import '../models.dart';
 import '../photos.dart';
 import '../store.dart';
@@ -89,30 +90,19 @@ class CarsPage extends StatelessWidget {
   );
 }
 
-/// The garage, drawn: shelves on the back wall, cars from above in painted
-/// bays with their name tags, the workbench, the door, and sold cars after.
+/// The garage seen from above: wall cabinets at the back, then one bay per
+/// car with the car's own photo inside a car outline and its logo, and
+/// sold cars after.
 class _GarageScene extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final parked = st.cars.where((c) => c.status != CarStatus.sold).toList();
     final sold = st.cars.where((c) => c.status == CarStatus.sold).toList();
-    final todo = {
-      for (final c in parked)
-        c.id:
-            st.notesOf(c.id).where((n) => n.open).length +
-            st.wishOf(c.id).where((w) => w.status == 'Open').length,
-    };
     return LayoutBuilder(
       builder: (context, box) {
-        final cols = (box.maxWidth / 200).floor().clamp(2, 6);
+        final cols = (box.maxWidth / 460).floor().clamp(1, 3);
         final bayW = box.maxWidth / cols;
-        const bayH = 300.0;
-        final tiles = <Widget>[
-          for (final (i, c) in parked.indexed) _Bay(car: c, no: i + 1),
-          _EmptyBay(no: parked.length + 1),
-          _Bench(open: todo.values.fold(0, (a, b) => a + b), todo: todo),
-        ];
         return ListView(
           padding: EdgeInsets.zero,
           children: [
@@ -124,19 +114,24 @@ class _GarageScene extends StatelessWidget {
                   style: const TextStyle(color: PL.red),
                 ),
               ),
+            const _Cabinets(),
             CustomPaint(
               painter: const FloorPainter(),
-              child: Column(
-                children: [
-                  _BackWall(width: box.maxWidth),
-                  Wrap(
-                    children: [
-                      for (final t in tiles)
-                        SizedBox(width: bayW, height: bayH, child: t),
-                    ],
-                  ),
-                  const _Door(),
-                ],
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Wrap(
+                  children: [
+                    for (final (i, c) in parked.indexed)
+                      SizedBox(
+                        width: bayW,
+                        child: _Bay(car: c, no: i + 1),
+                      ),
+                    SizedBox(
+                      width: bayW,
+                      child: _EmptyBay(no: parked.length + 1),
+                    ),
+                  ],
+                ),
               ),
             ),
             if (sold.isNotEmpty) ...[
@@ -159,69 +154,116 @@ class _GarageScene extends StatelessWidget {
   }
 }
 
-/// The back wall: parts rack, tool pegboard, library shelf.
-class _BackWall extends StatelessWidget {
-  final double width;
-  const _BackWall({required this.width});
+/// The back wall: four cabinets with what is in them.
+class _Cabinets extends StatelessWidget {
+  const _Cabinets();
   @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
-    Widget unit(ShelfKind k, String label, VoidCallback? onTap) => Expanded(
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(6, 10, 6, 6),
-          child: Column(
-            children: [
-              SizedBox(
-                height: 64,
-                width: double.infinity,
-                child: CustomPaint(painter: ShelfPainter(k)),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: .5,
+    final parked = st.cars.where((c) => c.status != CarStatus.sold);
+    final todo = {
+      for (final c in parked)
+        c.id:
+            st.notesOf(c.id).where((n) => n.open).length +
+            st.wishOf(c.id).where((w) => w.status == 'Open').length,
+    };
+    final open = todo.values.fold(0, (a, b) => a + b);
+    Widget cab(IconData icon, String title, String sub, VoidCallback onTap) =>
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.all(3),
+            child: Material(
+              color: const Color(0xFF202329),
+              borderRadius: BorderRadius.circular(6),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: onTap,
+                child: Container(
+                  height: 78,
+                  padding: const EdgeInsets.fromLTRB(10, 10, 8, 8),
+                  decoration: const BoxDecoration(
+                    border: Border(
+                      top: BorderSide(color: Color(0xFF3A3E46), width: 2),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(icon, size: 20, color: PL.muted),
+                      const Spacer(),
+                      Text(
+                        title.toUpperCase(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: PL.heading(15),
+                      ),
+                      Text(
+                        sub,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: PL.muted, fontSize: 11),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ],
+            ),
           ),
-        ),
-      ),
-    );
+        );
     return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFF2B2E33), Color(0xFF34373D)],
-        ),
-        border: Border(bottom: BorderSide(color: Color(0xFF1F2125), width: 6)),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 6),
+      color: const Color(0xFF16181C),
+      padding: const EdgeInsets.fromLTRB(9, 9, 9, 9),
       child: Row(
         children: [
-          unit(
-            ShelfKind.parts,
-            'PARTS · ${st.parts.length}',
+          cab(
+            Icons.inventory_2_outlined,
+            'Parts',
+            '${st.parts.length} spare',
             () => openPage(context, const WorkshopPage(initialTab: 1)),
           ),
-          unit(
-            ShelfKind.tools,
-            'TOOLS & SUPPLIES · ${st.shelf.length}',
+          cab(
+            Icons.handyman_outlined,
+            'Tools',
+            '${st.shelf.length} items',
             () => openPage(context, const WorkshopPage()),
           ),
-          unit(
-            ShelfKind.library,
-            'LIBRARY · SOON',
+          cab(
+            Icons.menu_book_outlined,
+            'Library',
+            'coming',
             () => snack(
               context,
               'The library of manuals and catalogues is the next step.',
+            ),
+          ),
+          cab(
+            Icons.checklist,
+            'To do',
+            '$open open',
+            () => showModalBottomSheet(
+              context: context,
+              showDragHandle: true,
+              builder: (c) => SafeArea(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final e in todo.entries)
+                      if (st.car(e.key) case final car?)
+                        ListTile(
+                          leading: const Icon(Icons.checklist),
+                          title: Text(car.title),
+                          trailing: Text('${e.value} open'),
+                          onTap: () {
+                            Navigator.pop(c);
+                            openPage(
+                              context,
+                              CarPage(carId: car.id, initialTab: 3),
+                            );
+                          },
+                        ),
+                  ],
+                ),
+              ),
             ),
           ),
         ],
@@ -230,39 +272,59 @@ class _BackWall extends StatelessWidget {
   }
 }
 
-/// Yellow lines either side and the bay number painted at the front.
-class _BayLines extends StatelessWidget {
+/// A bay: thin painted lines, the number, the car shape with the car's
+/// photo and logo, and its summary beside it.
+class _BayFrame extends StatelessWidget {
   final int no;
-  final Widget child;
-  const _BayLines({required this.no, required this.child});
+  final Widget car;
+  final Widget? info;
+  final VoidCallback onTap;
+  const _BayFrame({
+    required this.no,
+    required this.car,
+    required this.onTap,
+    this.info,
+  });
   @override
-  Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.symmetric(vertical: 10),
-    decoration: const BoxDecoration(
-      border: Border(
-        left: BorderSide(color: PL.yellow, width: 3),
-        right: BorderSide(color: PL.yellow, width: 3),
-      ),
-    ),
-    child: Stack(
-      children: [
-        Positioned.fill(child: child),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 2,
-          child: Text(
-            'P$no',
-            textAlign: TextAlign.center,
-            style: PL.display(20, color: PL.yellow.withValues(alpha: .5)),
-          ),
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    child: Container(
+      height: 150,
+      margin: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: PL.yellow.withValues(alpha: .7), width: 2),
         ),
-      ],
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 26,
+            child: RotatedBox(
+              quarterTurns: 3,
+              child: Text(
+                'P$no',
+                textAlign: TextAlign.center,
+                style: PL
+                    .heading(14)
+                    .copyWith(
+                      color: PL.yellow.withValues(alpha: .55),
+                      letterSpacing: 2,
+                    ),
+              ),
+            ),
+          ),
+          Expanded(flex: 11, child: Center(child: car)),
+          if (info != null) ...[
+            const SizedBox(width: 12),
+            Expanded(flex: 9, child: info!),
+          ],
+        ],
+      ),
     ),
   );
 }
 
-/// One bay: the car from above and its name tag.
 class _Bay extends StatelessWidget {
   final Car car;
   final int no;
@@ -277,95 +339,67 @@ class _Bay extends StatelessWidget {
       st.costsOf(car.id),
       st.money,
     );
-    final classic = (car.year ?? 2000) < 1990;
-    return _BayLines(
+    final brand = Logos.forCar(
+      car.logo,
+      car.make.isEmpty ? car.name : car.make,
+    );
+    return _BayFrame(
       no: no,
-      child: InkWell(
-        onTap: () => openPage(context, CarPage(carId: car.id)),
-        child: Column(
-          children: [
-            // Wheel stop.
-            Container(
-              margin: const EdgeInsets.only(top: 6),
-              width: 56,
-              height: 6,
-              decoration: BoxDecoration(
-                color: const Color(0xFF9CA3AF),
-                borderRadius: BorderRadius.circular(3),
-              ),
-            ),
-            const SizedBox(height: 10),
-            SizedBox(
-              width: classic ? 66 : 62,
-              height: classic ? 150 : 136,
-              child: CustomPaint(
-                painter: TopCarPainter(paintOf(car.color), classic: classic),
-              ),
-            ),
-            const Spacer(),
-            // Name tag.
-            Container(
-              margin: const EdgeInsets.fromLTRB(8, 0, 8, 26),
-              padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-              decoration: BoxDecoration(
-                color: const Color(0xE60B0C0E),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFF2F3237)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    car.title.isEmpty ? 'Unnamed car' : car.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 13,
-                    ),
-                  ),
-                  Text(
-                    [
-                      if (car.year != null) '${car.year}',
-                      if (car.color.isNotEmpty) car.color,
-                      if (car.km != null) '${nf(car.km)} km',
-                    ].join(' · '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: PL.muted, fontSize: 11),
-                  ),
-                  if (prog.total > 0) ...[
-                    const SizedBox(height: 5),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(3),
-                      child: LinearProgressIndicator(
-                        value: prog.frac,
-                        minHeight: 5,
-                        color: PL.green,
-                        backgroundColor: PL.border,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 3),
-                  Text(
-                    [
-                      if (prog.total > 0) '${(prog.frac * 100).round()}%',
-                      '${st.buildOf(car.id).length} parts',
-                      '${st.photosOf(car.id).length} photos',
-                    ].join(' · '),
-                    maxLines: 1,
-                    style: const TextStyle(color: PL.muted, fontSize: 10),
-                  ),
-                  if (car.status != CarStatus.garage)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 3),
-                      child: Pill(car.status.label, statusColor(car.status)),
-                    ),
-                ],
+      onTap: () => openPage(context, CarPage(carId: car.id)),
+      car: CarShape(
+        photo: car.thumb.isNotEmpty ? car.thumb : car.photo,
+        logo: brand,
+      ),
+      info: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            car.title.isEmpty ? 'Unnamed car' : car.title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: PL.heading(17),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            [
+              if (car.year != null) '${car.year}',
+              if (car.color.isNotEmpty) car.color,
+              if (car.km != null) '${nf(car.km)} km',
+            ].join(' · '),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: PL.muted, fontSize: 11),
+          ),
+          if (prog.total > 0) ...[
+            const SizedBox(height: 7),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(2),
+              child: LinearProgressIndicator(
+                value: prog.frac,
+                minHeight: 3,
+                color: PL.green,
+                backgroundColor: PL.border,
               ),
             ),
           ],
-        ),
+          const SizedBox(height: 4),
+          Text(
+            [
+              if (prog.total > 0) '${(prog.frac * 100).round()}%',
+              '${st.buildOf(car.id).length} parts',
+              '${st.photosOf(car.id).length} photos',
+            ].join(' · '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: PL.muted, fontSize: 10),
+          ),
+          if (car.status != CarStatus.garage)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Pill(car.status.label, statusColor(car.status)),
+            ),
+        ],
       ),
     );
   }
@@ -375,104 +409,10 @@ class _EmptyBay extends StatelessWidget {
   final int no;
   const _EmptyBay({required this.no});
   @override
-  Widget build(BuildContext context) => _BayLines(
+  Widget build(BuildContext context) => _BayFrame(
     no: no,
-    child: InkWell(
-      onTap: () => openPage(context, const CarEditor()),
-      child: Center(
-        child: Container(
-          width: 110,
-          height: 140,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: PL.muted.withValues(alpha: .5), width: 2),
-          ),
-          child: const Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.add, size: 34, color: PL.muted),
-              Text('Park a car', style: TextStyle(color: PL.muted)),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-/// The workbench: open to-dos across the cars.
-class _Bench extends StatelessWidget {
-  final int open;
-  final Map<String, int> todo;
-  const _Bench({required this.open, required this.todo});
-  @override
-  Widget build(BuildContext context) {
-    final st = StoreScope.of(context);
-    return InkWell(
-      onTap: () => showModalBottomSheet(
-        context: context,
-        showDragHandle: true,
-        builder: (c) => SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('ON THE WORKBENCH', style: PL.heading(20)),
-              for (final e in todo.entries)
-                if (st.car(e.key) case final car?)
-                  ListTile(
-                    leading: const Icon(Icons.checklist),
-                    title: Text(car.title),
-                    trailing: Text('${e.value} open'),
-                    onTap: () {
-                      Navigator.pop(c);
-                      openPage(context, CarPage(carId: car.id, initialTab: 3));
-                    },
-                  ),
-            ],
-          ),
-        ),
-      ),
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(
-              width: 140,
-              height: 60,
-              child: CustomPaint(painter: BenchPainter()),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'WORKBENCH',
-              style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: .5),
-            ),
-            Text(
-              '$open to do',
-              style: const TextStyle(color: PL.yellow, fontSize: 12),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// The roller door along the front.
-class _Door extends StatelessWidget {
-  const _Door();
-  @override
-  Widget build(BuildContext context) => Container(
-    height: 44,
-    decoration: const BoxDecoration(
-      color: Color(0xFF25272B),
-      border: Border(top: BorderSide(color: Color(0xFF3A3D42), width: 3)),
-    ),
-    child: Column(
-      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-      children: [
-        for (var i = 0; i < 3; i++)
-          Container(height: 2, color: const Color(0xFF33363B)),
-      ],
-    ),
+    onTap: () => openPage(context, const CarEditor()),
+    car: const CarShape(empty: true),
+    info: const Text('Park a car', style: TextStyle(color: PL.muted)),
   );
 }
