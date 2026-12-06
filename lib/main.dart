@@ -15,7 +15,6 @@ import 'screens/cost_editor.dart';
 import 'screens/jobs.dart';
 import 'screens/maint.dart';
 import 'screens/more.dart';
-import 'screens/plan_page.dart';
 import 'screens/workshop.dart';
 import 'store.dart';
 import 'theme.dart';
@@ -178,7 +177,7 @@ class _HomeShellState extends State<HomeShell> {
       StoreScope(store: store, child: const _Tabs());
 }
 
-/// Bottom menu: Cars | Garage | + | Plan | More. A side rail on wide screens.
+/// Bottom menu: Cars | Garage | + | More. Each car has its own plan. A side rail on wide screens.
 class _Tabs extends StatefulWidget {
   const _Tabs();
   @override
@@ -186,9 +185,9 @@ class _Tabs extends StatefulWidget {
 }
 
 class _TabsState extends State<_Tabs> {
-  int tab = 0; // 0 cars, 1 garage, 2 plan, 3 more
+  int tab = 0; // 0 cars, 1 garage, 2 more
 
-  static const _pages = [CarsPage(), WorkshopPage(), PlanPage(), MorePage()];
+  static const _pages = [CarsPage(), WorkshopPage(), MorePage()];
 
   // Menu slots include the + in the middle (slot 2).
   int get _slot => tab < 2 ? tab : tab + 1;
@@ -209,7 +208,6 @@ class _TabsState extends State<_Tabs> {
       (Icons.directions_car_outlined, Icons.directions_car, 'Cars'),
       (Icons.warehouse_outlined, Icons.warehouse, 'Garage'),
       (Icons.add_circle_outline, Icons.add_circle, 'Add'),
-      (Icons.event_note_outlined, Icons.event_note, 'Plan'),
       (Icons.more_horiz, Icons.more_horiz, 'More'),
     ];
     if (wide) {
