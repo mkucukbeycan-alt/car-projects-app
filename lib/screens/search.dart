@@ -69,7 +69,11 @@ List<Hit> searchGarage(Store st, String query) {
             n.kind == 'Change' ? 'Changes' : 'Notes and decisions',
             n.kind == 'Change' ? Icons.history : Icons.edit_note,
             n.title,
-            [c.title, n.kind, if (n.tarih.isNotEmpty) fmtD(n.tarih)].join(' · '),
+            [
+              c.title,
+              n.kind,
+              if (n.tarih.isNotEmpty) fmtD(n.tarih),
+            ].join(' · '),
             () => NoteEditor(car: c, note: n),
           ),
         );

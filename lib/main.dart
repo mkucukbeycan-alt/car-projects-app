@@ -10,11 +10,11 @@ import 'models.dart';
 import 'plan.dart';
 import 'screens/build_sheet.dart';
 import 'screens/car_editor.dart';
-import 'screens/activity.dart';
 import 'screens/cars.dart';
 import 'screens/cost_editor.dart';
 import 'screens/jobs.dart';
 import 'screens/maint.dart';
+import 'screens/more.dart';
 import 'screens/notebook.dart' show NoteEditor;
 import 'screens/photos_tab.dart';
 import 'screens/search.dart';
@@ -180,9 +180,9 @@ class _HomeShellState extends State<HomeShell> {
       StoreScope(store: store, child: const HomeTabs());
 }
 
-/// Bottom menu: Garage | Capture | Search | Activity. Capture opens the
-/// quick-add sheet; settings sit on the garage wall. A side rail on wide
-/// screens.
+/// Bottom menu: Garage | Capture | Search | Settings. Only garage-wide
+/// things live here; everything about one car lives inside that car.
+/// Capture opens the quick-add sheet. A side rail on wide screens.
 class HomeTabs extends StatefulWidget {
   const HomeTabs({super.key});
   @override
@@ -190,9 +190,9 @@ class HomeTabs extends StatefulWidget {
 }
 
 class _HomeTabsState extends State<HomeTabs> {
-  int tab = 0; // 0 garage, 1 search, 2 activity
+  int tab = 0; // 0 garage, 1 search, 2 settings
 
-  static const _pages = [CarsPage(), SearchPage(), ActivityPage()];
+  static const _pages = [CarsPage(), SearchPage(), MorePage()];
 
   // Menu slots include Capture (slot 1), which is a sheet, not a page.
   int get _slot => tab == 0 ? 0 : tab + 1;
@@ -213,7 +213,7 @@ class _HomeTabsState extends State<HomeTabs> {
       (Icons.garage_outlined, Icons.garage, 'Garage'),
       (Icons.photo_camera_outlined, Icons.photo_camera, 'Capture'),
       (Icons.search, Icons.search, 'Search'),
-      (Icons.history, Icons.history, 'Activity'),
+      (Icons.settings_outlined, Icons.settings, 'Settings'),
     ];
     if (wide) {
       return Scaffold(
