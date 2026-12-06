@@ -69,4 +69,117 @@ void main() {
     expect(parseBuildTable(''), isEmpty);
     expect(parseBuildTable('just some words'), isEmpty);
   });
+
+  test('a whole vehicle record: only build sheet tables are taken', () {
+    const t = '\t';
+    final rec = [
+      'Ford Mustang II — Master Vehicle Record',
+      'Current configuration: 2.8L Cologne V6 with 4-speed manual transmission. The 302 V8 conversion has been postponed.',
+      '1. Build sheet',
+      'Engine — Current 2.8L Cologne V6',
+      [
+        'Component',
+        'What it is',
+        'Numbers',
+        'Original or changed',
+        'Confidence',
+        'Status',
+      ].join(t),
+      [
+        'Engine markings',
+        'Recorded physical engine markings',
+        '24 G / E / 4 74',
+        'Not known',
+        'Confirmed',
+        'Fitted',
+      ].join(t),
+      [
+        'Carburettor',
+        'Exact model not recovered',
+        '?',
+        'Not known',
+        'Unknown',
+        'Fitted',
+      ].join(t),
+      'The clutch fork candidate is recorded here as a potential spare rather than a verified shelf item, pending checks.',
+      'Gearbox — Future V8 drivetrain',
+      [
+        'Component',
+        'What it is',
+        'Numbers',
+        'Original or changed',
+        'Confidence',
+        'Status',
+      ].join(t),
+      [
+        'Manual gearbox',
+        'Ford 3-speed Toploader',
+        'RAN-BM',
+        'Upgrade',
+        'Confirmed',
+        'Off the car',
+      ].join(t),
+      '2. Decisions',
+      ['Date', 'Decision', 'Why', 'Alternatives rejected'].join(t),
+      [
+        '2026-07-31',
+        'Postpone the 302 conversion',
+        'Clutch fork',
+        'Delay',
+      ].join(t),
+      '3. Work done',
+      ['Date', 'Km', 'Job', 'Type', 'Who did it', 'Notes'].join(t),
+      [
+        '2026-09-22',
+        '?',
+        'Exterior repaint',
+        'Restoration & Upgrade',
+        'Shop',
+        'Booth',
+      ].join(t),
+      '4. Planned work and wishlist',
+      [
+        'Item',
+        'Must do or nice to have',
+        'Why',
+        'Parts needed',
+        'Notes',
+      ].join(t),
+      [
+        'Wheel alignment',
+        'Must do',
+        'Setup',
+        '?',
+        'After mechanical work',
+      ].join(t),
+      '6. Spare parts on the shelf',
+      ['Part', 'Numbers', 'Bought for', 'Status', 'Notes'].join(t),
+      [
+        'V8 flywheel',
+        'C5AE-6380-E',
+        'Future V8',
+        'Retained',
+        'Confirmed',
+      ].join(t),
+      '8. Sources and references',
+      ['Source or reference', 'What it was used for'].join(t),
+      ['KYB', 'Shock absorbers'].join(t),
+      'Migration verification note',
+      ['Area', 'Reason for verification'].join(t),
+      ['VIN', 'Missing'].join(t),
+    ].join('\n');
+    final r = parseBuildTable(rec);
+    expect(r.map((x) => x['name']), [
+      'Engine markings',
+      'Carburettor',
+      'Manual gearbox',
+    ]);
+    expect(r[0]['unit'], 'Engine — Current 2.8L Cologne V6');
+    expect(r[0]['number'], '24 G / E / 4 74');
+    expect(r[0]['note'], 'Recorded physical engine markings');
+    expect(r[1]['number'], '');
+    expect(r[2]['unit'], 'Gearbox — Future V8 drivetrain');
+    expect(r[2]['origin'], 'Upgrade');
+    expect(r[2]['place'], 'Off the car');
+  });
 }
