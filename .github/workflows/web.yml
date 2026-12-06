@@ -1,0 +1,55 @@
+name: Publish browser version
+
+# Builds the app for the browser and publishes it with Firebase Hosting at
+# https://diecast-inventory-72605.web.app (same sign-in and data as the
+# phone). Needs the FIREBASE_SERVICE_ACCOUNT secret once (see README);
+# without it the build still runs and nothing is published.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web
+  cancel-in-progress: true
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+
+      - name: Build
+        run: |
+          flutter pub get
+          flutter build web --release --no-wasm-dry-run
+
+      - name: Secret present?
+        id: s
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -n "$SA" ]; then echo "ok=true" >> $GITHUB_OUTPUT
+          else
+            echo "::warning::FIREBASE_SERVICE_ACCOUNT secret missing; browser version built but not published (see README)"
+            echo "ok=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Publish
+        if: steps.s.outputs.ok == 'true'
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: diecast-inventory-72605
+          channelId: live

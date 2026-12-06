@@ -50,8 +50,13 @@ these paths: each user reads and writes only their own data.
    tests but builds no APK.
 2. **Secrets**: copy the `SIGNING_BUNDLE` secret from the diecast repo to this
    one so the APKs are signed with your key.
-3. **Web** (optional): the web version uses the diecast app's web config.
-   GitHub Pages on a private repo needs a paid GitHub plan.
+3. **Web**: the browser version is published with Firebase Hosting at
+   https://diecast-inventory-72605.web.app on every push to `main`. It uses
+   the diecast app's web config, so the same Google sign-in works. One-time
+   setup: Firebase console > Project settings > Service accounts > Generate
+   new private key; paste the whole JSON file into a repo secret named
+   `FIREBASE_SERVICE_ACCOUNT`. In Chrome, use the install icon in the
+   address bar to get a desktop window and icon.
 
 ## Checking an import against your own file
 
