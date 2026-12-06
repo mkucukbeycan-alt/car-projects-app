@@ -37,83 +37,111 @@ class JobsTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
-    final jobs = st.jobsOf(car.id);
+    final all = st.jobsOf(car.id);
     final costs = st.costsOf(car.id);
     final m = st.money;
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 96),
-      children: [
-        for (final j in jobs)
-          Card(
-            margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-            child: InkWell(
-              onTap: () => openPage(context, JobEditor(car: car, job: j)),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+    return Searchable(
+      hint: 'Search jobs and what was done',
+      chips: [for (final t in CostType.values) t.label],
+      builder: (q, chip) {
+        final jobs = [
+          for (final j in all)
+            if ((chip.isEmpty || j.type.label == chip) &&
+                matchesQuery(q, [
+                  j.title,
+                  j.note,
+                  j.tarih,
+                  for (final l in j.lines) l.item,
+                ]))
+              j,
+        ];
+        return ListView(
+          padding: const EdgeInsets.only(bottom: 96),
+          children: [
+            for (final j in jobs)
+              Card(
+                margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                child: InkWell(
+                  onTap: () => openPage(context, JobEditor(car: car, job: j)),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Text(
-                            j.title.isEmpty ? '(no title)' : j.title,
-                            style: PL.heading(18),
-                          ),
-                        ),
-                        Text(
-                          cm(jobTotal(j, car, costs, m), car.currency),
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Row(
-                      children: [
-                        Text(
-                          fmtD(j.tarih),
-                          style: const TextStyle(color: PL.muted, fontSize: 12),
-                        ),
-                        const SizedBox(width: 8),
-                        Pill(j.type.label, typeColor(j.type)),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    for (final l in j.lines)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Row(
+                        Row(
                           children: [
                             Expanded(
                               child: Text(
-                                '• ${l.item}',
-                                style: const TextStyle(fontSize: 13),
+                                j.title.isEmpty ? '(no title)' : j.title,
+                                style: PL.heading(18),
                               ),
                             ),
-                            if (l.costIds.isNotEmpty)
-                              const Icon(Icons.link, size: 14, color: PL.muted),
-                            if (l.tutar != null && l.tutar != 0)
-                              Text(
-                                ' ${amt(l.tutar, l.pb)}',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: PL.muted,
-                                ),
+                            Text(
+                              cm(jobTotal(j, car, costs, m), car.currency),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
                               ),
+                            ),
                           ],
                         ),
-                      ),
-                  ],
+                        const SizedBox(height: 2),
+                        Row(
+                          children: [
+                            Text(
+                              fmtD(j.tarih),
+                              style: const TextStyle(
+                                color: PL.muted,
+                                fontSize: 12,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Pill(j.type.label, typeColor(j.type)),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        for (final l in j.lines)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '• ${l.item}',
+                                    style: const TextStyle(fontSize: 13),
+                                  ),
+                                ),
+                                if (l.costIds.isNotEmpty)
+                                  const Icon(
+                                    Icons.link,
+                                    size: 14,
+                                    color: PL.muted,
+                                  ),
+                                if (l.tutar != null && l.tutar != 0)
+                                  Text(
+                                    ' ${amt(l.tutar, l.pb)}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: PL.muted,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
-        if (jobs.isEmpty)
-          const Empty(
-            'No jobs logged yet. Import a workbook with a Yapılanlar sheet, '
-            'or add one with the + button.',
-          ),
-      ],
+            if (jobs.isEmpty)
+              Empty(
+                all.isEmpty
+                    ? 'No jobs logged yet. Import a workbook with a Yapılanlar '
+                          'sheet, or add one with the + button.'
+                    : 'No jobs match.',
+              ),
+          ],
+        );
+      },
     );
   }
 }

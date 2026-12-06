@@ -178,14 +178,24 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
             money,
             (i) => money = i,
             money == 1
-                ? _budgetTab(context, car, costs, budgets, t, m)
-                : _costsTab(
-                    context,
-                    car,
-                    costs,
-                    t,
-                    projects.toList()..sort(),
-                    m,
+                ? Searchable(
+                    key: const ValueKey('budget'),
+                    hint: 'Search the budget',
+                    builder: (q, _) =>
+                        _budgetTab(context, car, costs, budgets, t, m, q),
+                  )
+                : Searchable(
+                    key: const ValueKey('costs'),
+                    hint: 'Search costs: item, shop, amount, date',
+                    builder: (q, _) => _costsTab(
+                      context,
+                      car,
+                      costs,
+                      t,
+                      projects.toList()..sort(),
+                      m,
+                      q,
+                    ),
                   ),
           ),
         ],
@@ -291,12 +301,22 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
     CarTotals t,
     List<String> projects,
     Money m,
+    String q,
   ) {
     final list = all
         .where(
           (c) =>
               (type == null || c.type == type) &&
-              (project.isEmpty || c.project == project),
+              (project.isEmpty || c.project == project) &&
+              matchesQuery(q, [
+                c.item,
+                c.note,
+                c.tarih,
+                c.project,
+                c.pb,
+                '${c.tutar ?? ''}',
+                c.type.label,
+              ]),
         )
         .toList();
     final sum = Sum();
@@ -371,8 +391,13 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
     List<Budget> budgets,
     CarTotals t,
     Money m,
+    String q,
   ) {
-    final lines = [for (final b in budgets) budgetLine(b, costs, m)];
+    final lines = [
+      for (final b in budgets)
+        if (matchesQuery(q, [b.item, b.who, b.note, '${b.tutar ?? ''}']))
+          budgetLine(b, costs, m),
+    ];
     final open = lines
         .where((l) => !l.b.cancelled && (l.b.tutar ?? 0) > 0)
         .toList();

@@ -214,3 +214,84 @@ class ChoiceRow extends StatelessWidget {
     ),
   );
 }
+
+/// True when every word of [query] is found in one of [fields].
+bool matchesQuery(String query, Iterable<String> fields) {
+  final words = query.toLowerCase().split(RegExp(r'\s+'))
+    ..removeWhere((w) => w.isEmpty);
+  if (words.isEmpty) return true;
+  final hay = fields.join(' ').toLowerCase();
+  return words.every(hay.contains);
+}
+
+/// A list screen with a search box and filter chips on top. [builder]
+/// gets the words typed and the chip picked ('' = all) and returns the
+/// scrolling list below.
+class Searchable extends StatefulWidget {
+  final String hint;
+  final List<String> chips;
+  final Widget Function(String query, String chip) builder;
+  const Searchable({
+    super.key,
+    required this.hint,
+    this.chips = const [],
+    required this.builder,
+  });
+  @override
+  State<Searchable> createState() => _SearchableState();
+}
+
+class _SearchableState extends State<Searchable> {
+  final ctl = TextEditingController();
+  String chip = '';
+
+  @override
+  void dispose() {
+    ctl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+        child: TextField(
+          controller: ctl,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            isDense: true,
+            prefixIcon: const Icon(Icons.search, size: 20),
+            hintText: widget.hint,
+            suffixIcon: ctl.text.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: 'Clear',
+                    icon: const Icon(Icons.close, size: 18),
+                    onPressed: () => setState(ctl.clear),
+                  ),
+          ),
+        ),
+      ),
+      if (widget.chips.isNotEmpty)
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            children: [
+              for (final c in ['', ...widget.chips])
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    label: Text(c.isEmpty ? 'All' : c),
+                    selected: chip == c,
+                    onSelected: (_) => setState(() => chip = c),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      Expanded(child: widget.builder(ctl.text, chip)),
+    ],
+  );
+}

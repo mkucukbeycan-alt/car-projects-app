@@ -86,54 +86,56 @@ class _ShelfTab extends StatefulWidget {
 }
 
 class _ShelfTabState extends State<_ShelfTab> {
-  String kind = '';
-
   @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
-    final list = st.shelf.where((x) => kind.isEmpty || x.kind == kind).toList();
     final kinds = {for (final x in st.shelf) x.kind}.toList()..sort();
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 96),
-      children: [
-        if (kinds.length > 1)
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-            child: Row(
-              children: [
-                for (final k in ['', ...kinds])
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      label: Text(k.isEmpty ? 'All' : k),
-                      selected: kind == k,
-                      onSelected: (_) => setState(() => kind = k),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        for (final x in list)
-          ListTile(
-            leading: Icon(shelfIcon(x.kind)),
-            title: Text([x.brand, x.name].where((s) => s.isNotEmpty).join(' ')),
-            subtitle: Text(
-              [
-                x.kind,
-                if (x.qty.isNotEmpty) x.qty,
-                if (x.place.isNotEmpty) x.place,
-                if (x.usedOn.isNotEmpty) 'used on ${x.usedOn}',
-              ].join(' · '),
-            ),
-            onTap: () => openPage(context, ShelfEditor(item: x)),
-          ),
-        if (st.shelf.isEmpty)
-          const Empty(
-            'Tools, cleaners, paints, primers, adhesives and fluids: things '
-            'that belong to the garage, not to one car.',
-          ),
-      ],
+    return Searchable(
+      hint: 'Search tools and supplies',
+      chips: kinds.length > 1 ? kinds : const [],
+      builder: (q, kind) {
+        final list = [
+          for (final x in st.shelf)
+            if ((kind.isEmpty || x.kind == kind) &&
+                matchesQuery(q, [
+                  x.name,
+                  x.brand,
+                  x.kind,
+                  x.place,
+                  x.usedOn,
+                  x.note,
+                ]))
+              x,
+        ];
+        return ListView(
+          padding: const EdgeInsets.only(bottom: 96),
+          children: [
+            for (final x in list)
+              ListTile(
+                leading: Icon(shelfIcon(x.kind)),
+                title: Text(
+                  [x.brand, x.name].where((s) => s.isNotEmpty).join(' '),
+                ),
+                subtitle: Text(
+                  [
+                    x.kind,
+                    if (x.qty.isNotEmpty) x.qty,
+                    if (x.place.isNotEmpty) x.place,
+                    if (x.usedOn.isNotEmpty) 'used on ${x.usedOn}',
+                  ].join(' · '),
+                ),
+                onTap: () => openPage(context, ShelfEditor(item: x)),
+              ),
+            if (st.shelf.isEmpty)
+              const Empty(
+                'Tools, cleaners, paints, primers, adhesives and fluids: things '
+                'that belong to the garage, not to one car.',
+              )
+            else if (list.isEmpty)
+              const Empty('Nothing matches.'),
+          ],
+        );
+      },
     );
   }
 }
@@ -224,35 +226,48 @@ class _PartsTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
-    final byStatus = <String, List<SparePart>>{};
-    for (final p in st.parts) {
-      byStatus.putIfAbsent(p.status, () => []).add(p);
-    }
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 96),
-      children: [
-        for (final s in partStatuses)
-          if (byStatus[s] != null) ...[
-            SectionTitle(s),
-            for (final p in byStatus[s]!)
-              ListTile(
-                title: Text(p.name),
-                subtitle: Text(
-                  [
-                    if (p.partNo.isNotEmpty) p.partNo,
-                    st.car(p.carId)?.title ?? 'Garage',
-                    if (p.place.isNotEmpty) p.place,
-                  ].join(' · '),
-                ),
-                onTap: () => openPage(context, PartEditor(part: p)),
-              ),
+    return Searchable(
+      hint: 'Search spare parts: name, part number, place',
+      chips: [...partStatuses, for (final c in st.cars) c.title],
+      builder: (q, chip) {
+        final byStatus = <String, List<SparePart>>{};
+        for (final p in st.parts) {
+          final carName = st.car(p.carId)?.title ?? 'Garage';
+          if (chip.isNotEmpty && chip != p.status && chip != carName) continue;
+          if (!matchesQuery(q, [p.name, p.partNo, p.place, p.note, carName])) {
+            continue;
+          }
+          byStatus.putIfAbsent(p.status, () => []).add(p);
+        }
+        return ListView(
+          padding: const EdgeInsets.only(bottom: 96),
+          children: [
+            for (final s in partStatuses)
+              if (byStatus[s] != null) ...[
+                SectionTitle(s),
+                for (final p in byStatus[s]!)
+                  ListTile(
+                    title: Text(p.name),
+                    subtitle: Text(
+                      [
+                        if (p.partNo.isNotEmpty) p.partNo,
+                        st.car(p.carId)?.title ?? 'Garage',
+                        if (p.place.isNotEmpty) p.place,
+                      ].join(' · '),
+                    ),
+                    onTap: () => openPage(context, PartEditor(part: p)),
+                  ),
+              ],
+            if (st.parts.isEmpty)
+              const Empty(
+                'Parts bought but not on a car: in stock, set aside for a car or '
+                'project, or for sale.',
+              )
+            else if (byStatus.isEmpty)
+              const Empty('Nothing matches.'),
           ],
-        if (st.parts.isEmpty)
-          const Empty(
-            'Parts bought but not on a car: in stock, set aside for a car or '
-            'project, or for sale.',
-          ),
-      ],
+        );
+      },
     );
   }
 }
@@ -351,66 +366,70 @@ class _CostsTab extends StatelessWidget {
     final cur = st.garageCurrency;
     final t = garageTotals(st.gcosts, m);
     double v(Sum s) => s.inCur(cur);
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 96),
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-          child: Wrap(
-            spacing: 26,
-            runSpacing: 12,
-            crossAxisAlignment: WrapCrossAlignment.end,
-            children: [
-              Stat(cm(v(t.thisMonth), cur), 'This month'),
-              Stat(cm(v(t.thisYear), cur), 'This year', size: 20),
-              Stat(cm(v(t.all), cur), 'All time', size: 20),
-              SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'USD', label: Text('USD')),
-                  ButtonSegment(value: 'EUR', label: Text('EUR')),
-                ],
-                selected: {cur},
-                onSelectionChanged: (s) => st.saveGarageCurrency(s.first),
-              ),
-            ],
-          ),
-        ),
-        if (t.byKind.isNotEmpty)
+    return Searchable(
+      hint: 'Search running costs',
+      builder: (q, _) => ListView(
+        padding: const EdgeInsets.only(bottom: 96),
+        children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-            child: Text(
-              [
-                for (final e in t.byKind.entries)
-                  '${e.key} ${cm(v(e.value), cur)}',
-              ].join(' · '),
-              style: const TextStyle(color: PL.muted, fontSize: 12),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+            child: Wrap(
+              spacing: 26,
+              runSpacing: 12,
+              crossAxisAlignment: WrapCrossAlignment.end,
+              children: [
+                Stat(cm(v(t.thisMonth), cur), 'This month'),
+                Stat(cm(v(t.thisYear), cur), 'This year', size: 20),
+                Stat(cm(v(t.all), cur), 'All time', size: 20),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'USD', label: Text('USD')),
+                    ButtonSegment(value: 'EUR', label: Text('EUR')),
+                  ],
+                  selected: {cur},
+                  onSelectionChanged: (s) => st.saveGarageCurrency(s.first),
+                ),
+              ],
             ),
           ),
-        const SectionTitle('Costs'),
-        for (final c in st.gcosts)
-          ListTile(
-            title: Text(c.item.isEmpty ? c.kind : c.item),
-            subtitle: Text(
-              [
-                c.kind,
-                c.monthly
-                    ? 'monthly from ${fmtD(c.tarih)}${c.until.isEmpty ? '' : ' to ${fmtD(c.until)}'}'
-                    : fmtD(c.tarih),
-              ].join(' · '),
+          if (t.byKind.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+              child: Text(
+                [
+                  for (final e in t.byKind.entries)
+                    '${e.key} ${cm(v(e.value), cur)}',
+                ].join(' · '),
+                style: const TextStyle(color: PL.muted, fontSize: 12),
+              ),
             ),
-            trailing: Text(
-              '${amt(c.tutar, c.pb)}${c.monthly ? '/mo' : ''}',
-              style: const TextStyle(fontWeight: FontWeight.w600),
+          const SectionTitle('Costs'),
+          for (final c in st.gcosts)
+            if (matchesQuery(q, [c.item, c.kind, c.tarih, '${c.tutar ?? ''}']))
+              ListTile(
+                title: Text(c.item.isEmpty ? c.kind : c.item),
+                subtitle: Text(
+                  [
+                    c.kind,
+                    c.monthly
+                        ? 'monthly from ${fmtD(c.tarih)}${c.until.isEmpty ? '' : ' to ${fmtD(c.until)}'}'
+                        : fmtD(c.tarih),
+                  ].join(' · '),
+                ),
+                trailing: Text(
+                  '${amt(c.tutar, c.pb)}${c.monthly ? '/mo' : ''}',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                onTap: () => openPage(context, GarageCostEditor(cost: c)),
+              ),
+          if (st.gcosts.isEmpty)
+            const Empty(
+              'Rent, electricity, water, internet, insurance: what the garage '
+              'itself costs. A monthly cost fills itself in every month. These '
+              'stay off the cars\' totals.',
             ),
-            onTap: () => openPage(context, GarageCostEditor(cost: c)),
-          ),
-        if (st.gcosts.isEmpty)
-          const Empty(
-            'Rent, electricity, water, internet, insurance: what the garage '
-            'itself costs. A monthly cost fills itself in every month. These '
-            'stay off the cars\' totals.',
-          ),
-      ],
+        ],
+      ),
     );
   }
 }
