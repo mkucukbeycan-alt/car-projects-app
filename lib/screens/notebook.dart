@@ -565,7 +565,7 @@ class _PasteRecordPageState extends State<PasteRecordPage> {
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final car = widget.car;
-    if (_parsedFor != text.text) {
+    if (_raw == null || _parsedFor != text.text) {
       _parsedFor = text.text;
       _raw = parseRecord(text.text);
     }
