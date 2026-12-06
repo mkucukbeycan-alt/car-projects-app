@@ -61,7 +61,9 @@ class Car {
   final String photo; // picture URL
   final String thumb; // square thumbnail URL
   final String logo; // brand logo slug picked by hand; empty = from make
-  final String bay; // side-view picture for its bay: URL, asset:name, or '' = automatic
+  final String bay; // side-view picture for its bay: URL, asset:name, body:style, or '' = automatic
+  final int?
+  paint; // body colour for the garage picture (ARGB), null = as pictured
   final double? margin; // profit margin for the asking price, e.g. 0.20
   final int? km; // odometer, latest known
   final String kmTarih; // when that km was read
@@ -92,6 +94,7 @@ class Car {
       thumb = _s(m['thumb']),
       logo = _s(m['logo']),
       bay = _s(m['bay']),
+      paint = (m['paint'] as num?)?.toInt(),
       margin = _d(m['margin']),
       km = (m['km'] as num?)?.toInt(),
       kmTarih = _s(m['kmTarih']),

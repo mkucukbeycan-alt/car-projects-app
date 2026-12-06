@@ -15,7 +15,6 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'car_editor.dart';
 import 'car_page.dart';
-import 'more.dart';
 import 'workshop.dart';
 
 /// Garage colours from the design sheet.
@@ -91,8 +90,7 @@ class CarsPage extends StatelessWidget {
                           subtitle: Text(
                             c.saleTarih.isEmpty ? 'Sold' : fmtD(c.saleTarih),
                           ),
-                          onTap: () =>
-                              openPage(context, CarPage(carId: c.id)),
+                          onTap: () => openPage(context, CarPage(carId: c.id)),
                         ),
                     ],
                     const SizedBox(height: 24),
@@ -161,12 +159,7 @@ class WorkshopWall extends StatelessWidget {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      IconButton(
-                        tooltip: 'Settings',
-                        icon: const Icon(Icons.settings_outlined),
-                        color: GC.silver,
-                        onPressed: () => openPage(context, const MorePage()),
-                      ),
+                      const SizedBox(height: 22),
                       Padding(
                         padding: const EdgeInsets.only(right: 12),
                         child: Text(

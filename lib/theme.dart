@@ -1,21 +1,21 @@
-// "Pit Lane" look, picked by Mehmet on 2 Dec 2026: dark racing theme with a
-// red accent, checkered-flag strip, bold italic condensed numbers and
-// colour-coded categories.
+// MK's Garage design system (Mehmet, 6 Dec 2026): carbon black, graphite
+// surfaces, racing red accent, bay yellow, progress green, Roboto for
+// content and a bold italic condensed face for the wordmark and numbers.
 import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 
 class PL {
-  static const bg = Color(0xFF101217);
-  static const surface = Color(0xFF1A1D24);
-  static const surface2 = Color(0xFF16181E);
-  static const border = Color(0xFF2B2F38);
-  static const text = Color(0xFFF4F5F7);
-  static const muted = Color(0xFFA9AEB8);
-  static const red = Color(0xFFE10600);
-  static const redDark = Color(0xFFB00500);
-  static const yellow = Color(0xFFFFC400);
+  static const bg = Color(0xFF17191C); // carbon black
+  static const surface = Color(0xFF303338); // graphite
+  static const surface2 = Color(0xFF232529);
+  static const border = Color(0xFF45484E);
+  static const text = Color(0xFFF4F4F4);
+  static const muted = Color(0xFFA5A8AC);
+  static const red = Color(0xFFC9362D); // racing red
+  static const redDark = Color(0xFF9E2A23);
+  static const yellow = Color(0xFFBCA34D); // bay yellow
   static const blue = Color(0xFF4DA3FF);
-  static const green = Color(0xFF3DDC97);
+  static const green = Color(0xFF80C99B); // progress green
   static const purple = Color(0xFFC77DFF);
   static const orange = Color(0xFFFF8A3D);
 
@@ -74,13 +74,13 @@ class PL {
       scaffoldBackgroundColor: bg,
     );
     return base.copyWith(
-      textTheme: GoogleFonts.interTextTheme(base.textTheme)
+      textTheme: GoogleFonts.robotoTextTheme(base.textTheme)
           .apply(bodyColor: text, displayColor: text),
       cardTheme: const CardThemeData(
         color: surface,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(16)),
+          borderRadius: BorderRadius.all(Radius.circular(8)),
           side: BorderSide(color: border),
         ),
       ),
@@ -96,22 +96,22 @@ class PL {
         side: const BorderSide(color: border),
         labelStyle: const TextStyle(color: text),
         secondaryLabelStyle: const TextStyle(color: Colors.white),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         checkmarkColor: Colors.white,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: surface,
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(8),
           borderSide: const BorderSide(color: border),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(8),
           borderSide: const BorderSide(color: border),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(8),
           borderSide: const BorderSide(color: red),
         ),
         hintStyle: const TextStyle(color: muted),
@@ -120,7 +120,7 @@ class PL {
       bottomSheetTheme: const BottomSheetThemeData(backgroundColor: surface2),
       dialogTheme: const DialogThemeData(backgroundColor: surface),
       progressIndicatorTheme: const ProgressIndicatorThemeData(
-        color: red,
+        color: green,
         linearTrackColor: border,
       ),
     );

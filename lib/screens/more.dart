@@ -9,7 +9,7 @@ import '../widgets.dart';
 import 'import_page.dart';
 import 'rates.dart';
 
-const appVersion = '0.8.0';
+const appVersion = '0.8.1';
 
 class MorePage extends StatelessWidget {
   const MorePage({super.key});
@@ -20,7 +20,7 @@ class MorePage extends StatelessWidget {
     final user = FirebaseAuth.instance.currentUser;
     final last = st.rates.isEmpty ? null : st.rates.last;
     return Scaffold(
-      appBar: AppBar(title: Text('MORE', style: PL.display(26))),
+      appBar: AppBar(title: Text('SETTINGS', style: PL.display(26))),
       body: ListView(
         children: [
           ListTile(

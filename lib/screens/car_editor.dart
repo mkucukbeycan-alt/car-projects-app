@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../bay_picture.dart';
 import '../edit.dart';
+import '../silhouettes.dart';
 import '../logos.dart';
 import '../photos.dart';
 import '../format.dart';
@@ -45,6 +46,7 @@ class _CarEditorState extends State<CarEditor> {
   late String thumb = c?.thumb ?? '';
   late String logo = c?.logo ?? '';
   late String bay = c?.bay ?? '';
+  late int? paint = c?.paint;
   bool bayUploading = false;
   String? _newId;
   bool uploading = false;
@@ -119,6 +121,7 @@ class _CarEditorState extends State<CarEditor> {
         'thumb': thumb,
         'logo': logo,
         'bay': bay,
+        'paint': paint,
         'status': status.key,
         'currency': currency,
         'faiz': f / 100,
@@ -179,7 +182,7 @@ class _CarEditorState extends State<CarEditor> {
       'model': model.text,
       'year': int.tryParse(year.text.trim()),
       'bay': bay,
-      'photo': photo,
+      'paint': paint,
     });
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -189,9 +192,9 @@ class _CarEditorState extends State<CarEditor> {
           style: TextStyle(fontWeight: FontWeight.w700),
         ),
         const Text(
-          'A side view with no background looks best. Most phone galleries '
-          'can lift the car out of a photo: long-press the car, then save '
-          'or share the cut-out and pick it here.',
+          'Pick a body style and paint colour, or upload your own side view '
+          'with no background (most phone galleries can lift the car out of '
+          'a photo: long-press the car, then save the cut-out).',
           style: TextStyle(color: PL.muted, fontSize: 12),
         ),
         const SizedBox(height: 8),
@@ -217,20 +220,56 @@ class _CarEditorState extends State<CarEditor> {
             ),
             PopupMenuButton<String>(
               tooltip: 'Built-in pictures',
-              onSelected: (v) => setState(() => bay = 'asset:$v'),
+              onSelected: (v) => setState(() => bay = v),
               itemBuilder: (_) => [
+                for (final e in bodyStyles.entries)
+                  PopupMenuItem(value: 'body:${e.key}', child: Text(e.value)),
+                const PopupMenuDivider(),
                 for (final e in bundledBays.entries)
-                  PopupMenuItem(value: e.key, child: Text(e.value)),
+                  PopupMenuItem(value: 'asset:${e.key}', child: Text(e.value)),
               ],
               child: const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                child: Text('Built-in picture'),
+                child: Text('Body style'),
               ),
             ),
             if (bay.isNotEmpty)
               TextButton(
                 onPressed: () => setState(() => bay = ''),
                 child: const Text('Automatic'),
+              ),
+          ],
+        ),
+        const Text('Paint colour', style: TextStyle(color: PL.muted)),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            ChoiceChip(
+              label: const Text('As pictured'),
+              selected: paint == null,
+              onSelected: (_) => setState(() => paint = null),
+            ),
+            for (final (n, v) in paintColours)
+              Tooltip(
+                message: n,
+                child: InkWell(
+                  onTap: () => setState(() => paint = v),
+                  customBorder: const CircleBorder(),
+                  child: Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: Color(v),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: paint == v ? PL.red : PL.border,
+                        width: paint == v ? 3 : 1,
+                      ),
+                    ),
+                  ),
+                ),
               ),
           ],
         ),

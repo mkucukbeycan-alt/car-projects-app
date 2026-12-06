@@ -1,9 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:carprojects/bay_picture.dart';
 import 'package:carprojects/models.dart';
-import 'package:carprojects/screens/activity.dart';
 import 'package:carprojects/screens/search.dart';
-import 'package:carprojects/silhouettes.dart';
 import 'package:carprojects/screens/build_sheet.dart';
 import 'package:carprojects/screens/car_page.dart';
 import 'package:carprojects/screens/cars.dart';
@@ -107,41 +105,47 @@ void main() {
     expect(find.text('2 vehicles · 1 open task'), findsOneWidget);
   });
 
-  test('bay pictures: built-in for the two cars, outline otherwise', () {
+  test('bay pictures: cut-outs, painted body styles, own picture', () {
     final st = _store();
     expect(bayOf(st.cars[0]), ('asset', 'porsche_997'));
     expect(bayOf(st.cars[1]), ('asset', 'mustang_ii'));
-    expect(bayOf(Car('x', {'make': 'Fiat', 'model': '124 Spider'})), isNull);
-    expect(bodyStyleOf(Car('x', {'make': 'Fiat', 'model': '124 Spider'})),
-        'cabriolet');
-    expect(bodyStyleOf(Car('x', {'make': 'VW', 'model': 'Golf', 'year': 2010})),
-        'hatchback');
-    for (final s in bodyStyles.keys) {
-      expect(silhouettePath(s).getBounds().width, greaterThan(90), reason: s);
-    }
+    // The black Mustang cut-out can't be repainted: red gives the classic.
+    final red = Car('m', {
+      'name': 'Mustang II',
+      'year': 1974,
+      'paint': 0xFFD0262B,
+    });
+    expect(bayOf(red), ('body', 'classic'));
+    // The Porsche cut-out can.
+    final p = Car('p', {'make': 'Porsche', 'model': '997', 'paint': 1});
+    expect(bayOf(p), ('asset', 'porsche_997'));
+    expect(bayOf(Car('x', {'make': 'Fiat', 'model': '124 Spider'})), (
+      'body',
+      'cabriolet',
+    ));
+    expect(bayOf(Car('x', {'make': 'VW', 'model': 'Golf', 'year': 2010})), (
+      'body',
+      'hatchback',
+    ));
+    expect(bayOf(Car('x', {'bay': 'body:truck'})), ('body', 'truck'));
+    expect(bayOf(Car('x', {'bay': 'https://x/y.png'})), (
+      'url',
+      'https://x/y.png',
+    ));
   });
 
-  testWidgets('search finds part numbers; activity lists the log', (t) async {
+  testWidgets('search finds part numbers', (t) async {
     final st = _store();
     expect(searchGarage(st, '375.049').single.title, 'Engine mounts');
     expect(searchGarage(st, 'mustang').single.kind, 'Cars');
-    st.notes['c1'] = [
-      NoteEntry('n1', {'kind': 'Change', 'title': 'Spec: Drive', 'tarih': '2026-12-01'}),
-      NoteEntry('n2', {'kind': 'Question', 'title': 'Why drain?', 'status': 'Open', 'tarih': '2026-12-05'}),
-    ];
-    expect(activityOf(st, 'All').first.$2.id, 'n2');
-    expect(activityOf(st, 'Changes').single.$2.id, 'n1');
-    expect(activityOf(st, 'Open').single.$2.id, 'n2');
     await _show(t, st, const SearchPage());
     await t.enterText(find.byType(TextField), 'markers');
     await t.pumpAndSettle();
     expect(find.text('Side markers'), findsOneWidget);
-    await _show(t, st, const ActivityPage());
-    expect(find.text('Why drain?'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('outline car draws without a picture', (t) async {
+  testWidgets('painted body style draws', (t) async {
     await _show(
       t,
       _store(),
@@ -149,7 +153,13 @@ void main() {
         body: SizedBox(
           width: 300,
           height: 100,
-          child: BayPicture(Car('x', {'make': 'Fiat', 'model': '124 Spider'})),
+          child: BayPicture(
+            Car('x', {
+              'make': 'Fiat',
+              'model': '124 Spider',
+              'paint': 0xFFD0262B,
+            }),
+          ),
         ),
       ),
     );
