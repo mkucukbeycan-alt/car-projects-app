@@ -15,6 +15,7 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'car_editor.dart';
 import 'car_page.dart';
+import 'dossier.dart';
 import 'workshop.dart';
 
 /// Garage colours from the design sheet.
@@ -72,7 +73,8 @@ class CarsPage extends StatelessWidget {
                         no: i + 1,
                         vehicle: VehicleDisplay(car: c),
                         plaque: SpecPlaque(car: c),
-                        onTap: () => openPage(context, CarPage(carId: c.id)),
+                        onTap: () =>
+                            openPage(context, DossierPage(carId: c.id)),
                       ),
                     ParkingBay(
                       no: parked.length + 1,
@@ -526,12 +528,22 @@ class SpecPlaque extends StatelessWidget {
         ? car.name
         : [car.make, car.model].where((x) => x.isNotEmpty).join(' ');
     final variant = [
+      if (car.generation.isNotEmpty)
+        car.generation
+      else if (car.name.isNotEmpty && car.model.isNotEmpty)
+        car.model,
       if (car.year != null) '${car.year}',
-      if (car.name.isNotEmpty && car.model.isNotEmpty) car.model,
     ].join(' · ');
-    final colour = colourOf(car);
-    final mech = mechanics(car);
     const meta = TextStyle(color: GC.meta, fontSize: 12, height: 1.3);
+    // Current colour and drive (and engine), each marked when not factory.
+    final lines = <(String, SpecLine?)>[];
+    for (final k in const ['Colour', 'Drive', 'Engine']) {
+      final l = car.spec.where((l) => l.key == k).firstOrNull;
+      final now = l == null
+          ? (k == 'Colour' ? car.color : '')
+          : (l.now.isNotEmpty ? l.now : l.factory);
+      if (now.isNotEmpty) lines.add((now, l != null && l.changed ? l : null));
+    }
     return Container(
       decoration: _plateDecoration(),
       child: ClipRRect(
@@ -569,18 +581,36 @@ class SpecPlaque extends StatelessWidget {
               ),
               const SizedBox(height: 5),
               if (variant.isNotEmpty) Text(variant, style: meta),
-              if (colour.isNotEmpty) Text(colour, style: meta),
-              if (mech.isNotEmpty)
-                Text(
-                  mech,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: meta,
+              for (final (v, changed) in lines)
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        v,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: meta,
+                      ),
+                    ),
+                    if (changed != null) _ModifiedMark(line: changed),
+                  ],
                 ),
-              if (car.status != CarStatus.garage)
+              if (car.condition.isNotEmpty || car.status != CarStatus.garage)
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
-                  child: Pill(car.status.label, statusColor(car.status)),
+                  child: Wrap(
+                    spacing: 4,
+                    runSpacing: 4,
+                    children: [
+                      if (car.condition.isNotEmpty)
+                        Pill(
+                          car.condition,
+                          car.condition == 'Running' ? GC.green : GC.yellow,
+                        ),
+                      if (car.status != CarStatus.garage)
+                        Pill(car.status.label, statusColor(car.status)),
+                    ],
+                  ),
                 ),
               if (prog.total > 0) ...[
                 const SizedBox(height: 7),
@@ -647,6 +677,59 @@ Widget _count(IconData icon, String text) => Row(
     Text(text, style: const TextStyle(color: GC.text, fontSize: 11.5)),
   ],
 );
+
+/// A small "Modified" mark; tapping it shows what the factory fitted.
+class _ModifiedMark extends StatelessWidget {
+  final SpecLine line;
+  const _ModifiedMark({required this.line});
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: () => showDialog<void>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(line.key),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Factory', style: TextStyle(color: GC.meta)),
+            Text(line.factory.isEmpty ? 'Not recorded' : line.factory),
+            const SizedBox(height: 10),
+            const Text('Current', style: TextStyle(color: GC.meta)),
+            Text(line.now, style: const TextStyle(fontWeight: FontWeight.w700)),
+            if (line.tarih.isNotEmpty || line.note.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(
+                [
+                  if (line.tarih.isNotEmpty) 'Changed ${fmtD(line.tarih)}',
+                  line.note,
+                ].where((x) => x.isNotEmpty).join(' · '),
+                style: const TextStyle(color: GC.meta, fontSize: 12),
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(d),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    ),
+    child: const Padding(
+      padding: EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+      child: Text(
+        'Modified',
+        style: TextStyle(
+          color: PL.orange,
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    ),
+  );
+}
 
 /// The plate on the empty bay.
 class _ParkPlaque extends StatelessWidget {

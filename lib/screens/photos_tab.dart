@@ -9,15 +9,33 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'build_sheet.dart';
 
-/// What a quick photo can be.
-const quickRoles = ['Progress', 'Before', 'After', 'ID / number', 'Problem'];
+/// What a quick photo can be evidence of.
+const quickRoles = [
+  'Part identification',
+  'Condition',
+  'Before',
+  'During',
+  'After',
+  'Installation proof',
+  'Part number',
+];
 
-/// Three taps: what it shows, which system, shoot. A caption is optional.
-Future<void> quickPhoto(BuildContext context, Car car) async {
+/// Three taps: what it proves, which system, shoot. The part, its number
+/// and a note are optional. One photo is then found in the gallery, under
+/// its system, on the part and in the timeline, without copies.
+Future<void> quickPhoto(
+  BuildContext context,
+  Car car, {
+  BuildItem? part,
+}) async {
   final st = StoreScope.of(context);
-  var role = 'Progress';
-  var system = '';
+  var role = 'During';
+  var system = part?.system ?? '';
+  BuildItem? item = part;
   final caption = TextEditingController();
+  final partNo = TextEditingController(text: part?.number ?? '');
+  final note = TextEditingController();
+  final parts = st.buildOf(car.id);
   final go = await showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
@@ -35,9 +53,50 @@ Future<void> quickPhoto(BuildContext context, Car car) async {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('NEW PHOTO', style: PL.heading(20)),
+              Text('PHOTO EVIDENCE', style: PL.heading(20)),
+              Text(car.title, style: TextStyle(color: PL.muted, fontSize: 13)),
               const SizedBox(height: 10),
+              const Text('Purpose'),
+              const SizedBox(height: 6),
               ChoiceRow(quickRoles, role, (v) => set(() => role = v)),
+              const Text('Component'),
+              const SizedBox(height: 6),
+              if (item != null)
+                InputChip(
+                  avatar: Icon(systemIcons[item!.system], size: 16),
+                  label: Text(item!.name),
+                  onDeleted: () => set(() => item = null),
+                )
+              else
+                Autocomplete<BuildItem>(
+                  displayStringForOption: (b) => b.name,
+                  optionsBuilder: (v) {
+                    final t = v.text.trim();
+                    if (t.isEmpty) return const [];
+                    return parts
+                        .where(
+                          (b) => matchesQuery(t, [b.name, b.unit, b.number]),
+                        )
+                        .take(12);
+                  },
+                  onSelected: (b) => set(() {
+                    item = b;
+                    system = b.system;
+                    if (partNo.text.isEmpty) partNo.text = b.number;
+                  }),
+                  fieldViewBuilder: (c, ctl, focus, done) => TextField(
+                    controller: ctl,
+                    focusNode: focus,
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search),
+                      hintText: 'Find the part on the build sheet (optional)',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 10),
+              const Text('System'),
+              const SizedBox(height: 6),
               Wrap(
                 spacing: 6,
                 runSpacing: 6,
@@ -57,7 +116,22 @@ Future<void> quickPhoto(BuildContext context, Car car) async {
                 controller: caption,
                 decoration: const InputDecoration(
                   labelText: 'What is it? (optional)',
-                  hintText: 'e.g. engine mounts, part numbers',
+                  hintText: 'e.g. engine mounts',
+                ),
+              ),
+              TextField(
+                controller: partNo,
+                decoration: const InputDecoration(
+                  labelText: 'Part number (optional)',
+                  hintText: 'as stamped or on the label',
+                ),
+              ),
+              TextField(
+                controller: note,
+                minLines: 1,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Notes (optional)',
                 ),
               ),
               const SizedBox(height: 14),
@@ -94,6 +168,9 @@ Future<void> quickPhoto(BuildContext context, Car car) async {
     role: role,
     system: system,
     caption: caption.text.trim(),
+    items: [if (item != null) item!.id],
+    partNo: partNo.text.trim(),
+    note: note.text.trim(),
     camera: go == 'camera',
   );
 }
@@ -138,11 +215,17 @@ class _PhotosTabState extends State<PhotosTab> {
     final shown = all.where((p) {
       if (role == 'Inbox' && !p.inInbox) return false;
       if (role.isNotEmpty && role != 'Inbox' && p.role != role) return false;
-      if (sys.isNotEmpty && photoSystem(p, parts) != sys) return false;
+      if (sys.isNotEmpty &&
+          photoSystem(p, parts) != sys &&
+          !p.also.contains(sys)) {
+        return false;
+      }
       final hay = [
         p.caption,
         p.role,
         p.system,
+        p.partNo,
+        p.note,
         for (final i in p.items) ...[
           parts[i]?.name ?? '',
           parts[i]?.number ?? '',

@@ -39,6 +39,8 @@ class _CarEditorState extends State<CarEditor> {
     text: c?.saleTutar == null ? '' : amountText(c!.saleTutar, ''),
   );
   late CarStatus status = c?.status ?? CarStatus.garage;
+  late final generation = TextEditingController(text: c?.generation);
+  late String condition = c?.condition ?? '';
   late String saleDate = c?.saleTarih ?? '';
   late String salePb = c?.salePb ?? 'TL';
   late String currency = c?.currency ?? 'USD';
@@ -123,6 +125,8 @@ class _CarEditorState extends State<CarEditor> {
         'bay': bay,
         'paint': paint,
         'status': status.key,
+        'generation': generation.text.trim(),
+        'condition': condition,
         'currency': currency,
         'faiz': f / 100,
         'stopaj': s / 100,
@@ -400,9 +404,24 @@ class _CarEditorState extends State<CarEditor> {
               Expanded(child: field(color, 'Colour')),
             ],
           ),
+          field(generation, 'Generation', help: 'e.g. 997.1, Mustang II'),
           field(vin, 'VIN / chassis no'),
           field(km, 'Km now', kb: TextInputType.number, suffix: 'km'),
-          const SizedBox(height: 4),
+          const Text('Condition', style: TextStyle(color: PL.muted)),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final k in carConditions)
+                ChoiceChip(
+                  label: Text(k),
+                  selected: condition == k,
+                  onSelected: (on) => setState(() => condition = on ? k : ''),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
           SegmentedButton<CarStatus>(
             segments: [
               for (final s in CarStatus.values)

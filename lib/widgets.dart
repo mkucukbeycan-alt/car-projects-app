@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'models.dart';
 import 'store.dart';
+import 'systems.dart';
 import 'theme.dart';
 
 /// Pushes [page] with the store available to it.
@@ -295,3 +296,45 @@ class _SearchableState extends State<Searchable> {
     ],
   );
 }
+
+/// "Also in": the other systems a record belongs to, besides [main].
+class AlsoInSystems extends StatelessWidget {
+  final String main;
+  final Set<String> also;
+  final VoidCallback onChanged;
+  const AlsoInSystems({
+    super.key,
+    required this.main,
+    required this.also,
+    required this.onChanged,
+  });
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        const Text('Also in', style: TextStyle(color: PL.muted)),
+        for (final s in systems)
+          if (s != main)
+            FilterChip(
+              visualDensity: VisualDensity.compact,
+              label: Text(s),
+              selected: also.contains(s),
+              onSelected: (v) {
+                v ? also.add(s) : also.remove(s);
+                onChanged();
+              },
+            ),
+      ],
+    ),
+  );
+}
+
+/// The extra systems to save, without the main one.
+List<String> alsoToSave(Set<String> also, String main) => [
+  for (final s in systems)
+    if (s != main && also.contains(s)) s,
+];

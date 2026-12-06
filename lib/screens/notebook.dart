@@ -182,7 +182,9 @@ class _NotebookTabState extends State<NotebookTab> {
   List<Widget> _bySystem(List<NoteEntry> list) {
     final g = <String, List<NoteEntry>>{};
     for (final n in list) {
-      g.putIfAbsent(n.system, () => []).add(n);
+      for (final x in {n.system, ...n.also}) {
+        g.putIfAbsent(x, () => []).add(n);
+      }
     }
     return [
       for (final e in [
@@ -368,6 +370,7 @@ class _NoteEditorState extends State<NoteEditor> {
   late final title = TextEditingController(text: n?.title);
   late final group = TextEditingController(text: n?.group);
   late String? system = n?.system; // null = guessed from the text
+  late final also = {...?n?.also};
   late final why = TextEditingController(text: n?.why);
   late final alt = TextEditingController(text: n?.alt);
   late final outcome = TextEditingController(text: n?.outcome);
@@ -382,6 +385,7 @@ class _NoteEditorState extends State<NoteEditor> {
       'title': title.text,
       'group': group.text,
       'system': system ?? systemOf(group.text, title.text),
+      'also': alsoToSave(also, system ?? systemOf(group.text, title.text)),
       'why': why.text,
       'alt': alt.text,
       'outcome': outcome.text,
@@ -456,6 +460,11 @@ class _NoteEditorState extends State<NoteEditor> {
             systems,
             system ?? systemOf(group.text, title.text),
             (v) => setState(() => system = v),
+          ),
+          AlsoInSystems(
+            main: system ?? systemOf(group.text, title.text),
+            also: also,
+            onChanged: () => setState(() {}),
           ),
           tf(group, 'Detail (optional)', help: 'e.g. Battery, Cooling'),
           if (kind == 'Decision') ...[

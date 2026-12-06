@@ -62,8 +62,10 @@ class Car {
   final String thumb; // square thumbnail URL
   final String logo; // brand logo slug picked by hand; empty = from make
   final String bay; // side-view picture for its bay: URL, asset:name, body:style, or '' = automatic
-  final int?
-  paint; // body colour for the garage picture (ARGB), null = as pictured
+  // Body colour for the garage picture (ARGB), null = as pictured.
+  final int? paint;
+  final String generation; // e.g. 997.1
+  final String condition; // one of carConditions, or ''
   final double? margin; // profit margin for the asking price, e.g. 0.20
   final int? km; // odometer, latest known
   final String kmTarih; // when that km was read
@@ -95,6 +97,8 @@ class Car {
       logo = _s(m['logo']),
       bay = _s(m['bay']),
       paint = (m['paint'] as num?)?.toInt(),
+      generation = _s(m['generation']),
+      condition = _s(m['condition']),
       margin = _d(m['margin']),
       km = (m['km'] as num?)?.toInt(),
       kmTarih = _s(m['kmTarih']),
@@ -122,6 +126,14 @@ class Car {
 
   bool get isSold => status == CarStatus.sold && saleTarih.isNotEmpty;
 }
+
+/// How a car is right now.
+const carConditions = [
+  'Running',
+  'Under restoration',
+  'Off the road',
+  'Stored',
+];
 
 /// The lines a spec card starts with.
 const specKeys = [
@@ -512,6 +524,13 @@ class BuildItem {
   final String src;
   final num ord;
   final String system; // one of systems: picked, or guessed from unit/name
+  final List<String> also; // other systems it belongs to
+
+  /// True if it belongs to [sys], as its main system or as an extra one.
+  bool inSystem(String sys) => system == sys || also.contains(sys);
+
+  /// The subcomponent guessed from the detail and name, e.g. "Ignition".
+  String get subcomponent => subcomponentOf(system, '$unit $name');
 
   BuildItem._(
     this.id,
@@ -530,9 +549,10 @@ class BuildItem {
        photoRefs = _s(m['photoRefs']),
        src = _s(m['src']),
        ord = (m['ord'] as num?) ?? 0,
-       system = systems.contains(_s(m['system']))
-           ? _s(m['system'])
-           : systemOf(_s(m['unit']), _s(m['name']));
+       system = systemName(_s(m['system'])).isNotEmpty
+           ? systemName(_s(m['system']))
+           : systemOf(_s(m['unit']), _s(m['name'])),
+       also = alsoSystems(m['also'], '');
 
   factory BuildItem(String id, Map<String, dynamic> m) {
     final old = _s(m['origin']);
@@ -586,17 +606,29 @@ class BuildItem {
       tags.contains('Modified');
 }
 
-/// Roles a photo plays for a part.
+/// What a photo is evidence of.
 const photoRoles = [
-  'Overall',
-  'ID / number',
+  'Part identification',
+  'Condition',
   'Before',
-  'Progress',
+  'During',
   'After',
-  'Fitted',
-  'Problem',
+  'Installation proof',
+  'Part number',
   'Receipt',
 ];
+
+/// Older purpose names, read as the new ones.
+const _oldPhotoRoles = {
+  'Overall': 'Condition',
+  'ID / number': 'Part number',
+  'Progress': 'During',
+  'Fitted': 'Installation proof',
+  'Problem': 'Condition',
+};
+
+String photoRoleOf(String r) =>
+    photoRoles.contains(r) ? r : (_oldPhotoRoles[r] ?? 'Condition');
 
 /// A photo of a car. It can show several build sheet items; one with no
 /// items is in the inbox, waiting to be tagged.
@@ -612,13 +644,22 @@ class CarPhoto {
   CarPhoto(this.id, Map<String, dynamic> m)
     : url = _s(m['url']),
       thumb = _s(m['thumb']),
-      role = photoRoles.contains(_s(m['role'])) ? _s(m['role']) : 'Overall',
+      role = photoRoleOf(_s(m['role'])),
       tarih = _s(m['tarih']),
       caption = _s(m['caption']),
       items = _l(m['items']),
-      system = systems.contains(_s(m['system'])) ? _s(m['system']) : '';
+      system = systemName(_s(m['system'])),
+      also = alsoSystems(m['also'], systemName(_s(m['system']))),
+      partNo = _s(m['partNo']),
+      note = _s(m['note']);
 
   final String system; // one of systems, or '' when not picked
+  final List<String> also; // other systems it belongs to
+
+  /// True if it belongs to [sys], as its main system or as an extra one.
+  bool inSystem(String sys) => system == sys || also.contains(sys);
+  final String partNo; // part number seen on the part
+  final String note; // what the photo proves
 
   bool get inInbox => items.isEmpty && system.isEmpty && caption.isEmpty;
 }
@@ -658,11 +699,16 @@ class NoteEntry {
           : 'Settled',
       from = _s(m['from']),
       src = _s(m['src']),
-      system = systems.contains(_s(m['system']))
-          ? _s(m['system'])
-          : systemOf(_s(m['group']), _s(m['title']));
+      system = systemName(_s(m['system'])).isNotEmpty
+          ? systemName(_s(m['system']))
+          : systemOf(_s(m['group']), _s(m['title'])),
+      also = alsoSystems(m['also'], '');
 
   final String system; // one of systems: picked, or guessed from group/title
+  final List<String> also; // other systems it belongs to
+
+  /// True if it belongs to [sys], as its main system or as an extra one.
+  bool inSystem(String sys) => system == sys || also.contains(sys);
 
   bool get open => status == 'Open';
 }

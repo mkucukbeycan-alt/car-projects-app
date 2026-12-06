@@ -4,6 +4,7 @@ import 'package:garage_money/garage_money.dart';
 
 import 'calc.dart';
 import 'models.dart';
+import 'systems.dart';
 
 class Progress {
   final int done;
@@ -34,3 +35,97 @@ Progress carProgress(
   }
   return Progress(done, total);
 }
+
+/// The five progress areas of a restoration.
+const progressAreas = [
+  'Mechanical',
+  'Body & paint',
+  'Interior',
+  'Electrical',
+  'Final assembly',
+];
+
+/// Which progress area a system's work counts toward.
+String areaOfSystem(String system) => switch (system) {
+  'Engine' || 'Drivetrain' || 'Chassis' => 'Mechanical',
+  'Body & exterior' => 'Body & paint',
+  'Interior' => 'Interior',
+  'Electrical' => 'Electrical',
+  _ => 'Final assembly',
+};
+
+/// Restoration progress per area: the same planned work as [carProgress],
+/// each piece put in the area its text points to. Areas with nothing
+/// planned are left out.
+Map<String, Progress> areaProgress(
+  List<WishItem> wishes,
+  List<Budget> budgets,
+  List<Cost> costs,
+  Money m,
+) {
+  final done = <String, int>{}, total = <String, int>{};
+  void add(String text, bool isDone) {
+    final a = areaOfSystem(systemOf('', text));
+    total[a] = (total[a] ?? 0) + 1;
+    if (isDone) done[a] = (done[a] ?? 0) + 1;
+  }
+
+  final linked = <String>{};
+  for (final w in wishes) {
+    if (w.status == 'Dropped') continue;
+    if (w.budget.isNotEmpty) linked.add(w.budget);
+    add('${w.title} ${w.parts}', w.status == 'Done');
+  }
+  for (final b in budgets) {
+    if (b.cancelled || (b.tutar ?? 0) <= 0 || linked.contains(b.id)) continue;
+    add('${b.item} ${b.note}', budgetLine(b, costs, m).done);
+  }
+  return {
+    for (final a in progressAreas)
+      if (total[a] != null) a: Progress(done[a] ?? 0, total[a]!),
+  };
+}
+
+/// How well the car is documented, kept apart from how far the work is.
+Map<String, Progress> documentation(
+  List<BuildItem> build,
+  List<CarPhoto> photos,
+) {
+  final shown = {for (final p in photos) ...p.items};
+  final withNo = build.where((b) => b.number.trim().isNotEmpty).length;
+  final ba = <String, Set<String>>{};
+  for (final p in photos) {
+    if (p.role != 'Before' && p.role != 'After') continue;
+    final sys = p.system.isNotEmpty
+        ? p.system
+        : build
+                  .where((b) => p.items.contains(b.id))
+                  .map((b) => b.system)
+                  .firstOrNull ??
+              '';
+    if (sys.isEmpty) continue;
+    ba.putIfAbsent(showcaseAreaOf(sys), () => {}).add(p.role);
+  }
+  return {
+    'Parts photographed': Progress(
+      build.where((b) => shown.contains(b.id)).length,
+      build.length,
+    ),
+    'Part numbers recorded': Progress(withNo, build.length),
+    'Before & after': Progress(
+      showcaseAreas.where((a) => (ba[a]?.length ?? 0) == 2).length,
+      showcaseAreas.length,
+    ),
+  };
+}
+
+/// The areas of the before and after showcase.
+const showcaseAreas = ['Exterior', 'Engine bay', 'Interior'];
+
+/// The showcase area of a system, or '' when it has none.
+String showcaseAreaOf(String system) => switch (system) {
+  'Body & exterior' || 'Chassis' => 'Exterior',
+  'Engine' || 'Drivetrain' => 'Engine bay',
+  'Interior' => 'Interior',
+  _ => '',
+};

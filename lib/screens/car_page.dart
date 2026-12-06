@@ -24,7 +24,15 @@ import 'plan_page.dart';
 class CarPage extends StatefulWidget {
   final String carId;
   final int initialTab; // 0 Overview … 3 Log, 4 Money
-  const CarPage({super.key, required this.carId, this.initialTab = 0});
+  final int initialLog; // To do, Notebook, Jobs, Maintenance, Wishlist
+  final bool offCar; // Parts tab starts on the parts taken off
+  const CarPage({
+    super.key,
+    required this.carId,
+    this.initialTab = 0,
+    this.initialLog = 0,
+    this.offCar = false,
+  });
   @override
   State<CarPage> createState() => _CarPageState();
 }
@@ -35,7 +43,8 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
     vsync: this,
     initialIndex: widget.initialTab,
   )..addListener(() => setState(() {}));
-  int log = 0; // Plan, Notebook, Jobs, Maintenance, Wishlist
+  late int log =
+      widget.initialLog; // Plan, Notebook, Jobs, Maintenance, Wishlist
   int money = 0; // Costs, Budget
   static const _logParts = [
     'Plan',
@@ -153,7 +162,7 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
         controller: tabs,
         children: [
           CarOverview(car: car, totals: t, onOpenTab: _open),
-          BuildTab(car: car),
+          BuildTab(car: car, offOnly: widget.offCar),
           PhotosTab(car: car),
           _seg(
             [

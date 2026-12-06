@@ -87,7 +87,15 @@ List<Hit> _search(Store st, String q) {
   }
   for (final c in st.cars) {
     for (final b in st.buildOf(c.id)) {
-      if (_has(q, [b.name, b.unit, b.number, b.note, b.system])) {
+      if (_has(q, [
+        b.name,
+        b.unit,
+        b.number,
+        b.note,
+        b.system,
+        b.subcomponent,
+        ...b.also,
+      ])) {
         out.add(
           Hit(
             'Parts on the cars',
@@ -155,7 +163,7 @@ List<Hit> _search(Store st, String q) {
   }
   for (final c in st.cars) {
     for (final p in st.photosOf(c.id)) {
-      if (_has(q, [p.caption, p.role, p.system])) {
+      if (_has(q, [p.caption, p.role, p.system, p.partNo, p.note])) {
         out.add(
           Hit(
             'Photos',

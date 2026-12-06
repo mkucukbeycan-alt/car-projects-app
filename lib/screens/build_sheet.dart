@@ -39,7 +39,10 @@ Map<String, dynamic> photoData(CarPhoto p) => {
   'tarih': p.tarih,
   'caption': p.caption,
   'system': p.system,
+  'also': p.also,
   'items': p.items,
+  'partNo': p.partNo,
+  'note': p.note,
 };
 
 /// Picks a photo, uploads it and files it under [items] (inbox if nothing
@@ -49,9 +52,11 @@ Future<void> addPhoto(
   Store st,
   Car car, {
   List<String> items = const [],
-  String role = 'Overall',
+  String role = 'Condition',
   String system = '',
   String caption = '',
+  String partNo = '',
+  String note = '',
   bool camera = false,
 }) async {
   final bytes = await pickPhoto(context, camera: camera);
@@ -67,12 +72,23 @@ Future<void> addPhoto(
       'system': system,
       'caption': caption,
       'items': items,
+      if (partNo.isNotEmpty) 'partNo': partNo,
+      if (note.isNotEmpty) 'note': note,
     });
     if (context.mounted) snack(context, 'Photo saved');
   } catch (e) {
     if (context.mounted) snack(context, 'Upload failed: $e');
   }
 }
+
+const _short = {
+  'Part identification': 'ID',
+  'Part number': 'No.',
+  'Installation proof': 'Fitted',
+};
+
+bool _isId(CarPhoto p) =>
+    p.role == 'Part number' || p.role == 'Part identification';
 
 class PhotoTile extends StatelessWidget {
   final CarPhoto p;
@@ -93,7 +109,7 @@ class PhotoTile extends StatelessWidget {
             fit: BoxFit.cover,
           ),
         ),
-        if (p.role != 'Overall')
+        if (p.role != 'Condition')
           Positioned(
             left: 4,
             bottom: 4,
@@ -101,7 +117,7 @@ class PhotoTile extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
               color: Colors.black54,
               child: Text(
-                p.role == 'ID / number' ? 'ID' : p.role,
+                _short[p.role] ?? p.role,
                 style: const TextStyle(fontSize: 10, color: Colors.white),
               ),
             ),
@@ -115,7 +131,8 @@ class PhotoTile extends StatelessWidget {
 
 class BuildTab extends StatefulWidget {
   final Car car;
-  const BuildTab({super.key, required this.car});
+  final bool offOnly; // start on the parts taken off the car
+  const BuildTab({super.key, required this.car, this.offOnly = false});
   @override
   State<BuildTab> createState() => _BuildTabState();
 }
@@ -123,7 +140,7 @@ class BuildTab extends StatefulWidget {
 class _BuildTabState extends State<BuildTab> {
   String q = '';
   String? sys; // null = all systems
-  bool offOnly = false;
+  late bool offOnly = widget.offOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -134,17 +151,20 @@ class _BuildTabState extends State<BuildTab> {
     int n(bool Function(BuildItem) f) => items.where(f).length;
     final words = q.toLowerCase().split(RegExp(r'\s+'))..remove('');
     final shown = items.where((b) {
-      if (sys != null && b.system != sys) return false;
+      if (sys != null && !b.inSystem(sys!)) return false;
       if (offOnly && b.place == 'Fitted') return false;
       final hay =
           '${b.name} ${b.unit} ${b.number} ${b.note} ${b.origin} '
-                  '${b.where} ${b.system}'
+                  '${b.where} ${b.system} ${b.also.join(' ')} '
+                  '${b.subcomponent}'
               .toLowerCase();
       return words.every(hay.contains);
     }).toList();
     final bySys = <String, List<BuildItem>>{};
     for (final b in shown) {
-      bySys.putIfAbsent(b.system, () => []).add(b);
+      for (final x in {b.system, ...b.also}) {
+        bySys.putIfAbsent(x, () => []).add(b);
+      }
     }
     final open = q.isNotEmpty || sys != null || offOnly;
     return ListView(
@@ -188,12 +208,12 @@ class _BuildTabState extends State<BuildTab> {
           child: Row(
             children: [
               for (final s in systems)
-                if (items.any((b) => b.system == s))
+                if (items.any((b) => b.inSystem(s)))
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
                     child: FilterChip(
                       avatar: Icon(systemIcons[s], size: 16),
-                      label: Text('$s ${n((b) => b.system == s)}'),
+                      label: Text('$s ${n((b) => b.inSystem(s))}'),
                       selected: sys == s,
                       onSelected: (_) =>
                           setState(() => sys = sys == s ? null : s),
@@ -264,8 +284,7 @@ class _BuildTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final ph = st.photosOfItem(car.id, item.id);
-    final best =
-        ph.where((p) => p.role == 'ID / number').firstOrNull ?? ph.firstOrNull;
+    final best = ph.where((p) => _isId(p)).firstOrNull ?? ph.firstOrNull;
     return ListTile(
       onTap: () => openPage(context, BuildItemPage(car: car, item: item)),
       onLongPress: () => quickPlace(context, car, item),
@@ -419,6 +438,7 @@ class _BuildItemPageState extends State<BuildItemPage> {
   late final note = TextEditingController(text: t?.note ?? '');
   late final refs = TextEditingController(text: t?.photoRefs ?? '');
   late String? system = t?.system; // null = guessed from unit and name
+  late final also = {...?t?.also};
   late String maker = t?.maker ?? 'Not known';
   late final Set<String> tags = {...?t?.tags};
   late String confidence = t?.confidence ?? 'Unknown';
@@ -437,6 +457,7 @@ class _BuildItemPageState extends State<BuildItemPage> {
     'name': name.text.trim(),
     'number': number.text.trim(),
     'system': system ?? systemOf(unit.text, name.text),
+    'also': alsoToSave(also, system ?? systemOf(unit.text, name.text)),
     'maker': maker,
     'tags': [
       for (final t in buildTags)
@@ -465,7 +486,7 @@ class _BuildItemPageState extends State<BuildItemPage> {
       for (final x in st.buildOf(car.id))
         if (x.unit.isNotEmpty && x.system == sys) x.unit,
     }.take(12).toList();
-    final hasId = ph.any((p) => p.role == 'ID / number');
+    final hasId = ph.any((p) => _isId(p));
     return Scaffold(
       appBar: AppBar(
         title: Text(b == null ? 'New part' : 'Part'),
@@ -511,6 +532,11 @@ class _BuildItemPageState extends State<BuildItemPage> {
           const Text('System'),
           const SizedBox(height: 6),
           ChoiceRow(systems, sys, (v) => setState(() => system = v)),
+          AlsoInSystems(
+            main: sys,
+            also: also,
+            onChanged: () => setState(() {}),
+          ),
           tf(
             unit,
             'Detail (optional)',
@@ -764,7 +790,10 @@ class PhotoPage extends StatefulWidget {
 class _PhotoPageState extends State<PhotoPage> {
   late String role = widget.photo.role;
   late String system = widget.photo.system;
+  late final also = {...widget.photo.also};
   late final caption = TextEditingController(text: widget.photo.caption);
+  late final partNo = TextEditingController(text: widget.photo.partNo);
+  late final note = TextEditingController(text: widget.photo.note);
   late final items = {...widget.photo.items};
   String q = '';
 
@@ -774,8 +803,11 @@ class _PhotoPageState extends State<PhotoPage> {
       ...photoData(p),
       'role': role,
       'system': system,
+      'also': alsoToSave(also, system),
       'caption': caption.text.trim(),
       'items': items.toList(),
+      'partNo': partNo.text.trim(),
+      'note': note.text.trim(),
     }, id: p.id);
   }
 
@@ -808,13 +840,20 @@ class _PhotoPageState extends State<PhotoPage> {
             child: NetPhoto(imageUrl: p.url, fit: BoxFit.contain),
           ),
           const SizedBox(height: 12),
-          const Text('What it shows'),
+          const Text('Purpose'),
           const SizedBox(height: 6),
           ChoiceRow(photoRoles, role, (v) => setState(() => role = v)),
           const Text('System'),
           const SizedBox(height: 6),
           ChoiceRow(systems, system, (v) => setState(() => system = v)),
-          tf(caption, 'Caption', help: 'e.g. engine mounts, part numbers'),
+          AlsoInSystems(
+            main: system,
+            also: also,
+            onChanged: () => setState(() {}),
+          ),
+          tf(caption, 'Caption', help: 'e.g. engine mounts'),
+          tf(partNo, 'Part number', help: 'as stamped or on the label'),
+          tf(note, 'Notes'),
           SectionTitle('Parts in this photo (${items.length})'),
           TextField(
             decoration: const InputDecoration(
@@ -830,7 +869,7 @@ class _PhotoPageState extends State<PhotoPage> {
               (b) =>
                   !items.contains(b.id) &&
                   (q.isEmpty
-                      ? system.isEmpty || b.system == system
+                      ? system.isEmpty || b.inSystem(system)
                       : '${b.name} ${b.unit} ${b.number}'
                             .toLowerCase()
                             .contains(q)),
