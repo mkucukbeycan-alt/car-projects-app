@@ -26,6 +26,7 @@ class _ImportPageState extends State<ImportPage> {
   bool busy = false;
   String target = ''; // car id, '' = new car
   final name = TextEditingController();
+  String currency = 'USD';
 
   Future<void> _pick() async {
     final f = await FilePicker.pickFile(
@@ -65,6 +66,7 @@ class _ImportPageState extends State<ImportPage> {
       p,
       carId: target.isEmpty ? null : target,
       newName: name.text.trim(),
+      currency: currency,
     );
     if (!mounted) return;
     snack(
@@ -217,11 +219,26 @@ class _ImportPageState extends State<ImportPage> {
         ],
         onChanged: (v) => setState(() => target = v ?? ''),
       ),
-      if (target.isEmpty)
+      if (target.isEmpty) ...[
         TextField(
           controller: name,
           decoration: const InputDecoration(labelText: 'Name of the new car'),
         ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            const Expanded(child: Text('Show its costs in')),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'USD', label: Text('USD')),
+                ButtonSegment(value: 'EUR', label: Text('EUR')),
+              ],
+              selected: {currency},
+              onSelectionChanged: (v) => setState(() => currency = v.first),
+            ),
+          ],
+        ),
+      ],
       const SizedBox(height: 20),
       FilledButton.icon(
         onPressed: busy ? null : _import,

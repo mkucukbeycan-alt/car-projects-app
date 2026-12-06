@@ -129,7 +129,8 @@ class _CarCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = totals;
-    final purchase = t.byType[CostType.purchase]!.usd;
+    final c = car.currency;
+    final purchase = t.of(t.byType[CostType.purchase]);
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       clipBehavior: Clip.antiAlias,
@@ -158,23 +159,23 @@ class _CarCard extends StatelessWidget {
                 spacing: 24,
                 runSpacing: 10,
                 children: [
-                  Stat(usd(t.all.usd), 'Total spent', color: PL.text),
-                  if (purchase > 0) Stat(usd(purchase), 'Purchase', size: 20),
+                  Stat(cm(t.spent, c), 'Total spent', color: PL.text),
+                  if (purchase > 0) Stat(cm(purchase, c), 'Purchase', size: 20),
                   Stat(
-                    usd(t.byType[CostType.restoration]!.usd),
+                    cm(t.of(t.byType[CostType.restoration]), c),
                     'Restoration & Upgrade',
                     size: 20,
                     color: typeColor(CostType.restoration),
                   ),
                   Stat(
-                    usd(t.byType[CostType.maintenance]!.usd),
+                    cm(t.of(t.byType[CostType.maintenance]), c),
                     'Maintenance',
                     size: 20,
                     color: typeColor(CostType.maintenance),
                   ),
-                  if (t.budgetLeftUsd > 0)
+                  if (t.budgetLeft > 0)
                     Stat(
-                      usd(t.budgetLeftUsd),
+                      cm(t.budgetLeft, c),
                       'Budget left',
                       size: 20,
                       color: PL.yellow,

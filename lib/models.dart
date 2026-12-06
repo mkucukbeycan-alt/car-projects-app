@@ -49,6 +49,7 @@ class Car {
   final String vin;
   final String color;
   final CarStatus status;
+  final String currency; // 'USD' or 'EUR': what this car's costs are shown in
   final double faiz; // deposit interest for this car's money
   final double stopaj;
   final String saleTarih;
@@ -69,6 +70,7 @@ class Car {
       vin = _s(m['vin']),
       color = _s(m['color']),
       status = CarStatus.of(m['status']),
+      currency = m['currency'] == 'EUR' ? 'EUR' : 'USD',
       faiz = _d(m['faiz']) ?? .4,
       stopaj = _d(m['stopaj']) ?? .12,
       saleTarih = _s(m['saleTarih']),

@@ -197,6 +197,7 @@ class Store extends ChangeNotifier {
     ImportPlan p, {
     String? carId,
     String newName = '',
+    String currency = 'USD',
   }) async {
     final id = carId ?? carsRef.doc().id;
     final old = car(id);
@@ -214,6 +215,7 @@ class Store extends ChangeNotifier {
       (b) => b.set(carsRef.doc(id), {
         if (old == null) ...{
           'name': newName,
+          'currency': currency,
           'status': CarStatus.garage.key,
           'ord': cars.fold<num>(0, (m, c) => c.ord > m ? c.ord : m) + 1,
         },

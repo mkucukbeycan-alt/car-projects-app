@@ -188,8 +188,15 @@ void main() {
     final l4 = budgetLine(budgets.firstWhere((b) => b.id == 'b4'), costs, m);
     expect(l4.done, isTrue);
     expect(t.openBudgets, 1);
-    expect(t.budgetLeftUsd, 150);
-    expect(t.projectedUsd, closeTo(_usd + 150, 1e-6));
+    expect(t.budgetLeft, 150);
+    expect(t.projected, closeTo(_usd + 150, 1e-6));
+
+    // The same car reported in EUR: totals and budget left in euros.
+    final eurCar = Car('c', {'faiz': p.faiz, 'currency': 'EUR'});
+    final te = carTotals(eurCar, costs, budgets, m);
+    expect(te.spent, closeTo(_eur, 1e-6));
+    expect(te.budgetLeft, closeTo(150 * 41 / 43, 1e-6));
+    expect(te.projected, closeTo(_eur + 150 * 41 / 43, 1e-6));
   });
 
   test('not an Excel file', () {

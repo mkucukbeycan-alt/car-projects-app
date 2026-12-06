@@ -39,22 +39,27 @@ BudgetLine budgetLine(Budget b, List<Cost> all, Money m) {
 }
 
 class CarTotals {
+  final String currency; // the car's reporting currency, USD or EUR
+  CarTotals(this.currency);
+
   final all = Sum();
   final byType = {for (final t in CostType.values) t: Sum()};
   final byProject = <String, Sum>{};
-  double budgetLeftUsd = 0; // still to spend on open budget lines
+  double budgetLeft = 0; // still to spend on open lines, today's rate
   int openBudgets = 0;
   int undated = 0; // costs without a date or rate, left out of the sums
 
-  /// Spent so far plus what the open budget lines still need.
-  double get projectedUsd => all.usd + budgetLeftUsd;
+  /// What [s] adds up to in the car's currency.
+  double of(Sum? s) => s == null ? 0 : s.inCur(currency);
 
-  /// Everything except the purchase: what the work has cost.
-  double get workUsd => all.usd - byType[CostType.purchase]!.usd;
+  double get spent => of(all);
+
+  /// Spent so far plus what the open budget lines still need.
+  double get projected => spent + budgetLeft;
 }
 
 CarTotals carTotals(Car car, List<Cost> costs, List<Budget> budgets, Money m) {
-  final t = CarTotals();
+  final t = CarTotals(car.currency);
   for (final c in costs) {
     final v = valueOf(c, car, m);
     if (v == null) {
@@ -73,7 +78,9 @@ CarTotals carTotals(Car car, List<Cost> costs, List<Budget> budgets, Money m) {
     final l = budgetLine(b, costs, m);
     if (l.left > 0.005 && cur != null) {
       t.openBudgets++;
-      t.budgetLeftUsd += Money.toUsd(l.left, b.pb, cur);
+      t.budgetLeft += car.currency == 'EUR'
+          ? Money.toEur(l.left, b.pb, cur)
+          : Money.toUsd(l.left, b.pb, cur);
     }
   }
   return t;

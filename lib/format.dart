@@ -21,6 +21,10 @@ String fmtD(String s) => s.length >= 10
 
 String eur(num? v) => '€${nf(v)}';
 
+/// A total in a car's reporting currency ('USD' or 'EUR').
+String cm(num? v, String cur, [int d = 0]) =>
+    cur == 'EUR' ? '€${nf(v, d)}' : '\$${nf(v, d)}';
+
 /// An amount in its own currency, with decimals only when it has them.
 String amt(num? v, String pb) {
   final d = v != null && v % 1 != 0 ? 2 : 0;

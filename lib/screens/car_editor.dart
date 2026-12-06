@@ -35,6 +35,7 @@ class _CarEditorState extends State<CarEditor> {
   late CarStatus status = c?.status ?? CarStatus.garage;
   late String saleDate = c?.saleTarih ?? '';
   late String salePb = c?.salePb ?? 'TL';
+  late String currency = c?.currency ?? 'USD';
 
   static String _pct(double v) =>
       (v * 100).toStringAsFixed(2).replaceAll(RegExp(r'\.?0+$'), '');
@@ -61,6 +62,7 @@ class _CarEditorState extends State<CarEditor> {
       'color': color.text,
       'notes': notes.text,
       'status': status.key,
+      'currency': currency,
       'faiz': f / 100,
       'stopaj': s / 100,
       'projects': [
@@ -200,6 +202,31 @@ class _CarEditorState extends State<CarEditor> {
             ),
           ],
           const SizedBox(height: 20),
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Show this car\'s costs in',
+                  style: TextStyle(fontSize: 15),
+                ),
+              ),
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'USD', label: Text('USD')),
+                  ButtonSegment(value: 'EUR', label: Text('EUR')),
+                ],
+                selected: {currency},
+                onSelectionChanged: (v) => setState(() => currency = v.first),
+              ),
+            ],
+          ),
+          const Padding(
+            padding: EdgeInsets.only(top: 4, bottom: 16),
+            child: Text(
+              'Each payment is converted at the rate of the day it was paid.',
+              style: TextStyle(fontSize: 12),
+            ),
+          ),
           Row(
             children: [
               Expanded(

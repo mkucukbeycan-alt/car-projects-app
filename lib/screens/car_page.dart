@@ -96,16 +96,23 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
       spacing: 26,
       runSpacing: 12,
       children: [
-        Stat(usd(t.all.usd), 'Spent (USD at payment date)'),
-        Stat(eur(t.all.eur), 'In EUR', size: 20),
+        Stat(
+          cm(t.spent, car.currency),
+          'Spent (${car.currency} at payment date)',
+        ),
+        Stat(
+          car.currency == 'EUR' ? usd(t.all.usd) : eur(t.all.eur),
+          car.currency == 'EUR' ? 'In USD' : 'In EUR',
+          size: 20,
+        ),
         Stat(
           tl(t.all.tlWithInterest),
           'TL with ${nf(car.faiz * 100, 0)}% deposit interest',
           size: 20,
         ),
-        if (t.budgetLeftUsd > 0)
+        if (t.budgetLeft > 0)
           Stat(
-            usd(t.projectedUsd),
+            cm(t.projected, car.currency),
             'Projected with budget',
             size: 20,
             color: PL.yellow,
@@ -169,14 +176,14 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
               ),
               for (final ty in CostType.values)
                 chip(
-                  '${ty.label} · ${usd(t.byType[ty]!.usd)}',
+                  '${ty.label} · ${cm(t.of(t.byType[ty]), car.currency)}',
                   type == ty,
                   () => setState(() => type = type == ty ? null : ty),
                   typeColor(ty),
                 ),
               for (final p in projects)
                 chip(
-                  '$p · ${usd(t.byProject[p]?.usd ?? 0)}',
+                  '$p · ${cm(t.of(t.byProject[p]), car.currency)}',
                   project == p,
                   () => setState(() => project = project == p ? '' : p),
                   PL.yellow,
@@ -187,7 +194,7 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
           child: Text(
-            '${list.length} cost(s) · ${usd2(sum.usd)} · ${tl(sum.tlWithInterest)} with interest',
+            '${list.length} cost(s) · ${cm(sum.inCur(car.currency), car.currency, 2)} · ${tl(sum.tlWithInterest)} with interest',
             style: const TextStyle(color: PL.muted, fontSize: 12),
           ),
         ),
@@ -227,11 +234,11 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
             runSpacing: 12,
             children: [
               Stat(
-                usd(t.budgetLeftUsd),
+                cm(t.budgetLeft, car.currency),
                 'Still to spend (today\'s rate)',
                 color: PL.yellow,
               ),
-              Stat(usd(t.projectedUsd), 'Projected total', size: 20),
+              Stat(cm(t.projected, car.currency), 'Projected total', size: 20),
             ],
           ),
         ),
@@ -301,9 +308,9 @@ class _CostTile extends StatelessWidget {
                   amt(c.tutar, c.pb),
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
-                if (c.pb != 'USD' && v != null)
+                if (c.pb != car.currency && v != null)
                   Text(
-                    usd2(v.usd),
+                    cm(car.currency == 'EUR' ? v.eur : v.usd, car.currency, 2),
                     style: const TextStyle(fontSize: 12, color: PL.muted),
                   ),
               ],

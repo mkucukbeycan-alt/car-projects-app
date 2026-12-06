@@ -37,8 +37,8 @@ void main(List<String> args) {
     print('tag ${e.key}: app ${d(app)}  excel ${d(e.value)}');
   }
   print(
-    'undated ${t.undated}; budget left USD ${d(t.budgetLeftUsd)} '
-    'over ${t.openBudgets} lines; projected ${d(t.projectedUsd)}',
+    'undated ${t.undated}; budget left USD ${d(t.budgetLeft)} '
+    'over ${t.openBudgets} lines; projected ${d(t.projected)}',
   );
   print(
     'linked costs: ${p.costs.where((c) => c['budget'] != null).length}; '
