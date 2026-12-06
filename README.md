@@ -1,4 +1,6 @@
-# Car Projects
+# MK's Garage
+
+(Repository and Android package keep the name car-projects / `app.carprojects`.)
 
 Sister app to the Diecast Garage: restoration projects and running costs of
 real cars, for one owner. Flutter + Firebase, same stack, theme and Firebase

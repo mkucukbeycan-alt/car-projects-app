@@ -24,9 +24,9 @@ class GaragePage extends StatelessWidget {
         title: Text.rich(
           TextSpan(
             children: [
-              TextSpan(text: 'CAR ', style: PL.display(26)),
+              TextSpan(text: "MK'S ", style: PL.display(26)),
               TextSpan(
-                text: 'PROJECTS',
+                text: 'GARAGE',
                 style: PL.display(26, color: PL.red),
               ),
             ],

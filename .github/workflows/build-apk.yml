@@ -68,15 +68,15 @@ jobs:
         run: |
           V=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
           echo "VER=$V.${{ github.run_number }}" >> $GITHUB_ENV
-          cp build/app/outputs/flutter-apk/app-release.apk "CarProjects-$V.${{ github.run_number }}.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "MKsGarage-$V.${{ github.run_number }}.apk"
 
       - name: Publish release
         if: steps.fb.outputs.ok == 'true' && github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VER }}
-          name: Car Projects ${{ env.VER }}
-          files: CarProjects-${{ env.VER }}.apk
+          name: MK's Garage ${{ env.VER }}
+          files: MKsGarage-${{ env.VER }}.apk
           body: Built from ${{ github.sha }}
 
       - name: Upload logs on failure
