@@ -14,8 +14,8 @@ import 'car_page.dart';
 import 'import_page.dart';
 import 'rates.dart';
 
-class GaragePage extends StatelessWidget {
-  const GaragePage({super.key});
+class CarsPage extends StatelessWidget {
+  const CarsPage({super.key});
 
   @override
   Widget build(BuildContext context) {

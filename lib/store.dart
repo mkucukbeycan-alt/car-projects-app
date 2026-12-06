@@ -4,6 +4,10 @@
 // users/{uid}/garage/{carId}            the car
 // users/{uid}/garage/{carId}/costs/*    what was spent
 // users/{uid}/garage/{carId}/budget/*   what is planned (Bütçe)
+// users/{uid}/garage/{carId}/maint/*    maintenance plan (Bakım_Planı)
+// users/{uid}/garage/{carId}/jobs/*     jobs done (Yapılanlar)
+// users/{uid}/shelf/*, parts/*, gcosts/*  the garage: shelf, spare parts,
+//                                       running costs; meta/garage settings
 // users/{uid}/meta/kur                  exchange rates, shared with the
 //                                       diecast app (same Firebase project)
 import 'dart:async';
@@ -30,12 +34,48 @@ class Store extends ChangeNotifier {
       carsRef.doc(car).collection('costs');
   CollectionReference<Map<String, dynamic>> budgetRef(String car) =>
       carsRef.doc(car).collection('budget');
+  CollectionReference<Map<String, dynamic>> maintRef(String car) =>
+      carsRef.doc(car).collection('maint');
+  CollectionReference<Map<String, dynamic>> jobsRef(String car) =>
+      carsRef.doc(car).collection('jobs');
+  CollectionReference<Map<String, dynamic>> get shelfRef =>
+      root.collection('shelf');
+  CollectionReference<Map<String, dynamic>> get partsRef =>
+      root.collection('parts');
+  CollectionReference<Map<String, dynamic>> get gcostsRef =>
+      root.collection('gcosts');
+
+  /// Generic writers for the simple lists (shelf, parts, garage costs,
+  /// maintenance items, jobs).
+  String saveDoc(
+    CollectionReference<Map<String, dynamic>> col,
+    Map<String, dynamic> data, {
+    String? id,
+  }) {
+    final ref = id == null ? col.doc() : col.doc(id);
+    ref.set(clean(data)).catchError(_onError);
+    return ref.id;
+  }
+
+  void deleteDoc(CollectionReference<Map<String, dynamic>> col, String id) =>
+      col.doc(id).delete().catchError(_onError);
+
+  void saveGarageCurrency(String c) =>
+      metaRef('garage')
+          .set({'currency': c}, SetOptions(merge: true))
+          .catchError(_onError);
   DocumentReference<Map<String, dynamic>> metaRef(String id) =>
       root.collection('meta').doc(id);
 
   List<Car> cars = [];
   final costs = <String, List<Cost>>{};
   final budgets = <String, List<Budget>>{};
+  final maint = <String, List<MaintItem>>{};
+  final jobs = <String, List<Job>>{};
+  List<ShelfItem> shelf = [];
+  List<SparePart> parts = [];
+  List<GarageCost> gcosts = [];
+  String garageCurrency = 'USD';
   List<Rate> rates = [];
   bool carsLoaded = false;
   Object? error;
@@ -54,6 +94,8 @@ class Store extends ChangeNotifier {
 
   List<Cost> costsOf(String car) => costs[car] ?? const [];
   List<Budget> budgetOf(String car) => budgets[car] ?? const [];
+  List<MaintItem> maintOf(String car) => maint[car] ?? const [];
+  List<Job> jobsOf(String car) => jobs[car] ?? const [];
 
   void start() {
     _subs.add(
@@ -62,6 +104,37 @@ class Store extends ChangeNotifier {
           ..sort((a, b) => a.ord.compareTo(b.ord));
         _watchCars();
         carsLoaded = true;
+        notifyListeners();
+      }, onError: _onError),
+    );
+    _subs.add(
+      shelfRef.snapshots().listen((q) {
+        shelf = q.docs.map((d) => ShelfItem(d.id, d.data())).toList()
+          ..sort(
+            (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+          );
+        notifyListeners();
+      }, onError: _onError),
+    );
+    _subs.add(
+      partsRef.snapshots().listen((q) {
+        parts = q.docs.map((d) => SparePart(d.id, d.data())).toList()
+          ..sort(
+            (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+          );
+        notifyListeners();
+      }, onError: _onError),
+    );
+    _subs.add(
+      gcostsRef.snapshots().listen((q) {
+        gcosts = q.docs.map((d) => GarageCost(d.id, d.data())).toList()
+          ..sort((a, b) => b.tarih.compareTo(a.tarih));
+        notifyListeners();
+      }, onError: _onError),
+    );
+    _subs.add(
+      metaRef('garage').snapshots().listen((d) {
+        garageCurrency = d.data()?['currency'] == 'EUR' ? 'EUR' : 'USD';
         notifyListeners();
       }, onError: _onError),
     );
@@ -91,6 +164,8 @@ class Store extends ChangeNotifier {
       }
       costs.remove(gone);
       budgets.remove(gone);
+      maint.remove(gone);
+      jobs.remove(gone);
     }
     for (final id in ids.where((k) => !_carSubs.containsKey(k))) {
       _carSubs[id] = [
@@ -102,6 +177,16 @@ class Store extends ChangeNotifier {
         budgetRef(id).snapshots().listen((q) {
           budgets[id] = q.docs.map((d) => Budget(d.id, d.data())).toList()
             ..sort((a, b) => (a.no ?? 1 << 30).compareTo(b.no ?? 1 << 30));
+          notifyListeners();
+        }, onError: _onError),
+        maintRef(id).snapshots().listen((q) {
+          maint[id] = q.docs.map((d) => MaintItem(d.id, d.data())).toList()
+            ..sort((a, b) => a.ord.compareTo(b.ord));
+          notifyListeners();
+        }, onError: _onError),
+        jobsRef(id).snapshots().listen((q) {
+          jobs[id] = q.docs.map((d) => Job(d.id, d.data())).toList()
+            ..sort((a, b) => b.tarih.compareTo(a.tarih));
           notifyListeners();
         }, onError: _onError),
       ];
@@ -149,6 +234,8 @@ class Store extends ChangeNotifier {
     final refs = [
       for (final c in costsOf(id)) costsRef(id).doc(c.id),
       for (final b in budgetOf(id)) budgetRef(id).doc(b.id),
+      for (final x in maintOf(id)) maintRef(id).doc(x.id),
+      for (final x in jobsOf(id)) jobsRef(id).doc(x.id),
       carsRef.doc(id),
     ];
     await _commit([for (final r in refs) (b) => b.delete(r)]);
@@ -214,6 +301,7 @@ class Store extends ChangeNotifier {
       for (final b in budgetOf(id))
         if (b.src == 'xlsx' && !budgetIds.contains(b.id)) b.id,
     ];
+    final existingMaint = {for (final x in maintOf(id)) x.id: x};
     final ops = <void Function(WriteBatch)>[
       (b) => b.set(carsRef.doc(id), {
         if (old == null) ...{
@@ -223,6 +311,7 @@ class Store extends ChangeNotifier {
           'ord': cars.fold<num>(0, (m, c) => c.ord > m ? c.ord : m) + 1,
         },
         'faiz': ?p.faiz,
+        'margin': ?p.margin,
         'stopaj': p.stopaj,
         'projects': {...?old?.projects, ...p.projects}.toList(),
         'importFile': p.fileName,
@@ -232,6 +321,19 @@ class Store extends ChangeNotifier {
         (b) => b.set(costsRef(id).doc(c['id']), clean(c)),
       for (final x in p.budgets)
         (b) => b.set(budgetRef(id).doc(x['id']), clean(x)),
+      for (final x in p.maint)
+        (b) => b.set(
+          maintRef(id).doc(x['id']),
+          clean({
+            ...x,
+            // Keep what was logged in the app since the last import.
+            'done': {
+              ...?existingMaint[x['id']]?.done,
+              ...(x['done'] as List).cast<String>(),
+            }.toList()..sort(),
+          }),
+        ),
+      for (final x in p.jobs) (b) => b.set(jobsRef(id).doc(x['id']), clean(x)),
       for (final s in staleCosts) (b) => b.delete(costsRef(id).doc(s)),
       for (final s in staleBudget) (b) => b.delete(budgetRef(id).doc(s)),
     ];

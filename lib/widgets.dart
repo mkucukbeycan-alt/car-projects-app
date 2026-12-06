@@ -112,3 +112,105 @@ class SectionTitle extends StatelessWidget {
     ),
   );
 }
+
+/// A text field with the spacing the forms use.
+Widget tf(
+  TextEditingController c,
+  String label, {
+  String? help,
+  TextInputType? kb,
+  int lines = 1,
+  bool autofocus = false,
+}) => Padding(
+  padding: const EdgeInsets.only(bottom: 12),
+  child: TextField(
+    controller: c,
+    keyboardType: kb,
+    minLines: 1,
+    maxLines: lines,
+    autofocus: autofocus,
+    decoration: InputDecoration(labelText: label, helperText: help),
+  ),
+);
+
+const decimalKb = TextInputType.numberWithOptions(decimal: true);
+
+/// Date picker that returns YYYY-MM-DD, or null when cancelled.
+Future<String?> pickDate(BuildContext context, String current) async {
+  final p = await showDatePicker(
+    context: context,
+    initialDate: DateTime.tryParse(current) ?? DateTime.now(),
+    firstDate: DateTime(1970),
+    lastDate: DateTime.now().add(const Duration(days: 3650)),
+  );
+  if (p == null) return null;
+  return '${p.year}-${p.month.toString().padLeft(2, '0')}-${p.day.toString().padLeft(2, '0')}';
+}
+
+/// Asks which car, unless there is only one. Null when cancelled.
+Future<Car?> pickCar(
+  BuildContext context,
+  Store st, {
+  String title = 'Which car?',
+}) async {
+  final cars = st.cars.where((c) => c.status != CarStatus.sold).toList();
+  if (cars.isEmpty) return null;
+  if (cars.length == 1) return cars.first;
+  return showDialog<Car>(
+    context: context,
+    builder: (d) => SimpleDialog(
+      title: Text(title),
+      children: [
+        for (final c in cars)
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(d, c),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Text(c.title, style: const TextStyle(fontSize: 16)),
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+/// An empty-list message.
+class Empty extends StatelessWidget {
+  final String text;
+  const Empty(this.text, {super.key});
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(32),
+    child: Center(
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: const TextStyle(color: PL.muted),
+      ),
+    ),
+  );
+}
+
+/// A choice from a short list, as chips.
+class ChoiceRow extends StatelessWidget {
+  final List<String> options;
+  final String value;
+  final ValueChanged<String> onChanged;
+  const ChoiceRow(this.options, this.value, this.onChanged, {super.key});
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final o in options)
+          ChoiceChip(
+            label: Text(o),
+            selected: o == value,
+            onSelected: (_) => onChanged(o),
+          ),
+      ],
+    ),
+  );
+}

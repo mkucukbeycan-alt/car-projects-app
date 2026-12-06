@@ -60,6 +60,9 @@ class Car {
   final String photo; // picture URL
   final String thumb; // square thumbnail URL
   final String logo; // brand logo slug picked by hand; empty = from make
+  final double? margin; // profit margin for the asking price, e.g. 0.20
+  final int? km; // odometer, latest known
+  final String kmTarih; // when that km was read
   final num ord;
   final String importFile; // last Excel file imported into this car
   final String importedAt;
@@ -84,6 +87,9 @@ class Car {
       photo = _s(m['photo']),
       thumb = _s(m['thumb']),
       logo = _s(m['logo']),
+      margin = _d(m['margin']),
+      km = (m['km'] as num?)?.toInt(),
+      kmTarih = _s(m['kmTarih']),
       ord = (m['ord'] as num?) ?? 0,
       importFile = _s(m['importFile']),
       importedAt = _s(m['importedAt']);
@@ -188,4 +194,186 @@ CostType? guessType(String item) {
     if (s.contains(w)) return CostType.maintenance;
   }
   return null;
+}
+
+List<Map<String, dynamic>> _maps(Object? v) => [
+  if (v is List)
+    for (final x in v)
+      if (x is Map) Map<String, dynamic>.from(x),
+];
+
+/// One job of the maintenance plan (the Bakım_Planı sheet), with when it was
+/// done. [done] holds dates (YYYY-MM-DD) or just a year (YYYY).
+class MaintItem {
+  final String id;
+  final String item;
+  final String group;
+  final String every; // the interval as written, e.g. "2 Yılda 1 / 20.000 km"
+  final int? years;
+  final int? km;
+  final List<String> done;
+  final String note;
+  final String src;
+  final num ord;
+
+  MaintItem(this.id, Map<String, dynamic> m)
+    : item = _s(m['item']),
+      group = _s(m['group']),
+      every = _s(m['every']),
+      years = (m['years'] as num?)?.toInt(),
+      km = (m['km'] as num?)?.toInt(),
+      done = _l(m['done'])..sort(),
+      note = _s(m['note']),
+      src = _s(m['src']),
+      ord = (m['ord'] as num?) ?? 0;
+
+  /// Done entries as (date, km): "2026-09-01|85000", "2026-09-01" or "2025".
+  List<(String, int?)> get entries => [
+    for (final d in done)
+      (
+        d.split('|').first,
+        d.contains('|') ? int.tryParse(d.split('|')[1]) : null,
+      ),
+  ];
+
+  String? get lastDone => done.isEmpty ? null : entries.last.$1;
+  int? get lastKm {
+    for (final e in entries.reversed) {
+      if (e.$2 != null) return e.$2;
+    }
+    return null;
+  }
+}
+
+/// How a done entry is stored: date, and km when known.
+String doneEntry(String date, int? km) => km == null ? date : '$date|$km';
+
+/// One line of a job: what was done or fitted, and what it cost.
+class JobLine {
+  final String item;
+  final double? tutar;
+  final String pb;
+  final List<String> costIds; // ledger costs this line refers to
+  JobLine(Map<String, dynamic> m)
+    : item = _s(m['item']),
+      tutar = _d(m['tutar']),
+      pb = _s(m['pb']).isEmpty ? 'TL' : _s(m['pb']),
+      costIds = _l(m['costIds']);
+
+  Map<String, dynamic> toMap() => {
+    'item': item,
+    'tutar': ?tutar,
+    'pb': pb,
+    if (costIds.isNotEmpty) 'costIds': costIds,
+  };
+}
+
+/// A job done on the car (the Yapılanlar sheet): a date, a title and lines.
+class Job {
+  final String id;
+  final String tarih;
+  final String title;
+  final CostType type; // maintenance or restoration
+  final List<JobLine> lines;
+  final String note;
+  final String src;
+  final num ord;
+
+  Job(this.id, Map<String, dynamic> m)
+    : tarih = _s(m['tarih']),
+      title = _s(m['title']),
+      type = CostType.of(m['type']),
+      lines = [for (final l in _maps(m['lines'])) JobLine(l)],
+      note = _s(m['note']),
+      src = _s(m['src']),
+      ord = (m['ord'] as num?) ?? 0;
+}
+
+const shelfKinds = [
+  'Tool',
+  'Cleaner',
+  'Paint',
+  'Primer',
+  'Adhesive',
+  'Fluid',
+  'Consumable',
+  'Other',
+];
+
+/// Something on the garage shelf, shared by all cars.
+class ShelfItem {
+  final String id;
+  final String name;
+  final String brand;
+  final String kind;
+  final String qty; // free text: "1 can", "0,5 L"
+  final String place;
+  final String usedOn; // which cars and jobs used it
+  final String note;
+
+  ShelfItem(this.id, Map<String, dynamic> m)
+    : name = _s(m['name']),
+      brand = _s(m['brand']),
+      kind = _s(m['kind']).isEmpty ? 'Other' : _s(m['kind']),
+      qty = _s(m['qty']),
+      place = _s(m['place']),
+      usedOn = _s(m['usedOn']),
+      note = _s(m['note']);
+}
+
+const partStatuses = ['In stock', 'Set aside', 'Fitted', 'For sale', 'Sold'];
+
+/// A spare part: bought, not (yet) on a car.
+class SparePart {
+  final String id;
+  final String name;
+  final String partNo;
+  final String carId; // empty: for the garage, not one car
+  final String status;
+  final String place;
+  final String note;
+
+  SparePart(this.id, Map<String, dynamic> m)
+    : name = _s(m['name']),
+      partNo = _s(m['partNo']),
+      carId = _s(m['carId']),
+      status = _s(m['status']).isEmpty ? partStatuses.first : _s(m['status']),
+      place = _s(m['place']),
+      note = _s(m['note']);
+}
+
+const garageCostKinds = [
+  'Rent',
+  'Utilities',
+  'Insurance',
+  'Security',
+  'Tools',
+  'Consumables',
+  'Other',
+];
+
+/// What the garage itself costs: rent, utilities and so on. A monthly cost
+/// repeats on the same day each month from [tarih] until [until] or today.
+class GarageCost {
+  final String id;
+  final String item;
+  final String kind;
+  final double? tutar;
+  final String tutarF;
+  final String pb;
+  final String tarih;
+  final bool monthly;
+  final String until;
+  final String note;
+
+  GarageCost(this.id, Map<String, dynamic> m)
+    : item = _s(m['item']),
+      kind = _s(m['kind']).isEmpty ? 'Other' : _s(m['kind']),
+      tutar = _d(m['tutar']),
+      tutarF = _s(m['tutarF']),
+      pb = _s(m['pb']).isEmpty ? 'TL' : _s(m['pb']),
+      tarih = _s(m['tarih']),
+      monthly = m['monthly'] == true,
+      until = _s(m['until']),
+      note = _s(m['note']);
 }

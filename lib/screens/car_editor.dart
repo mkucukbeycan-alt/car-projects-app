@@ -28,6 +28,7 @@ class _CarEditorState extends State<CarEditor> {
   late final vin = TextEditingController(text: c?.vin);
   late final color = TextEditingController(text: c?.color);
   late final notes = TextEditingController(text: c?.notes);
+  late final km = TextEditingController(text: c?.km?.toString() ?? '');
   late final projects = TextEditingController(text: c?.projects.join(', '));
   late final faiz = TextEditingController(text: _pct(c?.faiz ?? .4));
   late final stopaj = TextEditingController(text: _pct(c?.stopaj ?? .12));
@@ -105,6 +106,9 @@ class _CarEditorState extends State<CarEditor> {
         'vin': vin.text,
         'color': color.text,
         'notes': notes.text,
+        'km': int.tryParse(km.text.replaceAll(RegExp(r'[.,\s]'), '')),
+        if (int.tryParse(km.text.replaceAll(RegExp(r'[.,\s]'), '')) != c?.km)
+          'kmTarih': todayStr(),
         'photo': photo,
         'thumb': thumb,
         'logo': logo,
@@ -267,6 +271,7 @@ class _CarEditorState extends State<CarEditor> {
             ],
           ),
           field(vin, 'VIN / chassis no'),
+          field(km, 'Km now', kb: TextInputType.number, suffix: 'km'),
           const SizedBox(height: 4),
           SegmentedButton<CarStatus>(
             segments: [

@@ -1,4 +1,4 @@
-// One car: its totals, the cost list with filters, and the budget.
+// One car: overview, costs with filters, budget, maintenance plan, jobs.
 import 'package:garage_money/garage_money.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -12,6 +12,9 @@ import '../widgets.dart';
 import 'car_editor.dart';
 import 'cost_editor.dart';
 import 'import_page.dart';
+import 'jobs.dart';
+import 'maint.dart';
+import 'overview.dart';
 
 class CarPage extends StatefulWidget {
   final String carId;
@@ -21,7 +24,7 @@ class CarPage extends StatefulWidget {
 }
 
 class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
-  late final tabs = TabController(length: 2, vsync: this)
+  late final tabs = TabController(length: 5, vsync: this)
     ..addListener(() => setState(() {}));
   CostType? type; // null = all
   String project = ''; // '' = all
@@ -74,27 +77,40 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
         ],
         bottom: TabBar(
           controller: tabs,
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
           tabs: [
+            const Tab(text: 'Overview'),
             Tab(text: 'Costs (${costs.length})'),
             Tab(text: 'Budget (${budgets.length})'),
+            Tab(text: 'Maintenance (${st.maintOf(car.id).length})'),
+            Tab(text: 'Jobs (${st.jobsOf(car.id).length})'),
           ],
         ),
       ),
       floatingActionButton: FloatingActionButton.extended(
         icon: const Icon(Icons.add),
-        label: Text(tabs.index == 0 ? 'Add cost' : 'Add budget line'),
-        onPressed: () => openPage(
-          context,
-          tabs.index == 0
-              ? CostEditor(car: car, preset: type, project: project)
-              : BudgetEditor(car: car),
-        ),
+        label: Text(switch (tabs.index) {
+          2 => 'Add budget line',
+          3 => 'Add maintenance job',
+          4 => 'Add job',
+          _ => 'Add cost',
+        }),
+        onPressed: () => openPage(context, switch (tabs.index) {
+          2 => BudgetEditor(car: car),
+          3 => MaintEditor(car: car),
+          4 => JobEditor(car: car),
+          _ => CostEditor(car: car, preset: type, project: project),
+        }),
       ),
       body: TabBarView(
         controller: tabs,
         children: [
+          CarOverview(car: car, totals: t, onOpenTab: tabs.animateTo),
           _costsTab(context, car, costs, t, projects.toList()..sort(), m),
           _budgetTab(context, car, costs, budgets, t, m),
+          MaintTab(car: car),
+          JobsTab(car: car),
         ],
       ),
     );
