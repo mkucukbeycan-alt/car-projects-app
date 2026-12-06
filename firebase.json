@@ -5,11 +5,11 @@
     "rewrites": [{ "source": "**", "destination": "/index.html" }],
     "headers": [
       {
-        "source": "**/*.@(js|wasm|png|otf|ttf|json)",
+        "source": "**/*.@(png|otf|ttf)",
         "headers": [{ "key": "Cache-Control", "value": "max-age=3600" }]
       },
       {
-        "source": "/index.html",
+        "source": "**/*.@(html|js|wasm|json)",
         "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
       }
     ]

@@ -1,15 +1,16 @@
 // A car's notebook (decisions, diagnostics, open questions, notes), its
 // wishlist, and pasting a whole vehicle record from a chat.
 import 'package:garage_money/garage_money.dart' show todayStr;
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../format.dart';
 import '../models.dart';
+import '../notebook_text.dart';
 import '../record.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
-import 'build_sheet.dart' show confidenceColor;
 
 Color noteColor(String kind) => switch (kind) {
   'Decision' => PL.blue,
@@ -17,14 +18,6 @@ Color noteColor(String kind) => switch (kind) {
   'Question' => PL.yellow,
   'Change' => PL.purple,
   _ => PL.muted,
-};
-
-String _kindLabel(String k) => switch (k) {
-  'Decision' => 'Decisions',
-  'Diagnostic' => 'Diagnostics',
-  'Question' => 'Questions',
-  'Change' => 'Changes',
-  _ => 'Notes',
 };
 
 // ---------------- notebook ----------------
@@ -36,113 +29,233 @@ class NotebookTab extends StatefulWidget {
   State<NotebookTab> createState() => _NotebookTabState();
 }
 
+/// The views of the notebook, one row of chips that scrolls sideways.
+const _views = [
+  ('open', 'To do'),
+  ('Decision', 'Decisions'),
+  ('Diagnostic', 'Diagnostics'),
+  ('Question', 'Questions'),
+  ('Change', 'History'),
+  ('Note', 'Notes'),
+  ('', 'All'),
+];
+
 class _NotebookTabState extends State<NotebookTab> {
-  String kind = ''; // '' = all
-  bool openOnly = false;
+  String? view; // null until the first build picks one
+  final search = TextEditingController();
+
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
+
+  bool _match(NoteEntry n, String q) =>
+      q.isEmpty ||
+      '${n.title} ${n.group} ${n.why} ${n.outcome} ${n.alt}'
+          .toLowerCase()
+          .contains(q);
+
+  int _count(List<NoteEntry> all, String v) => v == 'open'
+      ? all.where((n) => n.open).length
+      : v.isEmpty
+      ? all.length
+      : all.where((n) => n.kind == v).length;
 
   @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
-    final all = st.notesOf(widget.car.id);
+    final car = widget.car;
+    final all = st.notesOf(car.id);
+    final v = view ??= all.any((n) => n.open) ? 'open' : '';
+    final q = search.text.trim().toLowerCase();
     final list = all
-        .where((n) => kind.isEmpty || n.kind == kind)
-        .where((n) => !openOnly || n.open)
+        .where(
+          (n) => v == 'open'
+              ? n.open
+              : v.isEmpty
+              ? true
+              : n.kind == v,
+        )
+        .where((n) => _match(n, q))
         .toList();
-    final open = list.where((n) => n.open).toList();
-    final settled = list.where((n) => !n.open).toList();
-    Widget chip(String label, bool on, VoidCallback tap, [Color? c]) =>
-        FilterChip(
-          label: Text(label),
-          selected: on,
-          selectedColor: (c ?? PL.red).withValues(alpha: .25),
-          onSelected: (_) => tap(),
-        );
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 96),
+
+    return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-          child: Wrap(
-            spacing: 22,
-            runSpacing: 10,
+          padding: const EdgeInsets.fromLTRB(12, 10, 4, 0),
+          child: Row(
             children: [
-              Stat(
-                '${all.where((n) => n.kind == 'Decision').length}',
-                'Decisions',
-                color: PL.blue,
-              ),
-              Stat(
-                '${all.where((n) => n.open).length}',
-                'Open',
-                color: PL.yellow,
-              ),
-              Stat('${all.length}', 'Entries', size: 20),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              chip('All', kind.isEmpty, () => setState(() => kind = '')),
-              for (final k in noteKinds)
-                chip(
-                  '${_kindLabel(k)} · ${all.where((n) => n.kind == k).length}',
-                  kind == k,
-                  () => setState(() => kind = kind == k ? '' : k),
-                  noteColor(k),
+              Expanded(
+                child: TextField(
+                  controller: search,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    prefixIcon: const Icon(Icons.search, size: 20),
+                    hintText: 'Search the notebook',
+                    suffixIcon: q.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.close, size: 18),
+                            onPressed: () => setState(search.clear),
+                          ),
+                  ),
                 ),
-              chip(
-                'Open only',
-                openOnly,
-                () => setState(() => openOnly = !openOnly),
-                PL.yellow,
               ),
-              ActionChip(
-                avatar: const Icon(Icons.content_paste, size: 16),
-                label: const Text('Paste a record'),
-                onPressed: () =>
-                    openPage(context, PasteRecordPage(car: widget.car)),
+              IconButton(
+                tooltip: 'Paste a record',
+                icon: const Icon(Icons.content_paste),
+                onPressed: () => openPage(context, PasteRecordPage(car: car)),
+              ),
+              IconButton(
+                tooltip: 'Export as text',
+                icon: const Icon(Icons.ios_share),
+                onPressed: () => openPage(
+                  context,
+                  _ExportPage(
+                    title: '${car.name} notebook',
+                    text: notebookText(car, all, today: todayStr()),
+                  ),
+                ),
               ),
             ],
           ),
         ),
-        if (open.isNotEmpty) SectionTitle('Open (${open.length})'),
-        ..._grouped(open),
-        if (settled.isNotEmpty) SectionTitle('Settled (${settled.length})'),
-        for (final n in settled) _NoteTile(car: widget.car, n: n),
-        if (all.isEmpty)
-          const Empty(
-            'Nothing in the notebook yet. Add a decision or a finding with '
-            'the + button, or paste a vehicle record from a chat.',
+        SizedBox(
+          height: 48,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            children: [
+              for (final (key, label) in _views)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    label: Text('$label ${_count(all, key)}'),
+                    selected: v == key,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) => setState(() => view = key),
+                  ),
+                ),
+            ],
           ),
+        ),
+        Expanded(
+          child: list.isEmpty
+              ? Empty(
+                  all.isEmpty
+                      ? 'Nothing in the notebook yet. Add a decision or a '
+                            'finding with the + button, or paste a vehicle '
+                            'record.'
+                      : q.isNotEmpty
+                      ? 'Nothing matches "$q".'
+                      : v == 'open'
+                      ? 'Nothing open. Well done.'
+                      : 'Nothing here yet.',
+                )
+              : ListView(
+                  padding: const EdgeInsets.only(bottom: 96),
+                  children: v == 'open' ? _bySystem(list) : _byMonth(list),
+                ),
+        ),
       ],
     );
   }
 
-  /// Open entries grouped by system, so questions about one area sit
+  Widget _head(String t, int n) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+    child: Text(
+      '$t · $n',
+      style: const TextStyle(
+        color: PL.muted,
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+        letterSpacing: .4,
+      ),
+    ),
+  );
+
+  /// Open items grouped by system, so questions about one area sit
   /// together.
-  List<Widget> _grouped(List<NoteEntry> list) {
+  List<Widget> _bySystem(List<NoteEntry> list) {
     final g = <String, List<NoteEntry>>{};
     for (final n in list) {
-      g.putIfAbsent(n.group, () => []).add(n);
+      g.putIfAbsent(n.group.isEmpty ? 'General' : n.group, () => []).add(n);
     }
     return [
       for (final e in g.entries) ...[
-        if (e.key.isNotEmpty && g.length > 1)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
-            child: Text(
-              e.key,
-              style: const TextStyle(color: PL.muted, fontSize: 12),
-            ),
-          ),
+        _head(e.key.toUpperCase(), e.value.length),
         for (final n in e.value) _NoteTile(car: widget.car, n: n),
       ],
     ];
   }
+
+  /// Everything else newest first, under month headings.
+  List<Widget> _byMonth(List<NoteEntry> list) {
+    const months = [
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
+    ];
+    String label(String d) {
+      if (d.length < 7) return d.length == 4 ? d : 'NO DATE';
+      final m = int.tryParse(d.substring(5, 7)) ?? 0;
+      return m < 1 || m > 12
+          ? d
+          : '${months[m - 1].toUpperCase()} ${d.substring(0, 4)}';
+    }
+
+    final g = <String, List<NoteEntry>>{};
+    for (final n in list) {
+      g.putIfAbsent(label(n.tarih), () => []).add(n);
+    }
+    return [
+      for (final e in g.entries) ...[
+        _head(e.key, e.value.length),
+        for (final n in e.value) _NoteTile(car: widget.car, n: n),
+      ],
+    ];
+  }
+}
+
+class _ExportPage extends StatelessWidget {
+  final String title;
+  final String text;
+  const _ExportPage({required this.title, required this.text});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text(title),
+      actions: [
+        TextButton.icon(
+          icon: const Icon(Icons.copy),
+          label: const Text('Copy all'),
+          onPressed: () async {
+            await Clipboard.setData(ClipboardData(text: text));
+            if (context.mounted) snack(context, 'Copied. Paste it anywhere.');
+          },
+        ),
+      ],
+    ),
+    body: SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: SelectableText(
+        text,
+        style: const TextStyle(fontSize: 13, height: 1.4),
+      ),
+    ),
+  );
 }
 
 class _NoteTile extends StatelessWidget {
@@ -151,59 +264,80 @@ class _NoteTile extends StatelessWidget {
   const _NoteTile({required this.car, required this.n});
 
   @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: () => openPage(context, NoteEditor(car: car, note: n)),
-    child: Container(
-      padding: const EdgeInsets.fromLTRB(0, 8, 16, 8),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: PL.border)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(width: 4, height: 40, color: noteColor(n.kind)),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(n.title, maxLines: 3, overflow: TextOverflow.ellipsis),
-                if (n.why.isNotEmpty || n.outcome.isNotEmpty)
+  Widget build(BuildContext context) {
+    final st = StoreScope.of(context);
+    final sub = n.kind == 'Decision' ? n.why : n.outcome;
+    final meta = [
+      n.kind == 'Change' ? 'History' : n.kind,
+      if (n.tarih.isNotEmpty && n.open) fmtD(n.tarih),
+      if (n.confidence == 'Hypothesis') 'not confirmed',
+      if (n.from.isNotEmpty && n.from != 'app') n.from,
+    ].join(' · ');
+    return InkWell(
+      onTap: () => openPage(context, NoteEditor(car: car, note: n)),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: PL.border)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 5, right: 12),
+              child: Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: noteColor(n.kind),
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    n.title,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 15, height: 1.3),
+                  ),
+                  if (sub.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Text(
+                        sub,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13, color: PL.muted),
+                      ),
+                    ),
                   Padding(
-                    padding: const EdgeInsets.only(top: 2),
+                    padding: const EdgeInsets.only(top: 4),
                     child: Text(
-                      n.kind == 'Decision' ? n.why : n.outcome,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12, color: PL.muted),
+                      meta,
+                      style: TextStyle(fontSize: 11, color: noteColor(n.kind)),
                     ),
                   ),
-                const SizedBox(height: 4),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Pill(n.kind, noteColor(n.kind)),
-                    if (n.confidence != 'Unknown')
-                      Pill(n.confidence, confidenceColor(n.confidence)),
-                    Text(
-                      [
-                        if (n.tarih.isNotEmpty) fmtD(n.tarih),
-                        if (n.group.isNotEmpty && n.kind != 'Question') n.group,
-                        if (n.from.isNotEmpty) 'from ${n.from}',
-                      ].join(' · '),
-                      style: const TextStyle(fontSize: 11, color: PL.muted),
-                    ),
-                  ],
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+            if (n.open)
+              IconButton(
+                tooltip: 'Mark settled',
+                icon: const Icon(Icons.check_circle_outline, size: 22),
+                onPressed: () {
+                  st.notesRef(car.id).doc(n.id).update({'status': 'Settled'});
+                  snack(context, 'Settled. Tap it to add the outcome.');
+                },
+              ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class NoteEditor extends StatefulWidget {
