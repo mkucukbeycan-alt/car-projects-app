@@ -385,7 +385,8 @@ class GarageCost {
       note = _s(m['note']);
 }
 
-/// Where a part on the build sheet came from.
+/// Words a pasted table may use for where a part came from. Old items
+/// stored one of these; they are read into maker + tags below.
 const buildOrigins = [
   'Original',
   'Original, refinished',
@@ -395,11 +396,35 @@ const buildOrigins = [
   'Not known',
 ];
 
+/// Who made the part (one answer).
+const buildMakers = [
+  'Original', // the car's own factory part
+  'Genuine', // maker's part, but not the one the car left the factory with
+  'Aftermarket',
+  'Replaced, maker unknown',
+  'Not known',
+];
+
+/// What was done to it (any number).
+const buildTags = ['Upgrade', 'Refinished', 'Repaired', 'Modified'];
+
 /// How sure we are of what a build sheet line says.
 const confidences = ['Confirmed', 'Hypothesis', 'Unknown'];
 
-/// Where the part is now.
+/// Where the part is now. Old items may say 'Spare' (= off the car, kept).
 const buildPlaces = ['Fitted', 'Off the car', 'Spare'];
+
+/// Places offered in the editor.
+const buildWhere = ['Fitted', 'Off the car'];
+
+/// What happens to a part that is off the car.
+const buildFates = [
+  'Waiting to be fitted',
+  'Keep as spare',
+  'For sale',
+  'Sold',
+  'Gone',
+];
 
 /// One line of a car's build sheet: what is actually there, against the
 /// factory original. Grouped by unit ("Engine: 2.8 V6", "Gearbox").
@@ -408,33 +433,84 @@ class BuildItem {
   final String unit;
   final String name;
   final String number; // casting or part numbers as read
-  final String origin; // one of buildOrigins
+  final String maker; // one of buildMakers
+  final List<String> tags; // from buildTags
   final String confidence; // one of confidences
-  final String place; // one of buildPlaces
+  final String place; // one of buildWhere
+  final String fate; // one of buildFates, or '' (only when off the car)
   final String note;
   final String photoRefs; // photo file names from elsewhere, e.g. OneDrive
   final String src;
   final num ord;
 
-  BuildItem(this.id, Map<String, dynamic> m)
-    : unit = _s(m['unit']),
-      name = _s(m['name']),
-      number = _s(m['number']),
-      origin = buildOrigins.contains(_s(m['origin']))
-          ? _s(m['origin'])
-          : 'Not known',
-      confidence = confidences.contains(_s(m['confidence']))
-          ? _s(m['confidence'])
-          : 'Unknown',
-      place = buildPlaces.contains(_s(m['place']))
-          ? _s(m['place'])
-          : buildPlaces.first,
-      note = _s(m['note']),
-      photoRefs = _s(m['photoRefs']),
-      src = _s(m['src']),
-      ord = (m['ord'] as num?) ?? 0;
+  BuildItem._(
+    this.id,
+    Map<String, dynamic> m, {
+    required this.maker,
+    required this.tags,
+    required this.place,
+    required this.fate,
+  }) : unit = _s(m['unit']),
+       name = _s(m['name']),
+       number = _s(m['number']),
+       confidence = confidences.contains(_s(m['confidence']))
+           ? _s(m['confidence'])
+           : 'Unknown',
+       note = _s(m['note']),
+       photoRefs = _s(m['photoRefs']),
+       src = _s(m['src']),
+       ord = (m['ord'] as num?) ?? 0;
 
-  bool get changed => origin != 'Original' && origin != 'Not known';
+  factory BuildItem(String id, Map<String, dynamic> m) {
+    final old = _s(m['origin']);
+    final hasNew = buildMakers.contains(_s(m['maker']));
+    final maker = hasNew
+        ? _s(m['maker'])
+        : switch (old) {
+            'Original' || 'Original, refinished' => 'Original',
+            'Aftermarket' || 'Upgrade' => 'Aftermarket',
+            'Replacement' => 'Replaced, maker unknown',
+            _ => 'Not known',
+          };
+    final tags = hasNew
+        ? [
+            for (final t in _l(m['tags']))
+              if (buildTags.contains(t)) t,
+          ]
+        : [
+            if (old == 'Upgrade') 'Upgrade',
+            if (old == 'Original, refinished') 'Refinished',
+          ];
+    final p = _s(m['place']);
+    final place = p == 'Off the car' || p == 'Spare' ? 'Off the car' : 'Fitted';
+    final f = _s(m['fate']);
+    final fate = place == 'Fitted'
+        ? ''
+        : buildFates.contains(f)
+        ? f
+        : p == 'Spare'
+        ? 'Keep as spare'
+        : '';
+    return BuildItem._(
+      id,
+      m,
+      maker: maker,
+      tags: tags,
+      place: place,
+      fate: fate,
+    );
+  }
+
+  /// "Aftermarket · Upgrade", for lists and the change history.
+  String get origin => [maker, ...tags].join(' · ');
+
+  /// "Fitted", "Off the car", or "Off the car: For sale".
+  String get where => fate.isEmpty ? place : '$place: $fate';
+
+  bool get changed =>
+      (maker != 'Original' && maker != 'Not known') ||
+      tags.contains('Upgrade') ||
+      tags.contains('Modified');
 }
 
 /// Roles a photo plays for a part.

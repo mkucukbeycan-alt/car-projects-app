@@ -57,4 +57,33 @@ void main() {
     ]);
     expect(carChanges(c, {'status': 'garage', 'km': 95000}), isEmpty);
   });
+
+  test('old categories read as maker + tags, spare as off the car', () {
+    final up = BuildItem('x', {'name': 'Wheel', 'origin': 'Upgrade'});
+    expect(up.maker, 'Aftermarket');
+    expect(up.tags, ['Upgrade']);
+    final rf = BuildItem('x', {'origin': 'Original, refinished'});
+    expect(rf.origin, 'Original · Refinished');
+    expect(rf.changed, isFalse);
+    final sp = BuildItem('x', {'place': 'Spare'});
+    expect(sp.where, 'Off the car: Keep as spare');
+  });
+  test('steering wheel: aftermarket and upgrade; old markers for sale', () {
+    final wheel = BuildItem('w', {
+      'name': 'Steering wheel',
+      'maker': 'Aftermarket',
+      'tags': ['Upgrade'],
+      'place': 'Fitted',
+      'fate': 'For sale',
+    });
+    expect(wheel.origin, 'Aftermarket · Upgrade');
+    expect(wheel.fate, ''); // fitted parts have no fate
+    expect(
+      buildChange(
+        old,
+        now({'place': 'Off the car', 'fate': 'For sale', 'maker': 'Original'}),
+      ),
+      'Rear spacers: Fitted → Off the car: For sale',
+    );
+  });
 }

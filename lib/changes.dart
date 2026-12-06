@@ -8,12 +8,12 @@ String _v(Object? v) => v == null ? '' : '$v'.trim();
 /// matters changed. [old] is null for a new item.
 String? buildChange(BuildItem? old, Map<String, dynamic> now) {
   final name = _v(now['name']);
+  final n = BuildItem('', now);
   if (old == null) {
     final bits = [
-      _v(now['place']),
-      if (_v(now['number']).isNotEmpty) _v(now['number']),
-      if (_v(now['origin']).isNotEmpty && now['origin'] != 'Not known')
-        _v(now['origin']),
+      n.where,
+      if (n.number.isNotEmpty) n.number,
+      if (n.origin != 'Not known') n.origin,
     ].where((s) => s.isNotEmpty);
     return 'Added $name${bits.isEmpty ? '' : ' (${bits.join(', ')})'}';
   }
@@ -27,10 +27,10 @@ String? buildChange(BuildItem? old, Map<String, dynamic> now) {
     );
   }
 
-  cmp('', old.place, _v(now['place']));
-  cmp('number', old.number, _v(now['number']));
-  cmp('', old.origin, _v(now['origin']));
-  cmp('', old.confidence, _v(now['confidence']));
+  cmp('', old.where, n.where);
+  cmp('number', old.number, n.number);
+  cmp('', old.origin, n.origin);
+  cmp('', old.confidence, n.confidence);
   cmp('name', old.name, name);
   cmp('unit', old.unit, _v(now['unit']));
   final note = _v(now['note']);
