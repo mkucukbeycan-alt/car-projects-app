@@ -20,7 +20,7 @@ class CarProjectsApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Car Projects',
+      title: "MK's Garage",
       debugShowCheckedModeBanner: false,
       themeMode: ThemeMode.dark,
       theme: PL.theme(),
@@ -108,9 +108,9 @@ class _SignInPageState extends State<SignInPage> {
                       Text.rich(
                         TextSpan(
                           children: [
-                            TextSpan(text: 'CAR ', style: PL.display(40)),
+                            TextSpan(text: "MK'S ", style: PL.display(40)),
                             TextSpan(
-                              text: 'PROJECTS',
+                              text: 'GARAGE',
                               style: PL.display(40, color: PL.red),
                             ),
                           ],
