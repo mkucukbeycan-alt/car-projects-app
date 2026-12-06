@@ -245,7 +245,7 @@ void main() {
     final st = _store();
     await _show(t, st, const CarPage(carId: 'c1'));
     expect(t.takeException(), isNull);
-    expect(find.textContaining('50% · 1 of 2'), findsOneWidget);
+    expect(find.text('1 of 2 planned jobs completed — 50%'), findsOneWidget);
     expect(find.text('SPEC · 1 CHANGED'), findsOneWidget);
     for (final tab in ['Parts (3)', 'Photos (2)', 'Log', 'Money']) {
       await t.tap(find.text(tab));
