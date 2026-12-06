@@ -1177,9 +1177,15 @@ class _PhotoPageState extends State<PhotoPage> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          InteractiveViewer(
-            maxScale: 6,
-            child: NetPhoto(imageUrl: p.url, fit: BoxFit.contain),
+          Tooltip(
+            message: 'Full screen',
+            child: GestureDetector(
+              onTap: () => showPhotoFull(context, p.url, fmtD(p.tarih)),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 520),
+                child: NetPhoto(imageUrl: p.url, fit: BoxFit.contain),
+              ),
+            ),
           ),
           const SizedBox(height: 12),
           const Text('Purpose'),

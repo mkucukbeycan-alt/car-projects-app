@@ -779,18 +779,3 @@ class _ProgressCard extends StatelessWidget {
     );
   }
 }
-
-/// A photo on a black page, pinch or scroll to zoom; never cropped.
-void showPhotoFull(BuildContext context, String url, String title) => openPage(
-  context,
-  Scaffold(
-    backgroundColor: Colors.black,
-    appBar: AppBar(backgroundColor: Colors.black, title: Text(title)),
-    body: InteractiveViewer(
-      maxScale: 8,
-      child: Center(
-        child: NetPhoto(imageUrl: url, fit: BoxFit.contain),
-      ),
-    ),
-  ),
-);

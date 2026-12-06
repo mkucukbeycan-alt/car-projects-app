@@ -181,12 +181,31 @@ class _PairCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          AspectRatio(
-            aspectRatio: 4 / 3,
-            child: b != null && a != null
-                ? BeforeAfterSlider(before: b, after: a)
-                : _One(b ?? a!, b != null ? 'BEFORE' : 'AFTER'),
-          ),
+          if (b != null && a != null && MediaQuery.sizeOf(context).width >= 760)
+            Row(
+              children: [
+                Expanded(
+                  child: AspectRatio(
+                    aspectRatio: 4 / 3,
+                    child: _One(b, 'BEFORE · ${fmtD(b.tarih)}'),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: AspectRatio(
+                    aspectRatio: 4 / 3,
+                    child: _One(a, 'AFTER · ${fmtD(a.tarih)}'),
+                  ),
+                ),
+              ],
+            )
+          else
+            AspectRatio(
+              aspectRatio: 4 / 3,
+              child: b != null && a != null
+                  ? BeforeAfterSlider(before: b, after: a)
+                  : _One(b ?? a!, b != null ? 'BEFORE' : 'AFTER'),
+            ),
           ListTile(
             title: Text(pair.title),
             subtitle: Text(
