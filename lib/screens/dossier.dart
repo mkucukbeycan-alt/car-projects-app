@@ -20,6 +20,7 @@ import 'docs.dart';
 import 'jobs.dart';
 import 'maint.dart';
 import 'notebook.dart' show NoteEditor;
+import 'part_record.dart';
 import 'photos_tab.dart';
 import 'showcase.dart';
 import 'spec.dart';
@@ -552,6 +553,36 @@ List<TimelineEntry> timelineOf(Store st, Car car) {
           Icons.check_circle_outline,
           page: () => MaintEditor(car: car, item: m),
         ),
+    for (final b in st.buildOf(car.id)) ...[
+      if (b.fittedOn.isNotEmpty)
+        TimelineEntry(
+          b.fittedOn,
+          'Work',
+          b.name,
+          ['Installed', if (b.number.isNotEmpty) b.number].join(' · '),
+          Icons.settings_outlined,
+          page: () => PartRecordPage(car: car, itemId: b.id),
+        ),
+      if (b.removedOn.isNotEmpty)
+        TimelineEntry(
+          b.removedOn,
+          'Work',
+          b.name,
+          ['Removed', if (b.number.isNotEmpty) b.number].join(' · '),
+          Icons.settings_outlined,
+          page: () => PartRecordPage(car: car, itemId: b.id),
+        ),
+    ],
+    for (final d in st.docsOf(car.id))
+      if (d.tarih.isNotEmpty)
+        TimelineEntry(
+          d.tarih,
+          'Documents',
+          d.title.isEmpty ? d.kind : d.title,
+          d.kind,
+          Icons.description_outlined,
+          page: () => DocsPage(carId: car.id),
+        ),
     for (final p in st.photosOf(car.id))
       TimelineEntry(
         p.tarih,
@@ -581,7 +612,7 @@ class TimelinePage extends StatelessWidget {
       appBar: AppBar(title: Text('Timeline · ${car.title}')),
       body: Searchable(
         hint: 'Search this car\'s history',
-        chips: const ['Work', 'Photos', 'Notes', 'Changes'],
+        chips: const ['Work', 'Photos', 'Notes', 'Documents', 'Changes'],
         builder: (q, chip) {
           final list = [
             for (final e in all)
@@ -631,9 +662,10 @@ class TimelinePage extends StatelessWidget {
               ),
             );
           }
-          return ListView(
+          return ListView.builder(
             padding: const EdgeInsets.only(bottom: 40),
-            children: rows,
+            itemCount: rows.length,
+            itemBuilder: (_, i) => rows[i],
           );
         },
       ),

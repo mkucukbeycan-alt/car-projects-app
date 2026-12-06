@@ -363,7 +363,7 @@ void main() {
     ];
     await _show(t, st, const DocsPage(carId: 'c1'));
     expect(find.text('Kasko runs out in 10 days'), findsOneWidget);
-    expect(find.text('INSURANCE'), findsOneWidget);
+    expect(find.text('VEHICLE PAPERS'), findsOneWidget);
   });
 
   test('garage running costs can be shown in TRY', () {
