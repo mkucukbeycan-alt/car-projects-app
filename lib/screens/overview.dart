@@ -1,6 +1,6 @@
-// The first tab of a car: photo, money at a glance, asking price with a
-// margin slider, what's due next and the latest jobs. Owner only: nothing
-// here is shared.
+// The first tab of a car: cover photo, identity, restoration progress, the
+// catalogue at a glance, latest photos, before and after, what's due next,
+// the latest jobs, and money last (owner only: nothing here is shared).
 import 'package:garage_money/garage_money.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -9,10 +9,13 @@ import '../format.dart';
 import '../models.dart';
 import '../net_photo.dart';
 import '../plan.dart';
+import '../progress.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'jobs.dart';
+import 'build_sheet.dart' show PhotoTile, PhotoPage;
+import 'car_editor.dart';
 import 'maint.dart';
 
 class CarOverview extends StatefulWidget {
@@ -55,6 +58,17 @@ class _CarOverviewState extends State<CarOverview> {
         .toList();
     final jobs = st.jobsOf(car.id).take(3).toList();
     final b = t.budgetLeft;
+    final parts = st.buildOf(car.id);
+    final photos = [...st.photosOf(car.id)]
+      ..sort((a, b) => b.tarih.compareTo(a.tarih));
+    final before = photos.where((p) => p.role == 'Before').lastOrNull;
+    final after = photos.where((p) => p.role == 'After').firstOrNull;
+    final prog = carProgress(
+      st.wishOf(car.id),
+      st.budgetOf(car.id),
+      st.costsOf(car.id),
+      m,
+    );
     return ListView(
       padding: const EdgeInsets.only(bottom: 96),
       children: [
@@ -68,9 +82,249 @@ class _CarOverviewState extends State<CarOverview> {
                 child: NetPhoto(imageUrl: car.photo, fit: BoxFit.cover),
               ),
             ),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+            child: OutlinedButton.icon(
+              icon: const Icon(Icons.add_photo_alternate_outlined),
+              label: const Text('Add a cover photo'),
+              onPressed: () => openPage(context, CarEditor(car: car)),
+            ),
           ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                [
+                  if (car.year != null) '${car.year}',
+                  car.make,
+                  car.model,
+                  car.color,
+                ].where((x) => x.isNotEmpty).join(' · '),
+                style: PL.heading(18),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                [
+                  if (car.plate.isNotEmpty) car.plate,
+                  if (car.vin.isNotEmpty) 'VIN ${car.vin}',
+                  if (car.km != null) '${nf(car.km)} km',
+                ].join(' · '),
+                style: const TextStyle(color: PL.muted, fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+        if (prog.total > 0) ...[
+          SectionTitle(
+            'Progress',
+            trailing: TextButton(
+              onPressed: () => widget.onOpenTab(3),
+              child: const Text('To do'),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: LinearProgressIndicator(
+                    value: prog.frac,
+                    minHeight: 10,
+                    color: PL.green,
+                    backgroundColor: PL.border,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '${(prog.frac * 100).round()}% · ${prog.done} of '
+                  '${prog.total} planned jobs done · ${prog.open} to go',
+                  style: const TextStyle(fontSize: 12, color: PL.muted),
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SectionTitle('Catalogue'),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Wrap(
+            spacing: 26,
+            runSpacing: 12,
+            children: [
+              InkWell(
+                onTap: () => widget.onOpenTab(1),
+                child: Stat('${parts.length}', 'Parts catalogued'),
+              ),
+              InkWell(
+                onTap: () => widget.onOpenTab(1),
+                child: Stat(
+                  '${parts.where((b) => b.changed).length}',
+                  'Not original',
+                  color: PL.orange,
+                ),
+              ),
+              InkWell(
+                onTap: () => widget.onOpenTab(2),
+                child: Stat('${photos.length}', 'Photos'),
+              ),
+              InkWell(
+                onTap: () => widget.onOpenTab(3),
+                child: Stat(
+                  '${st.notesOf(car.id).where((n) => n.open).length}',
+                  'Open questions',
+                  color: PL.yellow,
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (photos.isNotEmpty) ...[
+          SectionTitle(
+            'Latest photos',
+            trailing: TextButton(
+              onPressed: () => widget.onOpenTab(2),
+              child: const Text('All'),
+            ),
+          ),
+          SizedBox(
+            height: 96,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              children: [
+                for (final p in photos.take(12))
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: PhotoTile(
+                      p,
+                      size: 96,
+                      onTap: () =>
+                          openPage(context, PhotoPage(car: car, photo: p)),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+        if (before != null && after != null) ...[
+          const SectionTitle('Before and after'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                for (final (label, p) in [('Before', before), ('After', after)])
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.all(3),
+                      child: InkWell(
+                        onTap: () =>
+                            openPage(context, PhotoPage(car: car, photo: p)),
+                        child: Column(
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: AspectRatio(
+                                aspectRatio: 4 / 3,
+                                child: NetPhoto(
+                                  imageUrl: p.url,
+                                  fit: BoxFit.cover,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '$label · ${fmtD(p.tarih)}',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+        // ---- maintenance ----
+        SectionTitle(
+          'Maintenance due',
+          trailing: TextButton(
+            onPressed: () => widget.onOpenTab(4),
+            child: const Text('All'),
+          ),
+        ),
+        for (final d in next)
+          ListTile(
+            dense: true,
+            leading: Icon(Icons.circle, size: 12, color: dueColor(d.state)),
+            title: Text(d.item.item),
+            subtitle: Text(dueText(d)),
+            trailing: IconButton(
+              tooltip: 'Log as done',
+              icon: const Icon(Icons.check_circle_outline),
+              onPressed: () => logDone(context, st, car, d.item),
+            ),
+          ),
+        if (next.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              dues.isEmpty
+                  ? 'No maintenance plan yet.'
+                  : 'Nothing due this year or next. '
+                        '${dues.where((d) => d.state == DueState.unknown).length} '
+                        'job(s) never logged.',
+              style: const TextStyle(color: PL.muted),
+            ),
+          ),
+
+        // ---- latest jobs ----
+        SectionTitle(
+          'Latest jobs',
+          trailing: TextButton(
+            onPressed: () => widget.onOpenTab(5),
+            child: const Text('All'),
+          ),
+        ),
+        for (final j in jobs)
+          ListTile(
+            dense: true,
+            leading: Container(width: 4, height: 28, color: typeColor(j.type)),
+            minLeadingWidth: 4,
+            title: Text(j.title),
+            subtitle: Text('${fmtD(j.tarih)} · ${j.lines.length} line(s)'),
+            trailing: Text(cm(jobTotal(j, car, st.costsOf(car.id), m), cur)),
+          ),
+        if (jobs.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              'No jobs logged yet.',
+              style: TextStyle(color: PL.muted),
+            ),
+          ),
+        if (car.notes.isNotEmpty) ...[
+          const SectionTitle('Notes'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(car.notes),
+          ),
+        ],
+        SectionTitle(
+          'Money',
+          trailing: TextButton(
+            onPressed: () => widget.onOpenTab(4),
+            child: const Text('Costs'),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
           child: Wrap(
             spacing: 26,
             runSpacing: 12,
@@ -172,72 +426,6 @@ class _CarOverviewState extends State<CarOverview> {
             ],
           ),
         ),
-
-        // ---- maintenance ----
-        SectionTitle(
-          'Maintenance due',
-          trailing: TextButton(
-            onPressed: () => widget.onOpenTab(4),
-            child: const Text('All'),
-          ),
-        ),
-        for (final d in next)
-          ListTile(
-            dense: true,
-            leading: Icon(Icons.circle, size: 12, color: dueColor(d.state)),
-            title: Text(d.item.item),
-            subtitle: Text(dueText(d)),
-            trailing: IconButton(
-              tooltip: 'Log as done',
-              icon: const Icon(Icons.check_circle_outline),
-              onPressed: () => logDone(context, st, car, d.item),
-            ),
-          ),
-        if (next.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Text(
-              dues.isEmpty
-                  ? 'No maintenance plan yet.'
-                  : 'Nothing due this year or next. '
-                        '${dues.where((d) => d.state == DueState.unknown).length} '
-                        'job(s) never logged.',
-              style: const TextStyle(color: PL.muted),
-            ),
-          ),
-
-        // ---- latest jobs ----
-        SectionTitle(
-          'Latest jobs',
-          trailing: TextButton(
-            onPressed: () => widget.onOpenTab(5),
-            child: const Text('All'),
-          ),
-        ),
-        for (final j in jobs)
-          ListTile(
-            dense: true,
-            leading: Container(width: 4, height: 28, color: typeColor(j.type)),
-            minLeadingWidth: 4,
-            title: Text(j.title),
-            subtitle: Text('${fmtD(j.tarih)} · ${j.lines.length} line(s)'),
-            trailing: Text(cm(jobTotal(j, car, st.costsOf(car.id), m), cur)),
-          ),
-        if (jobs.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16),
-            child: Text(
-              'No jobs logged yet.',
-              style: TextStyle(color: PL.muted),
-            ),
-          ),
-        if (car.notes.isNotEmpty) ...[
-          const SectionTitle('Notes'),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Text(car.notes),
-          ),
-        ],
       ],
     );
   }

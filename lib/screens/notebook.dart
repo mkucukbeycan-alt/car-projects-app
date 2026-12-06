@@ -9,6 +9,7 @@ import '../models.dart';
 import '../notebook_text.dart';
 import '../record.dart';
 import '../store.dart';
+import '../systems.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -181,10 +182,13 @@ class _NotebookTabState extends State<NotebookTab> {
   List<Widget> _bySystem(List<NoteEntry> list) {
     final g = <String, List<NoteEntry>>{};
     for (final n in list) {
-      g.putIfAbsent(n.group.isEmpty ? 'General' : n.group, () => []).add(n);
+      g.putIfAbsent(n.system, () => []).add(n);
     }
     return [
-      for (final e in g.entries) ...[
+      for (final e in [
+        for (final s in systems)
+          if (g[s] != null) MapEntry(s, g[s]!),
+      ]) ...[
         _head(e.key.toUpperCase(), e.value.length),
         for (final n in e.value) _NoteTile(car: widget.car, n: n),
       ],
@@ -363,6 +367,7 @@ class _NoteEditorState extends State<NoteEditor> {
       n?.status ?? (widget.kind == 'Question' ? 'Open' : 'Settled');
   late final title = TextEditingController(text: n?.title);
   late final group = TextEditingController(text: n?.group);
+  late String? system = n?.system; // null = guessed from the text
   late final why = TextEditingController(text: n?.why);
   late final alt = TextEditingController(text: n?.alt);
   late final outcome = TextEditingController(text: n?.outcome);
@@ -376,6 +381,7 @@ class _NoteEditorState extends State<NoteEditor> {
       'tarih': date,
       'title': title.text,
       'group': group.text,
+      'system': system ?? systemOf(group.text, title.text),
       'why': why.text,
       'alt': alt.text,
       'outcome': outcome.text,
@@ -444,7 +450,14 @@ class _NoteEditorState extends State<NoteEditor> {
             ],
           ),
           const SizedBox(height: 12),
-          tf(group, 'System or area (optional)', help: 'e.g. Battery, Cooling'),
+          const Text('System'),
+          const SizedBox(height: 6),
+          ChoiceRow(
+            systems,
+            system ?? systemOf(group.text, title.text),
+            (v) => setState(() => system = v),
+          ),
+          tf(group, 'Detail (optional)', help: 'e.g. Battery, Cooling'),
           if (kind == 'Decision') ...[
             tf(why, 'Why', lines: 3),
             tf(alt, 'Alternatives rejected', lines: 3),

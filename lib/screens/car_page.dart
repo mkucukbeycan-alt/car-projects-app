@@ -1,5 +1,5 @@
-// One car: overview, plan, costs with filters, budget, maintenance plan, jobs,
-// build sheet, notebook, wishlist.
+// One car in five tabs: Overview, Parts, Photos, Log (plan, notebook, jobs,
+// maintenance, wishlist) and Money (costs, budget).
 import 'package:garage_money/garage_money.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -18,6 +18,7 @@ import 'jobs.dart';
 import 'maint.dart';
 import 'notebook.dart';
 import 'overview.dart';
+import 'photos_tab.dart';
 import 'plan_page.dart';
 
 class CarPage extends StatefulWidget {
@@ -28,8 +29,59 @@ class CarPage extends StatefulWidget {
 }
 
 class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
-  late final tabs = TabController(length: 9, vsync: this)
+  late final tabs = TabController(length: 5, vsync: this)
     ..addListener(() => setState(() {}));
+  int log = 0; // Plan, Notebook, Jobs, Maintenance, Wishlist
+  int money = 0; // Costs, Budget
+  static const _logParts = [
+    'Plan',
+    'Notebook',
+    'Jobs',
+    'Maintenance',
+    'Wishlist',
+  ];
+
+  /// Opens a place the overview links to.
+  void _open(int i) => setState(() {
+    switch (i) {
+      case 4:
+        log = 3;
+        tabs.animateTo(3);
+      case 5:
+        log = 2;
+        tabs.animateTo(3);
+      default:
+        tabs.animateTo(i);
+    }
+  });
+
+  Widget _seg(
+    List<String> labels,
+    int sel,
+    ValueChanged<int> on,
+    Widget body,
+  ) => Column(
+    children: [
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
+        child: Row(
+          children: [
+            for (var i = 0; i < labels.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: ChoiceChip(
+                  label: Text(labels[i]),
+                  selected: sel == i,
+                  onSelected: (_) => setState(() => on(i)),
+                ),
+              ),
+          ],
+        ),
+      ),
+      Expanded(child: body),
+    ],
+  );
   CostType? type; // null = all
   String project = ''; // '' = all
 
@@ -85,57 +137,108 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
           tabAlignment: TabAlignment.start,
           tabs: [
             const Tab(text: 'Overview'),
-            const Tab(text: 'Plan'),
-            Tab(text: 'Costs (${costs.length})'),
-            Tab(text: 'Budget (${budgets.length})'),
-            Tab(text: 'Maintenance (${st.maintOf(car.id).length})'),
-            Tab(text: 'Jobs (${st.jobsOf(car.id).length})'),
-            Tab(text: 'Build sheet (${st.buildOf(car.id).length})'),
-            Tab(text: 'Notebook (${st.notesOf(car.id).length})'),
-            Tab(
-              text:
-                  'Wishlist (${st.wishOf(car.id).where((w) => w.status == 'Open').length})',
-            ),
+            Tab(text: 'Parts (${st.buildOf(car.id).length})'),
+            Tab(text: 'Photos (${st.photosOf(car.id).length})'),
+            const Tab(text: 'Log'),
+            const Tab(text: 'Money'),
           ],
         ),
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        icon: const Icon(Icons.add),
-        label: Text(switch (tabs.index) {
-          1 => 'Add wish',
-          3 => 'Add budget line',
-          4 => 'Add maintenance job',
-          5 => 'Add job',
-          6 => 'Add part',
-          7 => 'Add note',
-          8 => 'Add wish',
-          _ => 'Add cost',
-        }),
-        onPressed: () => openPage(context, switch (tabs.index) {
-          1 => WishEditor(car: car),
-          3 => BudgetEditor(car: car),
-          4 => MaintEditor(car: car),
-          5 => JobEditor(car: car),
-          6 => BuildItemPage(car: car),
-          7 => NoteEditor(car: car),
-          8 => WishEditor(car: car),
-          _ => CostEditor(car: car, preset: type, project: project),
-        }),
-      ),
+      floatingActionButton: _fab(context, car),
       body: TabBarView(
         controller: tabs,
         children: [
-          CarOverview(car: car, totals: t, onOpenTab: tabs.animateTo),
-          PlanTab(car: car),
-          _costsTab(context, car, costs, t, projects.toList()..sort(), m),
-          _budgetTab(context, car, costs, budgets, t, m),
-          MaintTab(car: car),
-          JobsTab(car: car),
+          CarOverview(car: car, totals: t, onOpenTab: _open),
           BuildTab(car: car),
-          NotebookTab(car: car),
-          WishTab(car: car),
+          PhotosTab(car: car),
+          _seg(
+            [
+              'To do',
+              'Notebook (${st.notesOf(car.id).length})',
+              'Jobs (${st.jobsOf(car.id).length})',
+              'Maintenance (${st.maintOf(car.id).length})',
+              'Wishlist (${st.wishOf(car.id).where((w) => w.status == 'Open').length})',
+            ],
+            log,
+            (i) => log = i,
+            switch (log) {
+              1 => NotebookTab(car: car),
+              2 => JobsTab(car: car),
+              3 => MaintTab(car: car),
+              4 => WishTab(car: car),
+              _ => PlanTab(car: car),
+            },
+          ),
+          _seg(
+            ['Costs (${costs.length})', 'Budget (${budgets.length})'],
+            money,
+            (i) => money = i,
+            money == 1
+                ? _budgetTab(context, car, costs, budgets, t, m)
+                : _costsTab(
+                    context,
+                    car,
+                    costs,
+                    t,
+                    projects.toList()..sort(),
+                    m,
+                  ),
+          ),
         ],
       ),
+    );
+  }
+
+  Widget _fab(BuildContext context, Car car) {
+    final (String label, IconData icon, VoidCallback go) = switch (tabs.index) {
+      1 => (
+        'Add part',
+        Icons.add,
+        () => openPage(context, BuildItemPage(car: car)),
+      ),
+      3 => switch (_logParts[log]) {
+        'Notebook' => (
+          'Add note',
+          Icons.add,
+          () => openPage(context, NoteEditor(car: car)),
+        ),
+        'Jobs' => (
+          'Add job',
+          Icons.add,
+          () => openPage(context, JobEditor(car: car)),
+        ),
+        'Maintenance' => (
+          'Add maintenance job',
+          Icons.add,
+          () => openPage(context, MaintEditor(car: car)),
+        ),
+        _ => (
+          'Add wish',
+          Icons.add,
+          () => openPage(context, WishEditor(car: car)),
+        ),
+      },
+      4 =>
+        money == 1
+            ? (
+                'Add budget line',
+                Icons.add,
+                () => openPage(context, BudgetEditor(car: car)),
+              )
+            : (
+                'Add cost',
+                Icons.add,
+                () => openPage(
+                  context,
+                  CostEditor(car: car, preset: type, project: project),
+                ),
+              ),
+      _ => ('Take photo', Icons.photo_camera, () => quickPhoto(context, car)),
+    };
+    return FloatingActionButton.extended(
+      icon: Icon(icon),
+      label: Text(label),
+      onPressed: go,
     );
   }
 

@@ -12,15 +12,19 @@ import '../theme.dart';
 import '../widgets.dart';
 
 class WorkshopPage extends StatefulWidget {
-  const WorkshopPage({super.key});
+  final int initialTab; // 0 shelf, 1 spare parts, 2 running costs
+  const WorkshopPage({super.key, this.initialTab = 0});
   @override
   State<WorkshopPage> createState() => _WorkshopPageState();
 }
 
 class _WorkshopPageState extends State<WorkshopPage>
     with SingleTickerProviderStateMixin {
-  late final tabs = TabController(length: 3, vsync: this)
-    ..addListener(() => setState(() {}));
+  late final tabs = TabController(
+    length: 3,
+    vsync: this,
+    initialIndex: widget.initialTab,
+  )..addListener(() => setState(() {}));
 
   @override
   void dispose() {

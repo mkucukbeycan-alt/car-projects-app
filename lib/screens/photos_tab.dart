@@ -1,0 +1,249 @@
+// A car's photos: quick capture (what it shows + which system, then shoot),
+// and every photo by month, filterable by kind, system and words.
+import 'package:material_ui/material_ui.dart';
+
+import '../models.dart';
+import '../store.dart';
+import '../systems.dart';
+import '../theme.dart';
+import '../widgets.dart';
+import 'build_sheet.dart';
+
+/// What a quick photo can be.
+const quickRoles = ['Progress', 'Before', 'After', 'ID / number', 'Problem'];
+
+/// Three taps: what it shows, which system, shoot. A caption is optional.
+Future<void> quickPhoto(BuildContext context, Car car) async {
+  final st = StoreScope.of(context);
+  var role = 'Progress';
+  var system = '';
+  final caption = TextEditingController();
+  final go = await showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (c) => StatefulBuilder(
+      builder: (c, set) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          0,
+          16,
+          16 + MediaQuery.of(c).viewInsets.bottom,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('NEW PHOTO', style: PL.heading(20)),
+              const SizedBox(height: 10),
+              ChoiceRow(quickRoles, role, (v) => set(() => role = v)),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final s in systems)
+                    ChoiceChip(
+                      avatar: Icon(systemIcons[s], size: 16),
+                      label: Text(s),
+                      selected: system == s,
+                      onSelected: (_) =>
+                          set(() => system = system == s ? '' : s),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: caption,
+                decoration: const InputDecoration(
+                  labelText: 'What is it? (optional)',
+                  hintText: 'e.g. engine mounts, part numbers',
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      icon: const Icon(Icons.photo_camera),
+                      label: const Text('Take photo'),
+                      onPressed: () => Navigator.pop(c, 'camera'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.photo_library_outlined),
+                      label: const Text('From gallery'),
+                      onPressed: () => Navigator.pop(c, 'gallery'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+  if (go == null || !context.mounted) return;
+  await addPhoto(
+    context,
+    st,
+    car,
+    role: role,
+    system: system,
+    caption: caption.text.trim(),
+    camera: go == 'camera',
+  );
+}
+
+/// A photo's system: picked on the photo, else that of the first part in it.
+String photoSystem(CarPhoto p, Map<String, BuildItem> parts) =>
+    p.system.isNotEmpty
+    ? p.system
+    : p.items.map((i) => parts[i]?.system).nonNulls.firstOrNull ?? '';
+
+class PhotosTab extends StatefulWidget {
+  final Car car;
+  const PhotosTab({super.key, required this.car});
+  @override
+  State<PhotosTab> createState() => _PhotosTabState();
+}
+
+class _PhotosTabState extends State<PhotosTab> {
+  String role = ''; // '' = all; 'Inbox' = not described yet
+  String sys = '';
+  String q = '';
+
+  static const _months = [
+    'January', 'February', 'March', 'April', 'May', 'June', 'July', //
+    'August', 'September', 'October', 'November', 'December',
+  ];
+
+  String _month(String d) {
+    if (d.length < 7) return 'No date';
+    final m = int.tryParse(d.substring(5, 7)) ?? 0;
+    return m < 1 || m > 12 ? d : '${_months[m - 1]} ${d.substring(0, 4)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final car = widget.car;
+    final st = StoreScope.of(context);
+    final parts = {for (final b in st.buildOf(car.id)) b.id: b};
+    final all = [...st.photosOf(car.id)]
+      ..sort((a, b) => b.tarih.compareTo(a.tarih));
+    final words = q.toLowerCase().split(RegExp(r'\s+'))..remove('');
+    final shown = all.where((p) {
+      if (role == 'Inbox' && !p.inInbox) return false;
+      if (role.isNotEmpty && role != 'Inbox' && p.role != role) return false;
+      if (sys.isNotEmpty && photoSystem(p, parts) != sys) return false;
+      final hay = [
+        p.caption,
+        p.role,
+        p.system,
+        for (final i in p.items) ...[
+          parts[i]?.name ?? '',
+          parts[i]?.number ?? '',
+          parts[i]?.unit ?? '',
+        ],
+      ].join(' ').toLowerCase();
+      return words.every(hay.contains);
+    }).toList();
+    final byMonth = <String, List<CarPhoto>>{};
+    for (final p in shown) {
+      byMonth.putIfAbsent(_month(p.tarih), () => []).add(p);
+    }
+    int count(String r) => r == 'Inbox'
+        ? all.where((p) => p.inInbox).length
+        : all.where((p) => p.role == r).length;
+    Widget chip(String label, bool sel, VoidCallback tap, {IconData? icon}) =>
+        Padding(
+          padding: const EdgeInsets.only(right: 6),
+          child: FilterChip(
+            avatar: icon == null ? null : Icon(icon, size: 16),
+            label: Text(label),
+            selected: sel,
+            onSelected: (_) => tap(),
+          ),
+        );
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 96),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+          child: TextField(
+            decoration: const InputDecoration(
+              prefixIcon: Icon(Icons.search),
+              hintText: 'Find photos: part, number, caption',
+              isDense: true,
+            ),
+            onChanged: (v) => setState(() => q = v),
+          ),
+        ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          child: Row(
+            children: [
+              chip('All ${all.length}', role.isEmpty, () {
+                setState(() => role = '');
+              }),
+              for (final r in [...photoRoles, 'Inbox'])
+                if (count(r) > 0)
+                  chip(
+                    '${r == 'Inbox' ? 'Not described' : r} ${count(r)}',
+                    role == r,
+                    () => setState(() => role = role == r ? '' : r),
+                  ),
+            ],
+          ),
+        ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+          child: Row(
+            children: [
+              for (final s in systems)
+                if (all.any((p) => photoSystem(p, parts) == s))
+                  chip(
+                    s,
+                    sys == s,
+                    () => setState(() => sys = sys == s ? '' : s),
+                    icon: systemIcons[s],
+                  ),
+            ],
+          ),
+        ),
+        for (final e in byMonth.entries) ...[
+          SectionTitle('${e.key} (${e.value.length})'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final p in e.value)
+                  PhotoTile(
+                    p,
+                    size: 108,
+                    onTap: () =>
+                        openPage(context, PhotoPage(car: car, photo: p)),
+                  ),
+              ],
+            ),
+          ),
+        ],
+        if (all.isEmpty)
+          const Empty(
+            'No photos yet. Tap "Take photo": pick what it shows and the '
+            'system, then shoot. Before, progress and after photos build '
+            'the car\'s story.',
+          )
+        else if (shown.isEmpty)
+          const Empty('No photos match.'),
+      ],
+    );
+  }
+}

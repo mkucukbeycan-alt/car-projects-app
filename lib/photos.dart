@@ -38,9 +38,14 @@ import 'theme.dart';
 }
 
 /// Asks camera or gallery and returns the picture's bytes, or null.
-Future<Uint8List?> pickPhoto(BuildContext context) async {
+Future<Uint8List?> pickPhoto(
+  BuildContext context, {
+  bool camera = false,
+}) async {
   final src = kIsWeb
       ? ImageSource.gallery
+      : camera
+      ? ImageSource.camera
       : await showModalBottomSheet<ImageSource>(
           context: context,
           showDragHandle: true,
