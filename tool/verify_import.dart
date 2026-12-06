@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:carprojects/calc.dart';
 import 'package:carprojects/importer.dart';
 import 'package:carprojects/models.dart';
+import 'package:carprojects/plan.dart';
 import 'package:garage_money/garage_money.dart';
 
 void main(List<String> args) {
@@ -46,5 +47,31 @@ void main(List<String> args) {
   );
   print('purchase: ${p.purchase}');
   print('interest TL ${d(t.all.interest)}, TL ${d(t.all.tl)}');
+  print('margin ${p.margin}');
+  if (p.margin != null) {
+    final c2 = Car('c', {'faiz': p.faiz, 'margin': p.margin});
+    final t2 = carTotals(c2, costs, budgets, m);
+    print(
+      'asking ${d(askingPrice(c2, t2))}  '
+      'without ${p.projects.isEmpty ? '-' : p.projects.first}: '
+      '${p.projects.isEmpty ? '-' : d(askingPrice(c2, t2, without: p.projects.first))}',
+    );
+  }
+  print('maintenance plan: ${p.maint.length} items');
+  for (final x in p.maint) {
+    final mi = MaintItem(x['id'], x);
+    final due = dueOf(mi, m.today);
+    print(
+      '  [${mi.group}] ${mi.item} | ${mi.every} -> y${mi.years} km${mi.km} done ${mi.done} => ${due.state.label} ${due.year ?? ''}',
+    );
+  }
+  print('jobs: ${p.jobs.length}');
+  for (final j in p.jobs) {
+    final lines = j['lines'] as List;
+    print(
+      '  ${j['tarih']} ${j['type']} ${j['title']} (${lines.length} lines, '
+      '${lines.where((l) => l['costIds'] != null).length} linked)',
+    );
+  }
   p.notes.forEach(print);
 }

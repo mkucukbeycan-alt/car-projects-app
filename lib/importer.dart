@@ -17,6 +17,7 @@ import 'package:garage_money/garage_money.dart';
 
 import 'edit.dart';
 import 'models.dart';
+import 'plan.dart' show parseInterval;
 import 'xlsx.dart';
 
 class ImportPlan {
@@ -28,6 +29,9 @@ class ImportPlan {
   final List<String> notes = []; // things the user should know
   double? faiz;
   double stopaj = .12;
+  double? margin; // "Kar marjı" on Harcamalar
+  final List<Map<String, dynamic>> maint = []; // Bakım_Planı, each with 'id'
+  final List<Map<String, dynamic>> jobs = []; // Yapılanlar, each with 'id'
 
   /// Totals Excel saved last time, to compare with what the app computes.
   double? xlUsd, xlEur;
@@ -90,11 +94,17 @@ ImportPlan parseWorkbook(String fileName, Uint8List bytes) {
   if (bs != null) _budget(bs, p);
   final ks = _sheet(book, 'Kur');
   if (ks != null) _rates(ks, p);
+  final ms = _sheet(book, 'Bakım_Planı');
+  if (ms != null) _maint(ms, p);
+  final ys = _sheet(book, 'Yapılanlar');
+  if (ys != null) _jobs(ys, p);
   for (final s in book) {
     if (![
       _norm('Harcamalar'),
       _norm('Bütçe'),
       _norm('Kur'),
+      _norm('Bakım_Planı'),
+      _norm('Yapılanlar'),
     ].contains(_norm(s.name))) {
       p.notes.add(
         'Sheet "${s.name}" is not imported yet (comes in a later phase).',
@@ -126,6 +136,14 @@ void _costs(XSheet s, ImportPlan p) {
   for (final c in s.colsIn(hr)) {
     final n = s.at(c, hr)?.n;
     if (n != null && n > 0 && n < 1) p.faiz = n.toDouble();
+  }
+
+  // "Kar marjı" label with its value in the next cell to the right.
+  for (final e in s.cells.entries) {
+    if (e.value.v is! String || _norm(e.value.v) != 'KARMARJI') continue;
+    final m = RegExp(r'^([A-Z]+)(\d+)$').firstMatch(e.key)!;
+    final v = s.at(colName(colIndex(m[1]!) + 1), int.parse(m[2]!))?.n;
+    if (v != null && v >= 0 && v < 5) p.margin = v.toDouble();
   }
 
   // Data rows: until the first total row (a "Toplam" label) or the end.
@@ -319,5 +337,156 @@ void _rates(XSheet s, ImportPlan p) {
     if (d != null && u != null && e != null && u > 0 && e > 0) {
       p.rates.add(Rate(d, u.toDouble(), e.toDouble()));
     }
+  }
+}
+
+// ---------------- Bakım_Planı: the maintenance plan ----------------
+
+bool _ticked(XCell? c) {
+  if (c == null) return false;
+  final v = c.v;
+  if (v is bool) return v;
+  if (v is num) return v != 0;
+  final t = c.s.toLowerCase();
+  return t.isNotEmpty && t != '-' && t != 'x?' && t != '0';
+}
+
+void _maint(XSheet s, ImportPlan p) {
+  // Header: a row with year numbers (2000..2100) across, "Periyot" before.
+  int? hr;
+  final years = <String, int>{};
+  for (var r = 1; r <= (s.maxRow < 10 ? s.maxRow : 10) && hr == null; r++) {
+    for (final c in s.colsIn(r)) {
+      final n = s.at(c, r)?.n;
+      if (n != null && n >= 2000 && n <= 2100 && n % 1 == 0) {
+        years[c] = n.toInt();
+        hr = r;
+      }
+    }
+  }
+  if (hr == null) {
+    p.notes.add('Bakım_Planı has no year columns; skipped.');
+    return;
+  }
+  String? cEvery;
+  for (final c in s.colsIn(hr)) {
+    if (_norm(s.at(c, hr)?.v).startsWith('PERIYOT')) cEvery = c;
+  }
+  const cItem = 'A';
+  var group = '';
+  var n = 0;
+  for (var r = hr + 1; r <= s.maxRow; r++) {
+    final item = s.at(cItem, r)?.s ?? '';
+    if (item.isEmpty) continue;
+    final every = cEvery == null ? '' : (s.at(cEvery, r)?.s ?? '');
+    final done = [
+      for (final e in years.entries)
+        if (_ticked(s.at(e.key, r))) '${e.value}',
+    ];
+    // A group title: capitals, no interval, nothing ticked.
+    if (every.isEmpty &&
+        done.isEmpty &&
+        item == item.toUpperCase() &&
+        RegExp(r'[A-ZÇĞİÖŞÜ]').hasMatch(item)) {
+      group = item;
+      continue;
+    }
+    n++;
+    final (y, km) = parseInterval(every);
+    p.maint.add({
+      'id': 'm$n',
+      'item': item,
+      'group': group,
+      'every': every,
+      'years': ?y,
+      'km': ?km,
+      'done': done,
+      'src': 'xlsx',
+      'ord': n,
+    });
+  }
+}
+
+// ---------------- Yapılanlar: jobs done ----------------
+
+void _jobs(XSheet s, ImportPlan p) {
+  // Header row has "BAKIM" and/or "RESTORASYON" over the item columns, with
+  // TL / USD / EUR amount columns to their right and the date/No column to
+  // their left.
+  final h = _header(s, ['BAKIM']) ?? _header(s, ['RESTORASYON']);
+  if (h == null) {
+    p.notes.add('Yapılanlar has no BAKIM / RESTORASYON header; skipped.');
+    return;
+  }
+  final (hr, cols) = h;
+  final before = p.jobs.length;
+  final byRow = {for (final c in p.costs) c['row'] as int: c['id'] as String};
+  for (final (key, type, prefix) in [
+    ('BAKIM', CostType.maintenance, 'jm'),
+    ('RESTORASYON', CostType.restoration, 'jr'),
+  ]) {
+    final cItem = cols[key];
+    if (cItem == null) continue;
+    final ci = colIndex(cItem);
+    final cNo = ci > 0 ? colName(ci - 1) : null;
+    final amountCols = <(String, String)>[];
+    for (var i = ci + 1; i <= ci + 3; i++) {
+      final hd = _norm(s.at(colName(i), hr)?.v);
+      if (hd == 'TL' || hd == 'USD' || hd == 'EUR') {
+        amountCols.add((colName(i), hd));
+      }
+    }
+    Map<String, dynamic>? job;
+    var n = 0;
+    void close() {
+      if (job != null) p.jobs.add(job!);
+      job = null;
+    }
+
+    for (var r = hr + 1; r <= s.maxRow; r++) {
+      final no = cNo == null ? null : s.at(cNo, r)?.n;
+      final item = s.at(cItem, r)?.s ?? '';
+      if (no != null && no > 20000) {
+        // A dated row starts a new job.
+        close();
+        n++;
+        job = {
+          'id': '$prefix$n',
+          'tarih': parseDate(no)!,
+          'title': item,
+          'type': type.key,
+          'lines': <Map<String, dynamic>>[],
+          'src': 'xlsx',
+          'ord': n,
+        };
+        continue;
+      }
+      if (job == null || item.isEmpty) continue;
+      double? tutar;
+      var pb = 'TL';
+      final costIds = <String>[];
+      for (final (c, cur) in amountCols) {
+        final x = s.at(c, r);
+        if (x == null) continue;
+        for (final m in _ref.allMatches(x.f ?? '')) {
+          final id = byRow[int.parse(m[2]!)];
+          if (id != null && !costIds.contains(id)) costIds.add(id);
+        }
+        if (tutar == null && x.n != null) {
+          tutar = x.n!.toDouble();
+          pb = cur;
+        }
+      }
+      (job!['lines'] as List).add({
+        'item': item,
+        'tutar': ?tutar,
+        'pb': pb,
+        if (costIds.isNotEmpty) 'costIds': costIds,
+      });
+    }
+    close();
+  }
+  if (p.jobs.length == before) {
+    p.notes.add('Yapılanlar: no dated jobs found; nothing imported.');
   }
 }
