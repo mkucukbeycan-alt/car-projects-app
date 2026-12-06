@@ -17,6 +17,7 @@ import 'jobs.dart';
 import 'build_sheet.dart' show PhotoTile, PhotoPage;
 import 'car_editor.dart';
 import 'maint.dart';
+import 'spec.dart';
 
 class CarOverview extends StatefulWidget {
   final Car car;
@@ -118,6 +119,7 @@ class _CarOverviewState extends State<CarOverview> {
             ],
           ),
         ),
+        SpecCard(car: car),
         if (prog.total > 0) ...[
           SectionTitle(
             'Progress',

@@ -42,8 +42,38 @@ String? buildChange(BuildItem? old, Map<String, dynamic> now) {
   return '$name: ${d.join('; ')}';
 }
 
+/// What changed on the spec card: "Spec: Drive 4WD → RWD (factory 4WD)".
+List<String> specChanges(List<SpecLine> old, List<SpecLine> now) {
+  final before = {for (final l in old) l.key: l};
+  final out = <String>[];
+  for (final l in now) {
+    final b = before[l.key];
+    final was = b == null ? '' : (b.now.isEmpty ? b.factory : b.now);
+    final is_ = l.now.isEmpty ? l.factory : l.now;
+    if (b != null && b.factory != l.factory && l.factory.isNotEmpty) {
+      out.add(
+        'Spec: ${l.key} factory ${b.factory.isEmpty ? '—' : b.factory} → '
+        '${l.factory}',
+      );
+    }
+    if (was != is_ && (b != null || l.changed)) {
+      out.add(
+        'Spec: ${l.key} ${was.isEmpty ? '—' : was} → '
+        '${is_.isEmpty ? '—' : is_}'
+        '${l.changed && l.factory.isNotEmpty ? ' (factory ${l.factory})' : ''}',
+      );
+    }
+  }
+  return out;
+}
+
 /// Status and odometer changes of the car itself.
 List<String> carChanges(Car old, Map<String, dynamic> now) => [
+  if (now['spec'] is List)
+    ...specChanges(old.spec, [
+      for (final x in now['spec'] as List)
+        SpecLine(Map<String, dynamic>.from(x as Map)),
+    ]),
   if (now.containsKey('status') && _v(now['status']) != old.status.key)
     'Status: ${old.status.label} → ${CarStatus.of(now['status']).label}',
   if (now.containsKey('km') &&

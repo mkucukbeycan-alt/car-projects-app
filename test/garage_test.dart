@@ -4,6 +4,7 @@ import 'package:carprojects/screens/build_sheet.dart';
 import 'package:carprojects/screens/car_page.dart';
 import 'package:carprojects/screens/cars.dart';
 import 'package:carprojects/screens/photos_tab.dart';
+import 'package:carprojects/screens/spec.dart';
 import 'package:carprojects/store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -25,6 +26,10 @@ Store _store() {
       'color': 'BRC metallic',
       'km': 95000,
       'currency': 'EUR',
+      'spec': [
+        {'key': 'Drive', 'factory': '4WD', 'now': 'RWD', 'tarih': '2025-03-01'},
+        {'key': 'Body', 'factory': 'Cabriolet'},
+      ],
     }),
     Car('c2', {
       'name': "74' Mustang II",
@@ -97,6 +102,7 @@ void main() {
     await _show(t, st, const CarPage(carId: 'c1'));
     expect(t.takeException(), isNull);
     expect(find.textContaining('50% · 1 of 2'), findsOneWidget);
+    expect(find.text('SPEC · 1 CHANGED'), findsOneWidget);
     for (final tab in ['Parts (3)', 'Photos (2)', 'Log', 'Money']) {
       await t.tap(find.text(tab));
       await t.pumpAndSettle();
@@ -130,6 +136,8 @@ void main() {
       BuildItemPage(car: car, item: st.buildOf('c1').first),
       BuildItemPage(car: car, preset: {'name': 'Side markers', 'unit': 'Body'}),
       PhotoPage(car: car, photo: st.photosOf('c1').first),
+      SpecEditor(car: car),
+      SpecEditor(car: st.cars[1]),
       Scaffold(body: PhotosTab(car: car)),
     ]) {
       await _show(t, st, page);
