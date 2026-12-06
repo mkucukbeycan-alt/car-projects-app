@@ -18,10 +18,29 @@ class Hit {
   final String title;
   final String sub;
   final Widget Function() page;
-  const Hit(this.kind, this.icon, this.title, this.sub, this.page);
+  final String carId; // '' for garage things (spares, shelf)
+  const Hit(
+    this.kind,
+    this.icon,
+    this.title,
+    this.sub,
+    this.page, [
+    this.carId = '',
+  ]);
 }
 
+/// What the type filter offers, and which result groups each covers.
+const searchKinds = {
+  'Parts': ['Parts on the cars'],
+  'Notes': ['Notes and decisions', 'Changes'],
+  'Photos': ['Photos'],
+  'Jobs': ['Jobs'],
+  'Wishlist': ['Wishlist'],
+  'Spares & shelf': ['Spare parts', 'Tools and supplies'],
+};
+
 bool _has(String q, List<String> fields) {
+  if (q.isEmpty) return true;
   for (final f in fields) {
     if (f.toLowerCase().contains(q)) return true;
   }
@@ -29,9 +48,28 @@ bool _has(String q, List<String> fields) {
 }
 
 /// Everything that matches [query] (two letters or more), cars first.
-List<Hit> searchGarage(Store st, String query) {
+/// [car] keeps one car's things (and spares fitted to it); [kind] is a key
+/// of [searchKinds]. With a filter set, an empty query lists everything.
+List<Hit> searchGarage(
+  Store st,
+  String query, {
+  String car = '',
+  String kind = '',
+}) {
   final q = query.trim().toLowerCase();
-  if (q.length < 2) return const [];
+  if (q.length < 2 && car.isEmpty && kind.isEmpty) return const [];
+  if (q.length == 1) return const [];
+  final all = _search(st, q);
+  return [
+    for (final h in all)
+      if ((car.isEmpty || h.carId == car) &&
+          (kind.isEmpty || (searchKinds[kind] ?? []).contains(h.kind)) &&
+          (kind.isNotEmpty || q.isNotEmpty || h.kind != 'Changes'))
+        h,
+  ];
+}
+
+List<Hit> _search(Store st, String q) {
   final out = <Hit>[];
   for (final c in st.cars) {
     if (_has(q, [c.title, c.make, c.model, c.plate, c.vin, c.color])) {
@@ -42,6 +80,7 @@ List<Hit> searchGarage(Store st, String query) {
           c.title,
           [c.plate, c.vin].where((x) => x.isNotEmpty).join(' · '),
           () => CarPage(carId: c.id),
+          c.id,
         ),
       );
     }
@@ -56,6 +95,7 @@ List<Hit> searchGarage(Store st, String query) {
             b.name,
             [c.title, b.number, b.where].where((x) => x.isNotEmpty).join(' · '),
             () => BuildItemPage(car: c, item: b),
+            c.id,
           ),
         );
       }
@@ -75,6 +115,7 @@ List<Hit> searchGarage(Store st, String query) {
               if (n.tarih.isNotEmpty) fmtD(n.tarih),
             ].join(' · '),
             () => NoteEditor(car: c, note: n),
+            c.id,
           ),
         );
       }
@@ -90,6 +131,7 @@ List<Hit> searchGarage(Store st, String query) {
             w.title,
             '${c.title} · ${w.status}',
             () => WishEditor(car: c, item: w),
+            c.id,
           ),
         );
       }
@@ -105,6 +147,7 @@ List<Hit> searchGarage(Store st, String query) {
             j.title,
             [c.title, if (j.tarih.isNotEmpty) fmtD(j.tarih)].join(' · '),
             () => JobEditor(car: c, job: j),
+            c.id,
           ),
         );
       }
@@ -120,6 +163,7 @@ List<Hit> searchGarage(Store st, String query) {
             p.caption.isEmpty ? p.role : p.caption,
             [c.title, if (p.tarih.isNotEmpty) fmtD(p.tarih)].join(' · '),
             () => PhotoPage(car: c, photo: p),
+            c.id,
           ),
         );
       }
@@ -134,6 +178,7 @@ List<Hit> searchGarage(Store st, String query) {
           p.name,
           [p.partNo, p.status, p.place].where((x) => x.isNotEmpty).join(' · '),
           () => PartEditor(part: p),
+          p.carId,
         ),
       );
     }
@@ -162,6 +207,8 @@ class SearchPage extends StatefulWidget {
 
 class _SearchPageState extends State<SearchPage> {
   final ctl = TextEditingController();
+  String car = '';
+  String kind = '';
 
   @override
   void dispose() {
@@ -172,7 +219,8 @@ class _SearchPageState extends State<SearchPage> {
   @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
-    final hits = searchGarage(st, ctl.text);
+    final hits = searchGarage(st, ctl.text, car: car, kind: kind);
+    final browsing = ctl.text.trim().length < 2 && car.isEmpty && kind.isEmpty;
     final groups = <String, List<Hit>>{};
     for (final h in hits) {
       groups.putIfAbsent(h.kind, () => []).add(h);
@@ -199,14 +247,25 @@ class _SearchPageState extends State<SearchPage> {
               ),
             ),
           ),
+          _chips(
+            [('', 'All cars'), for (final c in st.cars) (c.id, c.title)],
+            car,
+            (v) => setState(() => car = v),
+          ),
+          _chips(
+            [('', 'Everything'), for (final k in searchKinds.keys) (k, k)],
+            kind,
+            (v) => setState(() => kind = v),
+          ),
+          const SizedBox(height: 4),
           Expanded(
-            child: ctl.text.trim().length < 2
+            child: browsing
                 ? const Center(
                     child: Padding(
                       padding: EdgeInsets.all(24),
                       child: Text(
-                        'Search every car, part, note, job, photo caption, '
-                        'spare part and shelf item.',
+                        'Type to search, or pick a car or a type above to '
+                        'see everything in it.',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: PL.muted),
                       ),
@@ -248,4 +307,26 @@ class _SearchPageState extends State<SearchPage> {
       ),
     );
   }
+
+  Widget _chips(
+    List<(String, String)> opts,
+    String value,
+    ValueChanged<String> pick,
+  ) => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+    child: Row(
+      children: [
+        for (final (v, l) in opts)
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: ChoiceChip(
+              label: Text(l),
+              selected: value == v,
+              onSelected: (_) => pick(v),
+            ),
+          ),
+      ],
+    ),
+  );
 }

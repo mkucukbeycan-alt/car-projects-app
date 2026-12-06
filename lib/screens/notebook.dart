@@ -489,7 +489,33 @@ class WishTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
-    final all = st.wishOf(car.id);
+    final every = st.wishOf(car.id);
+    return Searchable(
+      hint: 'Search the wishlist',
+      chips: const ['Must do', 'Nice to have', 'Done', 'Dropped'],
+      builder: (q, chip) {
+        final all = [
+          for (final w in every)
+            if (matchesQuery(q, [w.title, w.why, w.parts, w.note]) &&
+                switch (chip) {
+                  'Must do' => w.status == 'Open' && w.must,
+                  'Nice to have' => w.status == 'Open' && !w.must,
+                  'Done' => w.status == 'Done',
+                  'Dropped' => w.status == 'Dropped',
+                  _ => true,
+                })
+              w,
+        ];
+        return _wishList(context, every, all);
+      },
+    );
+  }
+
+  Widget _wishList(
+    BuildContext context,
+    List<WishItem> every,
+    List<WishItem> all,
+  ) {
     final open = all.where((w) => w.status == 'Open');
     final must = open.where((w) => w.must).toList();
     final nice = open.where((w) => !w.must).toList();
@@ -503,10 +529,18 @@ class WishTab extends StatelessWidget {
             spacing: 22,
             runSpacing: 10,
             children: [
-              Stat('${must.length}', 'Must do', color: PL.red),
-              Stat('${nice.length}', 'Nice to have', color: PL.blue),
               Stat(
-                '${all.where((w) => w.status == 'Done').length}',
+                '${every.where((w) => w.status == 'Open' && w.must).length}',
+                'Must do',
+                color: PL.red,
+              ),
+              Stat(
+                '${every.where((w) => w.status == 'Open' && !w.must).length}',
+                'Nice to have',
+                color: PL.blue,
+              ),
+              Stat(
+                '${every.where((w) => w.status == 'Done').length}',
                 'Done',
                 color: PL.green,
                 size: 20,
@@ -521,9 +555,11 @@ class WishTab extends StatelessWidget {
         if (closed.isNotEmpty) const SectionTitle('Done or dropped'),
         for (final w in closed) _WishTile(car: car, w: w),
         if (all.isEmpty)
-          const Empty(
-            'No wishlist yet. Add planned work with the + button, or paste a '
-            'vehicle record in the Notebook tab.',
+          Empty(
+            every.isEmpty
+                ? 'No wishlist yet. Add planned work with the + button, or '
+                      'paste a vehicle record in the Notebook tab.'
+                : 'Nothing matches.',
           ),
       ],
     );

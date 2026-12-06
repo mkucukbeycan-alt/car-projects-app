@@ -8,6 +8,8 @@ import 'package:carprojects/screens/cars.dart';
 import 'package:carprojects/screens/photos_tab.dart';
 import 'package:carprojects/screens/spec.dart';
 import 'package:carprojects/store.dart';
+import 'package:carprojects/widgets.dart';
+import 'package:carprojects/screens/notebook.dart' show WishTab;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -134,10 +136,40 @@ void main() {
     ));
   });
 
+  test('search words must all match, in any field', () {
+    expect(matchesQuery('', ['x']), isTrue);
+    expect(
+      matchesQuery('engine 049', ['Engine mounts', '997.375.049.06']),
+      isTrue,
+    );
+    expect(
+      matchesQuery('engine 050', ['Engine mounts', '997.375.049.06']),
+      isFalse,
+    );
+  });
+
+  testWidgets('list tabs filter as you type', (t) async {
+    final st = _store();
+    await _show(t, st, Scaffold(body: WishTab(car: st.cars.first)));
+    expect(find.text('Battery drain'), findsOneWidget);
+    await t.enterText(find.byType(TextField), 'aos');
+    await t.pumpAndSettle();
+    expect(find.text('Battery drain'), findsNothing);
+    expect(find.text('AOS'), findsOneWidget);
+    await t.tap(find.text('Must do').last);
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('search finds part numbers', (t) async {
     final st = _store();
     expect(searchGarage(st, '375.049').single.title, 'Engine mounts');
     expect(searchGarage(st, 'mustang').single.kind, 'Cars');
+    // Filters: one car, one type, and browsing with no words.
+    expect(searchGarage(st, 'mounts', car: 'c2'), isEmpty);
+    expect(searchGarage(st, '', car: 'c1', kind: 'Parts').length, 3);
+    expect(searchGarage(st, '', kind: 'Photos').length, 2);
+    expect(searchGarage(st, ''), isEmpty);
     await _show(t, st, const SearchPage());
     await t.enterText(find.byType(TextField), 'markers');
     await t.pumpAndSettle();

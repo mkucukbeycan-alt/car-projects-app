@@ -127,56 +127,87 @@ class MaintTab extends StatelessWidget {
     final st = StoreScope.of(context);
     final items = st.maintOf(car.id);
     final today = todayStr();
-    final dues = [for (final m in items) dueOf(m, today, carKm: car.km)];
-    int n(DueState s) => dues.where((d) => d.state == s).length;
-    final groups = <String, List<Due>>{};
-    for (final d in dues) {
-      groups
-          .putIfAbsent(d.item.group.isEmpty ? 'Other' : d.item.group, () => [])
-          .add(d);
-    }
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 96),
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-          child: Wrap(
-            spacing: 22,
-            runSpacing: 10,
-            children: [
-              Stat('${n(DueState.overdue)}', 'Overdue', color: PL.red),
-              Stat(
-                '${n(DueState.thisYear)}',
-                'Due this year',
-                color: PL.orange,
+    final every = [for (final m in items) dueOf(m, today, carKm: car.km)];
+    int n(DueState s) => every.where((d) => d.state == s).length;
+    const chips = {
+      'Overdue': DueState.overdue,
+      'Due this year': DueState.thisYear,
+      'Due next year': DueState.soon,
+      'Never logged': DueState.unknown,
+    };
+    return Searchable(
+      hint: 'Search maintenance',
+      chips: chips.keys.toList(),
+      builder: (q, chip) {
+        final dues = [
+          for (final d in every)
+            if ((chip.isEmpty || d.state == chips[chip]) &&
+                matchesQuery(q, [d.item.item, d.item.group, d.item.note]))
+              d,
+        ];
+        final groups = <String, List<Due>>{};
+        for (final d in dues) {
+          groups
+              .putIfAbsent(
+                d.item.group.isEmpty ? 'Other' : d.item.group,
+                () => [],
+              )
+              .add(d);
+        }
+        return ListView(
+          padding: const EdgeInsets.only(bottom: 96),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+              child: Wrap(
+                spacing: 22,
+                runSpacing: 10,
+                children: [
+                  Stat('${n(DueState.overdue)}', 'Overdue', color: PL.red),
+                  Stat(
+                    '${n(DueState.thisYear)}',
+                    'Due this year',
+                    color: PL.orange,
+                  ),
+                  Stat(
+                    '${n(DueState.soon)}',
+                    'Due next year',
+                    color: PL.yellow,
+                  ),
+                  Stat(
+                    '${n(DueState.unknown)}',
+                    'Never logged',
+                    color: PL.purple,
+                  ),
+                  Stat(
+                    car.km == null ? '–' : nf(car.km),
+                    car.kmTarih.isEmpty ? 'Km' : 'Km on ${fmtD(car.kmTarih)}',
+                  ),
+                ],
               ),
-              Stat('${n(DueState.soon)}', 'Due next year', color: PL.yellow),
-              Stat('${n(DueState.unknown)}', 'Never logged', color: PL.purple),
-              Stat(
-                car.km == null ? '–' : nf(car.km),
-                car.kmTarih.isEmpty ? 'Km' : 'Km on ${fmtD(car.kmTarih)}',
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 4, 16, 0),
+              child: Text(
+                'Tap ✓ to log a job as done. Tap a job to change its interval '
+                'or past entries.',
+                style: TextStyle(color: PL.muted, fontSize: 12),
               ),
+            ),
+            for (final g in groups.entries) ...[
+              SectionTitle(g.key),
+              for (final d in g.value) _MaintTile(car: car, due: d),
             ],
-          ),
-        ),
-        const Padding(
-          padding: EdgeInsets.fromLTRB(16, 4, 16, 0),
-          child: Text(
-            'Tap ✓ to log a job as done. Tap a job to change its interval '
-            'or past entries.',
-            style: TextStyle(color: PL.muted, fontSize: 12),
-          ),
-        ),
-        for (final g in groups.entries) ...[
-          SectionTitle(g.key),
-          for (final d in g.value) _MaintTile(car: car, due: d),
-        ],
-        if (items.isEmpty)
-          const Empty(
-            'No maintenance plan yet. Import a workbook with a Bakım_Planı '
-            'sheet, or add jobs with the + button.',
-          ),
-      ],
+            if (items.isEmpty)
+              const Empty(
+                'No maintenance plan yet. Import a workbook with a Bakım_Planı '
+                'sheet, or add jobs with the + button.',
+              )
+            else if (dues.isEmpty)
+              const Empty('Nothing matches.'),
+          ],
+        );
+      },
     );
   }
 }
