@@ -1,0 +1,35 @@
+# One-off: makes a release signing key for this app on GitHub's own runner,
+# so the key never leaves GitHub until you download it. Download the
+# "signing-key" artifact from this run, paste SIGNING_BUNDLE.txt as the
+# SIGNING_BUNDLE secret, and keep the .tgz as your backup.
+name: Make signing key (one-off)
+
+on:
+  push:
+    branches: [make-signing-key]
+
+jobs:
+  key:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate key
+        run: |
+          set -e
+          PW=$(openssl rand -base64 30 | tr -dc 'A-Za-z0-9' | head -c 32)
+          keytool -genkeypair -keystore release.jks -alias carprojects \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "$PW" -keypass "$PW" -dname "CN=Car Projects, O=Personal"
+          printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=carprojects\nstoreFile=release.jks\n' "$PW" "$PW" > key.properties
+          mkdir out
+          tar czf out/car-projects-signing-backup.tgz key.properties release.jks
+          base64 -w0 out/car-projects-signing-backup.tgz > out/SIGNING_BUNDLE.txt
+          SHA1=$(keytool -list -v -keystore release.jks -storepass "$PW" | grep 'SHA1:' | sed 's/.*SHA1: *//')
+          echo "### SHA-1 for Firebase: \`$SHA1\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=SHA-1 for Firebase::$SHA1"
+          rm key.properties release.jks
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signing-key
+          path: out/
+          retention-days: 3
