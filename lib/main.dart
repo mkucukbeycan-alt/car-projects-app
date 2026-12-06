@@ -20,6 +20,7 @@ import 'screens/photos_tab.dart';
 import 'screens/search.dart';
 import 'screens/workshop.dart';
 import 'store.dart';
+import 'updater.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -193,6 +194,14 @@ class _HomeTabsState extends State<HomeTabs> {
   int tab = 0; // 0 garage, 1 search, 2 settings
 
   static const _pages = [CarsPage(), SearchPage(), MorePage()];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) checkForUpdate(context);
+    });
+  }
 
   // Menu slots include Capture (slot 1), which is a sheet, not a page.
   int get _slot => tab == 0 ? 0 : tab + 1;

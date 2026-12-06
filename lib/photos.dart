@@ -120,3 +120,48 @@ class CarThumb extends StatelessWidget {
     );
   }
 }
+
+Uint8List _docPicture(Uint8List bytes) {
+  final src = im.decodeImage(bytes);
+  if (src == null) throw const FormatException('Could not read this picture.');
+  final o = im.bakeOrientation(src);
+  final big = o.width > 2200 || o.height > 2200
+      ? (o.width >= o.height
+            ? im.copyResize(o, width: 2200)
+            : im.copyResize(o, height: 2200))
+      : o;
+  return im.encodeJpg(big, quality: 88);
+}
+
+/// Uploads a paper (PDF as it is, pictures kept sharp enough to read);
+/// returns (file URL, thumbnail URL or '' for a PDF).
+Future<(String, String)> uploadCarDoc(
+  String uid,
+  String carId,
+  Uint8List bytes, {
+  required bool pdf,
+}) async {
+  if (!pdf) {
+    final page = await compute(_docPicture, bytes);
+    final (_, thumb) = await compute(_resize, bytes);
+    final id = 'd${DateTime.now().millisecondsSinceEpoch}';
+    final dir = FirebaseStorage.instance.ref('users/$uid/cars/$carId/docs');
+    final meta = SettableMetadata(contentType: 'image/jpeg');
+    final a = dir.child('$id.jpg'), b = dir.child('${id}_t.jpg');
+    await a.putData(page, meta).timeout(const Duration(minutes: 2));
+    await b.putData(thumb, meta).timeout(const Duration(minutes: 1));
+    return (await a.getDownloadURL(), await b.getDownloadURL());
+  }
+  final id = 'd${DateTime.now().millisecondsSinceEpoch}';
+  final a = FirebaseStorage.instance.ref('users/$uid/cars/$carId/docs/$id.pdf');
+  await a
+      .putData(bytes, SettableMetadata(contentType: 'application/pdf'))
+      .timeout(const Duration(minutes: 3));
+  return (await a.getDownloadURL(), '');
+}
+
+/// Picks several pictures from the gallery; returns their bytes.
+Future<List<Uint8List>> pickPhotos() async {
+  final fs = await ImagePicker().pickMultiImage();
+  return [for (final f in fs) await f.readAsBytes()];
+}

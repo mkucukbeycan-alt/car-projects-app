@@ -188,7 +188,7 @@ void main() {
     final rec = [
       'Record date: 2026-12-06',
       ['Vehicle identification', 'Details', 'Confidence'].join(t),
-      ['VIN', 'WP0ZZZ99Z7S773876', 'Confirmed'].join(t),
+      ['VIN', 'WP0ZZZ99Z7S000001', 'Confirmed'].join(t),
       'Brakes',
       [
         'Component',

@@ -1,15 +1,15 @@
 // The More tab: import, exchange rates, sign out, about.
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../format.dart';
 import '../store.dart';
+import '../updater.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'import_page.dart';
 import 'rates.dart';
-
-const appVersion = '0.8.2';
 
 class MorePage extends StatelessWidget {
   const MorePage({super.key});
@@ -61,9 +61,18 @@ class MorePage extends StatelessWidget {
               child: const Text('Sign out'),
             ),
           ),
-          const ListTile(
-            leading: Icon(Icons.info_outline),
-            title: Text("MK's Garage $appVersion"),
+          FutureBuilder<String>(
+            future: appVersionText(),
+            builder: (context, v) => ListTile(
+              leading: const Icon(Icons.info_outline),
+              title: Text("MK's Garage ${v.data ?? ''}"),
+              subtitle: kIsWeb
+                  ? const Text('The browser version is always the newest.')
+                  : const Text('Tap to check for updates'),
+              onTap: kIsWeb
+                  ? null
+                  : () => checkForUpdate(context, quiet: false),
+            ),
           ),
         ],
       ),

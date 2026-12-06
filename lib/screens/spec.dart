@@ -1,7 +1,11 @@
 // A car's spec card: what the factory built against what is on the car
 // now, with changes marked, and photos of the factory spec sheet.
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:garage_money/garage_money.dart' show todayStr;
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../format.dart';
 import '../models.dart';
@@ -63,16 +67,8 @@ class SpecCard extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
                     child: InkWell(
-                      onTap: () => openPage(context, _SheetView(sheet: s)),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(6),
-                        child: NetPhoto(
-                          imageUrl: s.thumb.isEmpty ? s.url : s.thumb,
-                          width: 64,
-                          height: 64,
-                          fit: BoxFit.cover,
-                        ),
-                      ),
+                      onTap: () => openSheet(context, s),
+                      child: SheetThumb(s, size: 64),
                     ),
                   ),
               ],
@@ -127,6 +123,49 @@ class SpecCard extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// A spec sheet's thumbnail: the picture, or a PDF badge.
+class SheetThumb extends StatelessWidget {
+  final SpecSheet s;
+  final double size;
+  const SheetThumb(this.s, {super.key, this.size = 64});
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(6),
+    child: s.isPdf
+        ? Container(
+            width: size,
+            height: size,
+            color: PL.surface2,
+            child: const Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.picture_as_pdf_outlined, color: PL.red),
+                Text('PDF', style: TextStyle(fontSize: 11)),
+              ],
+            ),
+          )
+        : NetPhoto(
+            imageUrl: s.thumb.isEmpty ? s.url : s.thumb,
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+          ),
+  );
+}
+
+/// Opens a spec sheet: pictures in the app, PDFs in the PDF viewer.
+Future<void> openSheet(BuildContext context, SpecSheet s) async {
+  if (!s.isPdf) {
+    openPage(context, _SheetView(sheet: s));
+    return;
+  }
+  final ok = await launchUrl(
+    Uri.parse(s.url),
+    mode: LaunchMode.externalApplication,
+  );
+  if (!ok && context.mounted) snack(context, 'Could not open the PDF.');
 }
 
 class _SheetView extends StatelessWidget {
@@ -203,14 +242,61 @@ class _SpecEditorState extends State<SpecEditor> {
 
   Future<void> _addSheet() async {
     final st = StoreScope.of(context);
-    final bytes = await pickPhoto(context);
+    final how = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.upload_file),
+              title: const Text('PDF or picture file'),
+              onTap: () => Navigator.pop(c, 'file'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.document_scanner_outlined),
+              title: const Text('Take a photo'),
+              onTap: () => Navigator.pop(c, 'camera'),
+            ),
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
+    );
+    if (how == null || !mounted) return;
+    Uint8List? bytes;
+    var pdf = false;
+    if (how == 'file') {
+      final f = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png'],
+      );
+      if (f == null) return;
+      bytes = await f.xFile.readAsBytes();
+      pdf = f.name.toLowerCase().endsWith('.pdf');
+    } else {
+      if (!mounted) return;
+      bytes = await pickPhoto(context, camera: true);
+    }
     if (bytes == null || !mounted) return;
     setState(() => uploading = true);
     try {
-      final (url, thumb) = await uploadCarPhoto(st.uid, widget.car.id, bytes);
+      final (url, thumb) = await uploadCarDoc(
+        st.uid,
+        widget.car.id,
+        bytes,
+        pdf: pdf,
+      );
       if (mounted) {
         setState(() {
-          sheets.add(SpecSheet({'url': url, 'thumb': thumb}));
+          sheets.add(
+            SpecSheet({
+              'url': url,
+              'thumb': thumb,
+              'mime': pdf ? 'application/pdf' : 'image/jpeg',
+            }),
+          );
           uploading = false;
         });
       }
@@ -343,14 +429,9 @@ class _SpecEditorState extends State<SpecEditor> {
             for (final (i, s) in sheets.indexed)
               Stack(
                 children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(6),
-                    child: NetPhoto(
-                      imageUrl: s.thumb.isEmpty ? s.url : s.thumb,
-                      width: 84,
-                      height: 84,
-                      fit: BoxFit.cover,
-                    ),
+                  InkWell(
+                    onTap: () => openSheet(context, s),
+                    child: SheetThumb(s, size: 84),
                   ),
                   Positioned(
                     right: 0,

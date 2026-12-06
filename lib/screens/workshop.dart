@@ -385,6 +385,7 @@ class _CostsTab extends StatelessWidget {
                   segments: const [
                     ButtonSegment(value: 'USD', label: Text('USD')),
                     ButtonSegment(value: 'EUR', label: Text('EUR')),
+                    ButtonSegment(value: 'TL', label: Text('TRY')),
                   ],
                   selected: {cur},
                   onSelectionChanged: (s) => st.saveGarageCurrency(s.first),
@@ -508,7 +509,7 @@ class _GarageCostEditorState extends State<GarageCostEditor> {
               SegmentedButton<String>(
                 segments: [
                   for (final p in currencies)
-                    ButtonSegment(value: p, label: Text(p)),
+                    ButtonSegment(value: p, label: Text(p == 'TL' ? 'TRY' : p)),
                 ],
                 selected: {pb},
                 onSelectionChanged: (x) => setState(() => pb = x.first),

@@ -14,6 +14,7 @@ import '../widgets.dart';
 import 'build_sheet.dart';
 import 'car_editor.dart';
 import 'car_page.dart';
+import 'docs.dart';
 import 'jobs.dart';
 import 'maint.dart';
 import 'notebook.dart' show NoteEditor;
@@ -42,6 +43,9 @@ class DossierPage extends StatelessWidget {
         st.wishOf(car.id).where((w) => w.status == 'Open').length +
         st.notesOf(car.id).where((n) => n.open && n.kind != 'Change').length;
     final changed = car.spec.where((l) => l.changed).length;
+    final docs = st.docsOf(car.id);
+    final today = DateTime.now();
+    final soon = dueSoon(docs, today);
     final ba = photos.where((p) => p.role == 'Before' || p.role == 'After');
     void open(int tab, {int log = 0, bool off = false}) => openPage(
       context,
@@ -81,8 +85,10 @@ class DossierPage extends StatelessWidget {
       (
         Icons.menu_book_outlined,
         'Documents',
-        '${car.specSheets.length} spec sheets · manuals soon',
-        () => openPage(context, SpecEditor(car: car)),
+        soon.isNotEmpty
+            ? docDueText(soon.first, today)
+            : '${docs.length} papers · registration, insurance',
+        () => openPage(context, DocsPage(carId: car.id)),
       ),
       (
         Icons.compare_arrows,
