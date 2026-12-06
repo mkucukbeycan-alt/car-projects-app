@@ -1,20 +1,45 @@
-// Home, drawn as a garage: cars in parking bays with their summary tag,
-// shelves for parts, tools and supplies, and sold cars at the end.
+// Home: the garage seen from the front. The workshop wall with four stations
+// (parts, tools, library, job board), then a parking bay per car with its
+// side view and a museum-style plaque, then an empty bay to park a car.
+// Pictures are layers in assets/garage; every label and number is live.
 import 'package:material_ui/material_ui.dart';
 
-import '../progress.dart';
+import '../bay_picture.dart';
 import '../format.dart';
+import '../logos.dart';
 import '../models.dart';
 import '../photos.dart';
+import '../progress.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'car_editor.dart';
 import 'car_page.dart';
-import 'garage_art.dart';
-import 'import_page.dart';
-import 'rates.dart';
+import 'more.dart';
 import 'workshop.dart';
+
+/// Garage colours from the design sheet.
+class GC {
+  static const carbon = Color(0xFF17191C);
+  static const graphite = Color(0xFF303338);
+  static const red = Color(0xFFC9362D);
+  static const yellow = Color(0xFFBCA34D);
+  static const silver = Color(0xFFD5D8DA);
+  static const text = Color(0xFFF4F4F4);
+  static const meta = Color(0xFFA5A8AC);
+  static const green = Color(0xFF80C99B);
+}
+
+/// The widest the garage is drawn; wider screens get dark sides.
+const _maxWidth = 760.0;
+
+/// Open questions and open wishlist items: what is on the job board.
+Map<String, int> openTasks(Store st) => {
+  for (final c in st.cars.where((c) => c.status != CarStatus.sold))
+    c.id:
+        st.notesOf(c.id).where((n) => n.open && n.kind != 'Change').length +
+        st.wishOf(c.id).where((w) => w.status == 'Open').length,
+};
 
 class CarsPage extends StatelessWidget {
   const CarsPage({super.key});
@@ -22,457 +47,655 @@ class CarsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
+    final parked = st.cars.where((c) => c.status != CarStatus.sold).toList();
+    final sold = st.cars.where((c) => c.status == CarStatus.sold).toList();
     return Scaffold(
-      appBar: AppBar(
-        title: Text.rich(
-          TextSpan(
-            children: [
-              TextSpan(text: "MK'S ", style: PL.display(26)),
-              TextSpan(
-                text: 'GARAGE',
-                style: PL.display(26, color: PL.red),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Import Excel',
-            icon: const Icon(Icons.upload_file),
-            onPressed: () => openPage(context, const ImportPage()),
-          ),
-          IconButton(
-            tooltip: 'Exchange rates',
-            icon: const Icon(Icons.currency_exchange),
-            onPressed: () => openPage(context, const RatesPage()),
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => openPage(context, const CarEditor()),
-        icon: const Icon(Icons.add),
-        label: const Text('Add car'),
-      ),
+      backgroundColor: GC.carbon,
       body: !st.carsLoaded
           ? const Center(child: CircularProgressIndicator())
-          : st.cars.isEmpty
-          ? _empty(context)
-          : _GarageScene(),
+          : Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: _maxWidth),
+                child: ListView(
+                  padding: EdgeInsets.zero,
+                  children: [
+                    const WorkshopWall(),
+                    if (st.error != null)
+                      Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Text(
+                          '${st.error}',
+                          style: const TextStyle(color: PL.red),
+                        ),
+                      ),
+                    for (final (i, c) in parked.indexed)
+                      ParkingBay(
+                        no: i + 1,
+                        vehicle: VehicleDisplay(car: c),
+                        plaque: SpecPlaque(car: c),
+                        onTap: () => openPage(context, CarPage(carId: c.id)),
+                      ),
+                    ParkingBay(
+                      no: parked.length + 1,
+                      empty: true,
+                      vehicle: const SizedBox.shrink(),
+                      plaque: const _ParkPlaque(),
+                      onTap: () => openPage(context, const CarEditor()),
+                    ),
+                    if (sold.isNotEmpty) ...[
+                      const SectionTitle('Sold'),
+                      for (final c in sold)
+                        ListTile(
+                          leading: CarThumb(c.thumb, size: 44),
+                          title: Text(c.title),
+                          subtitle: Text(
+                            c.saleTarih.isEmpty ? 'Sold' : fmtD(c.saleTarih),
+                          ),
+                          onTap: () =>
+                              openPage(context, CarPage(carId: c.id)),
+                        ),
+                    ],
+                    const SizedBox(height: 24),
+                  ],
+                ),
+              ),
+            ),
     );
   }
-
-  Widget _empty(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const CarArt(width: 260, color: PL.muted),
-          const SizedBox(height: 20),
-          Text('THE GARAGE IS EMPTY', style: PL.heading(22)),
-          const SizedBox(height: 8),
-          const Text(
-            'Import a cost workbook to bring in a car with its costs, '
-            'or add a car by hand.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: PL.muted),
-          ),
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: () => openPage(context, const ImportPage()),
-            icon: const Icon(Icons.upload_file),
-            label: const Text('Import Excel'),
-          ),
-        ],
-      ),
-    ),
-  );
 }
 
-/// The garage, drawn: shelves on the back wall, cars from above in painted
-/// bays with their name tags, the workbench, the door, and sold cars after.
-class _GarageScene extends StatelessWidget {
+/// The back wall: wordmark, counts, settings, and the four stations.
+class WorkshopWall extends StatelessWidget {
+  const WorkshopWall({super.key});
+
   @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
-    final parked = st.cars.where((c) => c.status != CarStatus.sold).toList();
-    final sold = st.cars.where((c) => c.status == CarStatus.sold).toList();
-    final todo = {
-      for (final c in parked)
-        c.id:
-            st.notesOf(c.id).where((n) => n.open).length +
-            st.wishOf(c.id).where((w) => w.status == 'Open').length,
-    };
-    return LayoutBuilder(
-      builder: (context, box) {
-        final cols = (box.maxWidth / 200).floor().clamp(2, 6);
-        final bayW = box.maxWidth / cols;
-        const bayH = 300.0;
-        final tiles = <Widget>[
-          for (final (i, c) in parked.indexed) _Bay(car: c, no: i + 1),
-          _EmptyBay(no: parked.length + 1),
-          _Bench(open: todo.values.fold(0, (a, b) => a + b), todo: todo),
-        ];
-        return ListView(
-          padding: EdgeInsets.zero,
+    final parked = st.cars.where((c) => c.status != CarStatus.sold).length;
+    final tasks = openTasks(st).values.fold(0, (a, b) => a + b);
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: GC.carbon,
+        image: DecorationImage(
+          image: AssetImage('assets/garage/garage_wall.jpg'),
+          fit: BoxFit.cover,
+          alignment: Alignment.topCenter,
+        ),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Column(
           children: [
-            if (st.error != null)
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  '${st.error}',
-                  style: const TextStyle(color: PL.red),
-                ),
-              ),
-            CustomPaint(
-              painter: const FloorPainter(),
-              child: Column(
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 4, 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _BackWall(width: box.maxWidth),
-                  Wrap(
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(text: "MK'S ", style: PL.display(32)),
+                              TextSpan(
+                                text: 'GARAGE',
+                                style: PL.display(32, color: GC.red),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'PRIVATE WORKSHOP',
+                          style: TextStyle(
+                            color: GC.meta,
+                            fontSize: 11,
+                            letterSpacing: 3,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      for (final t in tiles)
-                        SizedBox(width: bayW, height: bayH, child: t),
+                      IconButton(
+                        tooltip: 'Settings',
+                        icon: const Icon(Icons.settings_outlined),
+                        color: GC.silver,
+                        onPressed: () => openPage(context, const MorePage()),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(right: 12),
+                        child: Text(
+                          '$parked ${parked == 1 ? 'vehicle' : 'vehicles'}'
+                          ' · $tasks open ${tasks == 1 ? 'task' : 'tasks'}',
+                          style: const TextStyle(
+                            color: GC.text,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ),
                     ],
                   ),
-                  const _Door(),
                 ],
               ),
             ),
-            if (sold.isNotEmpty) ...[
-              const SectionTitle('Sold'),
-              for (final c in sold)
-                ListTile(
-                  leading: CarThumb(c.thumb, size: 44),
-                  title: Text(c.title),
-                  subtitle: Text(
-                    c.saleTarih.isEmpty ? 'Sold' : fmtD(c.saleTarih),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 6, 8, 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  WorkshopStation(
+                    asset: 'shelf_parts',
+                    icon: Icons.inventory_2_outlined,
+                    label: 'Parts',
+                    counter: '${st.parts.length} spare',
+                    onTap: () =>
+                        openPage(context, const WorkshopPage(initialTab: 1)),
                   ),
-                  onTap: () => openPage(context, CarPage(carId: c.id)),
-                ),
-            ],
-            const SizedBox(height: 96),
+                  WorkshopStation(
+                    asset: 'cabinet_tools',
+                    icon: Icons.handyman_outlined,
+                    label: 'Tools',
+                    counter: '${st.shelf.length} items',
+                    onTap: () => openPage(context, const WorkshopPage()),
+                  ),
+                  WorkshopStation(
+                    asset: 'shelf_library',
+                    icon: Icons.menu_book_outlined,
+                    label: 'Library',
+                    counter: 'Manuals',
+                    onTap: () => snack(
+                      context,
+                      'The library of manuals and parts catalogues is next.',
+                    ),
+                  ),
+                  WorkshopStation(
+                    asset: 'job_board',
+                    icon: Icons.assignment_outlined,
+                    label: 'Job board',
+                    counter: '$tasks open',
+                    onTap: () => _jobBoard(context),
+                  ),
+                ],
+              ),
+            ),
           ],
-        );
-      },
+        ),
+      ),
+    );
+  }
+
+  void _jobBoard(BuildContext context) {
+    final st = StoreScope.of(context);
+    final todo = openTasks(st);
+    showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('JOB BOARD', style: PL.heading(20)),
+            for (final e in todo.entries)
+              if (st.car(e.key) case final car?)
+                ListTile(
+                  leading: const Icon(Icons.assignment_outlined),
+                  title: Text(car.title),
+                  subtitle: const Text('Open questions and wishlist'),
+                  trailing: Text('${e.value} open'),
+                  onTap: () {
+                    Navigator.pop(c);
+                    openPage(context, CarPage(carId: car.id, initialTab: 3));
+                  },
+                ),
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
     );
   }
 }
 
-/// The back wall: parts rack, tool pegboard, library shelf.
-class _BackWall extends StatelessWidget {
-  final double width;
-  const _BackWall({required this.width});
+/// One station on the wall: its picture and a plate with a live counter.
+class WorkshopStation extends StatelessWidget {
+  final String asset;
+  final IconData icon;
+  final String label;
+  final String counter;
+  final VoidCallback onTap;
+  const WorkshopStation({
+    super.key,
+    required this.asset,
+    required this.icon,
+    required this.label,
+    required this.counter,
+    required this.onTap,
+  });
+
   @override
-  Widget build(BuildContext context) {
-    final st = StoreScope.of(context);
-    Widget unit(ShelfKind k, String label, VoidCallback? onTap) => Expanded(
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(6, 10, 6, 6),
+  Widget build(BuildContext context) => Expanded(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 3),
+      child: Semantics(
+        button: true,
+        label: '$label, $counter',
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(6),
           child: Column(
             children: [
-              SizedBox(
-                height: 64,
-                width: double.infinity,
-                child: CustomPaint(painter: ShelfPainter(k)),
+              AspectRatio(
+                aspectRatio: 1.03,
+                child: ClipRRect(
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(4),
+                  ),
+                  child: Image.asset(
+                    'assets/garage/$asset.jpg',
+                    fit: BoxFit.cover,
+                  ),
+                ),
               ),
-              const SizedBox(height: 6),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: .5,
+              Container(
+                constraints: const BoxConstraints(minHeight: 48),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+                decoration: _plateDecoration(accent: false),
+                child: Row(
+                  children: [
+                    if (MediaQuery.sizeOf(context).width >= 520) ...[
+                      Icon(icon, size: 18, color: GC.silver),
+                      const SizedBox(width: 5),
+                    ],
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: GC.text,
+                            ),
+                          ),
+                          Text(
+                            counter,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: GC.meta,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
         ),
       ),
-    );
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFF2B2E33), Color(0xFF34373D)],
-        ),
-        border: Border(bottom: BorderSide(color: Color(0xFF1F2125), width: 6)),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      child: Row(
-        children: [
-          unit(
-            ShelfKind.parts,
-            'PARTS · ${st.parts.length}',
-            () => openPage(context, const WorkshopPage(initialTab: 1)),
-          ),
-          unit(
-            ShelfKind.tools,
-            'TOOLS & SUPPLIES · ${st.shelf.length}',
-            () => openPage(context, const WorkshopPage()),
-          ),
-          unit(
-            ShelfKind.library,
-            'LIBRARY · SOON',
-            () => snack(
-              context,
-              'The library of manuals and catalogues is the next step.',
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Yellow lines either side and the bay number painted at the front.
-class _BayLines extends StatelessWidget {
-  final int no;
-  final Widget child;
-  const _BayLines({required this.no, required this.child});
-  @override
-  Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.symmetric(vertical: 10),
-    decoration: const BoxDecoration(
-      border: Border(
-        left: BorderSide(color: PL.yellow, width: 3),
-        right: BorderSide(color: PL.yellow, width: 3),
-      ),
-    ),
-    child: Stack(
-      children: [
-        Positioned.fill(child: child),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 2,
-          child: Text(
-            'P$no',
-            textAlign: TextAlign.center,
-            style: PL.display(20, color: PL.yellow.withValues(alpha: .5)),
-          ),
-        ),
-      ],
     ),
   );
 }
 
-/// One bay: the car from above and its name tag.
-class _Bay extends StatelessWidget {
-  final Car car;
+/// Dark graphite with a faint brushed sheen and a thin metal edge.
+BoxDecoration _plateDecoration({bool accent = true}) => BoxDecoration(
+  gradient: const LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFF3A3D43), GC.graphite, Color(0xFF24262A), GC.graphite],
+    stops: [0, .35, .7, 1],
+  ),
+  borderRadius: BorderRadius.circular(6),
+  border: Border.all(color: GC.silver.withValues(alpha: .28)),
+  boxShadow: const [
+    BoxShadow(color: Colors.black54, blurRadius: 10, offset: Offset(0, 3)),
+  ],
+);
+
+/// One parking bay: wall, light, floor and yellow lines from the picture,
+/// the bay number, the car with its shadow, and the plaque on the right.
+/// About 5% number margin, 53% car, 42% plaque; it grows with the plaque.
+class ParkingBay extends StatelessWidget {
   final int no;
-  const _Bay({required this.car, required this.no});
+  final Widget vehicle;
+  final Widget plaque;
+  final VoidCallback onTap;
+  final bool empty;
+  const ParkingBay({
+    super.key,
+    required this.no,
+    required this.vehicle,
+    required this.plaque,
+    required this.onTap,
+    this.empty = false,
+  });
+
+  // Where things sit in the bay picture (1024 × 318 px).
+  static const _w = 1024.0, _h = 318.0;
+  static const _wheelLine = 228.0; // where the tyres touch the floor
+  static const _carTop = 64.0;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final w = box.maxWidth;
+      final minH = w * _h / _w;
+      return InkWell(
+        onTap: onTap,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: Image.asset(
+                'assets/garage/${empty ? 'bay_empty' : 'bay'}.jpg',
+                fit: BoxFit.cover,
+                alignment: Alignment.bottomLeft,
+              ),
+            ),
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: w * .58,
+              child: LayoutBuilder(
+                builder: (context, b) {
+                  final k = b.maxHeight / _h; // picture scale in this bay
+                  final base = _wheelLine * k;
+                  return Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      if (!empty) ...[
+                        // Shadow under the car.
+                        Positioned(
+                          left: w * .07,
+                          width: w * .48,
+                          top: base - 10 * k,
+                          height: 20 * k,
+                          child: const DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: RadialGradient(
+                                colors: [Color(0xCC000000), Color(0x00000000)],
+                              ),
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          left: w * .05,
+                          width: w * .52,
+                          top: _carTop * k,
+                          height: base - _carTop * k + 2,
+                          child: vehicle,
+                        ),
+                      ],
+                      Positioned(
+                        left: 40 * k,
+                        top: 48 * k,
+                        child: _BayNumber(no: no, k: k),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(w * .58, 14, 10, 14),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: minH - 28),
+                child: Align(alignment: Alignment.topCenter, child: plaque),
+              ),
+            ),
+          ],
+        ),
+      );
+    },
+  );
+}
+
+/// The painted bay number on its dark tag.
+class _BayNumber extends StatelessWidget {
+  final int no;
+  final double k;
+  const _BayNumber({required this.no, required this.k});
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.fromLTRB(8, 3, 12, 3),
+    decoration: const ShapeDecoration(
+      color: Color(0xE61C1A16),
+      shape: BeveledRectangleBorder(
+        borderRadius: BorderRadius.only(bottomRight: Radius.circular(10)),
+      ),
+    ),
+    child: Text(
+      'P${no.toString().padLeft(2, '0')}',
+      style: PL.display((26 * k).clamp(16, 24), color: GC.yellow),
+    ),
+  );
+}
+
+/// The car in its bay: its own side view, a built-in one, a framed photo,
+/// or the outline of its body style with the brand logo.
+class VehicleDisplay extends StatelessWidget {
+  final Car car;
+  const VehicleDisplay({super.key, required this.car});
+  @override
+  Widget build(BuildContext context) => BayPicture(car);
+}
+
+/// The museum plate beside the car.
+class SpecPlaque extends StatelessWidget {
+  final Car car;
+  const SpecPlaque({super.key, required this.car});
+
+  /// Engine, gearbox and drive as they are now; changes show the factory.
+  static String mechanics(Car c) {
+    final out = <String>[];
+    for (final k in const ['Engine', 'Gearbox', 'Drive']) {
+      for (final l in c.spec.where((l) => l.key == k)) {
+        if (l.changed) {
+          out.add(l.factory.isEmpty ? l.now : '${l.now} (from ${l.factory})');
+        } else if (l.factory.isNotEmpty) {
+          out.add(l.factory);
+        }
+      }
+    }
+    return out.join(' · ');
+  }
+
+  static String colourOf(Car c) {
+    for (final l in c.spec.where((l) => l.key == 'Colour')) {
+      final now = l.now.isNotEmpty ? l.now : l.factory;
+      if (now.isNotEmpty) return now;
+    }
+    return c.color;
+  }
 
   @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
+    final brand = Logos.forCar(car.logo, car.make);
     final prog = carProgress(
       st.wishOf(car.id),
       st.budgetOf(car.id),
       st.costsOf(car.id),
       st.money,
     );
-    final classic = (car.year ?? 2000) < 1990;
-    return _BayLines(
-      no: no,
-      child: InkWell(
-        onTap: () => openPage(context, CarPage(carId: car.id)),
-        child: Column(
-          children: [
-            // Wheel stop.
-            Container(
-              margin: const EdgeInsets.only(top: 6),
-              width: 56,
-              height: 6,
-              decoration: BoxDecoration(
-                color: const Color(0xFF9CA3AF),
-                borderRadius: BorderRadius.circular(3),
-              ),
-            ),
-            const SizedBox(height: 10),
-            SizedBox(
-              width: classic ? 66 : 62,
-              height: classic ? 150 : 136,
-              child: CustomPaint(
-                painter: TopCarPainter(paintOf(car.color), classic: classic),
-              ),
-            ),
-            const Spacer(),
-            // Name tag.
-            Container(
-              margin: const EdgeInsets.fromLTRB(8, 0, 8, 26),
-              padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-              decoration: BoxDecoration(
-                color: const Color(0xE60B0C0E),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFF2F3237)),
-              ),
-              child: Column(
+    final name = car.name.isNotEmpty
+        ? car.name
+        : [car.make, car.model].where((x) => x.isNotEmpty).join(' ');
+    final variant = [
+      if (car.year != null) '${car.year}',
+      if (car.name.isNotEmpty && car.model.isNotEmpty) car.model,
+    ].join(' · ');
+    final colour = colourOf(car);
+    final mech = mechanics(car);
+    const meta = TextStyle(color: GC.meta, fontSize: 12, height: 1.3);
+    return Container(
+      decoration: _plateDecoration(),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(6),
+        child: Container(
+          decoration: const BoxDecoration(
+            border: Border(left: BorderSide(color: GC.red, width: 4)),
+          ),
+          padding: const EdgeInsets.fromLTRB(10, 9, 8, 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    car.title.isEmpty ? 'Unnamed car' : car.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 13,
+                  if (brand != null) ...[
+                    LogoBadge(brand, size: 26),
+                    const SizedBox(width: 7),
+                  ],
+                  Expanded(
+                    child: Text(
+                      name.isEmpty ? 'Unnamed car' : name,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: GC.text,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        height: 1.15,
+                      ),
                     ),
                   ),
-                  Text(
-                    [
-                      if (car.year != null) '${car.year}',
-                      if (car.color.isNotEmpty) car.color,
-                      if (car.km != null) '${nf(car.km)} km',
-                    ].join(' · '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: PL.muted, fontSize: 11),
-                  ),
-                  if (prog.total > 0) ...[
-                    const SizedBox(height: 5),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(3),
-                      child: LinearProgressIndicator(
-                        value: prog.frac,
-                        minHeight: 5,
-                        color: PL.green,
-                        backgroundColor: PL.border,
+                ],
+              ),
+              const SizedBox(height: 5),
+              if (variant.isNotEmpty) Text(variant, style: meta),
+              if (colour.isNotEmpty) Text(colour, style: meta),
+              if (mech.isNotEmpty)
+                Text(
+                  mech,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: meta,
+                ),
+              if (car.status != CarStatus.garage)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Pill(car.status.label, statusColor(car.status)),
+                ),
+              if (prog.total > 0) ...[
+                const SizedBox(height: 7),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(3),
+                        child: LinearProgressIndicator(
+                          value: prog.frac,
+                          minHeight: 5,
+                          color: GC.green,
+                          backgroundColor: const Color(0xFF4A4D52),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '${(prog.frac * 100).round()}%',
+                      style: const TextStyle(
+                        color: GC.text,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ],
-                  const SizedBox(height: 3),
-                  Text(
-                    [
-                      if (prog.total > 0) '${(prog.frac * 100).round()}%',
-                      '${st.buildOf(car.id).length} parts',
-                      '${st.photosOf(car.id).length} photos',
-                    ].join(' · '),
-                    maxLines: 1,
-                    style: const TextStyle(color: PL.muted, fontSize: 10),
-                  ),
-                  if (car.status != CarStatus.garage)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 3),
-                      child: Pill(car.status.label, statusColor(car.status)),
+                ),
+              ],
+              const Divider(height: 12, color: Color(0xFF45484E)),
+              Row(
+                children: [
+                  Expanded(
+                    child: Wrap(
+                      spacing: 10,
+                      runSpacing: 2,
+                      children: [
+                        _count(
+                          Icons.inventory_2_outlined,
+                          '${st.buildOf(car.id).length} parts',
+                        ),
+                        _count(
+                          Icons.photo_outlined,
+                          '${st.photosOf(car.id).length} photos',
+                        ),
+                      ],
                     ),
+                  ),
+                  const Icon(Icons.chevron_right, size: 18, color: GC.silver),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Widget _count(IconData icon, String text) => Row(
+  mainAxisSize: MainAxisSize.min,
+  children: [
+    Icon(icon, size: 14, color: GC.meta),
+    const SizedBox(width: 3),
+    Text(text, style: const TextStyle(color: GC.text, fontSize: 11.5)),
+  ],
+);
+
+/// The plate on the empty bay.
+class _ParkPlaque extends StatelessWidget {
+  const _ParkPlaque();
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: _plateDecoration(),
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 56),
+        decoration: const BoxDecoration(
+          border: Border(left: BorderSide(color: GC.red, width: 4)),
+        ),
+        padding: const EdgeInsets.fromLTRB(10, 10, 6, 10),
+        child: const Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Park a car',
+                    style: TextStyle(
+                      color: GC.text,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  SizedBox(height: 2),
+                  Text(
+                    'Add a new vehicle to your garage',
+                    style: TextStyle(color: GC.meta, fontSize: 12),
+                  ),
                 ],
               ),
             ),
+            Icon(Icons.chevron_right, color: GC.silver),
           ],
         ),
       ),
-    );
-  }
-}
-
-class _EmptyBay extends StatelessWidget {
-  final int no;
-  const _EmptyBay({required this.no});
-  @override
-  Widget build(BuildContext context) => _BayLines(
-    no: no,
-    child: InkWell(
-      onTap: () => openPage(context, const CarEditor()),
-      child: Center(
-        child: Container(
-          width: 110,
-          height: 140,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: PL.muted.withValues(alpha: .5), width: 2),
-          ),
-          child: const Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.add, size: 34, color: PL.muted),
-              Text('Park a car', style: TextStyle(color: PL.muted)),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-/// The workbench: open to-dos across the cars.
-class _Bench extends StatelessWidget {
-  final int open;
-  final Map<String, int> todo;
-  const _Bench({required this.open, required this.todo});
-  @override
-  Widget build(BuildContext context) {
-    final st = StoreScope.of(context);
-    return InkWell(
-      onTap: () => showModalBottomSheet(
-        context: context,
-        showDragHandle: true,
-        builder: (c) => SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('ON THE WORKBENCH', style: PL.heading(20)),
-              for (final e in todo.entries)
-                if (st.car(e.key) case final car?)
-                  ListTile(
-                    leading: const Icon(Icons.checklist),
-                    title: Text(car.title),
-                    trailing: Text('${e.value} open'),
-                    onTap: () {
-                      Navigator.pop(c);
-                      openPage(context, CarPage(carId: car.id, initialTab: 3));
-                    },
-                  ),
-            ],
-          ),
-        ),
-      ),
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(
-              width: 140,
-              height: 60,
-              child: CustomPaint(painter: BenchPainter()),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'WORKBENCH',
-              style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: .5),
-            ),
-            Text(
-              '$open to do',
-              style: const TextStyle(color: PL.yellow, fontSize: 12),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// The roller door along the front.
-class _Door extends StatelessWidget {
-  const _Door();
-  @override
-  Widget build(BuildContext context) => Container(
-    height: 44,
-    decoration: const BoxDecoration(
-      color: Color(0xFF25272B),
-      border: Border(top: BorderSide(color: Color(0xFF3A3D42), width: 3)),
-    ),
-    child: Column(
-      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-      children: [
-        for (var i = 0; i < 3; i++)
-          Container(height: 2, color: const Color(0xFF33363B)),
-      ],
     ),
   );
 }

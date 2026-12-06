@@ -10,13 +10,14 @@ import 'models.dart';
 import 'plan.dart';
 import 'screens/build_sheet.dart';
 import 'screens/car_editor.dart';
+import 'screens/activity.dart';
 import 'screens/cars.dart';
 import 'screens/cost_editor.dart';
 import 'screens/jobs.dart';
 import 'screens/maint.dart';
-import 'screens/more.dart';
 import 'screens/notebook.dart' show NoteEditor;
 import 'screens/photos_tab.dart';
+import 'screens/search.dart';
 import 'screens/workshop.dart';
 import 'store.dart';
 import 'theme.dart';
@@ -176,31 +177,32 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) =>
-      StoreScope(store: store, child: const _Tabs());
+      StoreScope(store: store, child: const HomeTabs());
 }
 
-/// Bottom menu: Garage (cars and shelves) | Shelves | + | More. A side rail
-/// on wide screens.
-class _Tabs extends StatefulWidget {
-  const _Tabs();
+/// Bottom menu: Garage | Capture | Search | Activity. Capture opens the
+/// quick-add sheet; settings sit on the garage wall. A side rail on wide
+/// screens.
+class HomeTabs extends StatefulWidget {
+  const HomeTabs({super.key});
   @override
-  State<_Tabs> createState() => _TabsState();
+  State<HomeTabs> createState() => _HomeTabsState();
 }
 
-class _TabsState extends State<_Tabs> {
-  int tab = 0; // 0 cars, 1 garage, 2 more
+class _HomeTabsState extends State<HomeTabs> {
+  int tab = 0; // 0 garage, 1 search, 2 activity
 
-  static const _pages = [CarsPage(), WorkshopPage(), MorePage()];
+  static const _pages = [CarsPage(), SearchPage(), ActivityPage()];
 
-  // Menu slots include the + in the middle (slot 2).
-  int get _slot => tab < 2 ? tab : tab + 1;
+  // Menu slots include Capture (slot 1), which is a sheet, not a page.
+  int get _slot => tab == 0 ? 0 : tab + 1;
 
   void _select(int slot) {
-    if (slot == 2) {
+    if (slot == 1) {
       _quickAdd(context);
       return;
     }
-    setState(() => tab = slot < 2 ? slot : slot - 1);
+    setState(() => tab = slot == 0 ? 0 : slot - 1);
   }
 
   @override
@@ -209,9 +211,9 @@ class _TabsState extends State<_Tabs> {
     final body = IndexedStack(index: tab, children: _pages);
     const items = [
       (Icons.garage_outlined, Icons.garage, 'Garage'),
-      (Icons.shelves, Icons.shelves, 'Shelves'),
-      (Icons.add_circle_outline, Icons.add_circle, 'Add'),
-      (Icons.more_horiz, Icons.more_horiz, 'More'),
+      (Icons.photo_camera_outlined, Icons.photo_camera, 'Capture'),
+      (Icons.search, Icons.search, 'Search'),
+      (Icons.history, Icons.history, 'Activity'),
     ];
     if (wide) {
       return Scaffold(
@@ -221,11 +223,13 @@ class _TabsState extends State<_Tabs> {
               selectedIndex: _slot,
               onDestinationSelected: _select,
               labelType: NavigationRailLabelType.all,
+              backgroundColor: const Color(0xFF121315),
+              indicatorColor: Colors.transparent,
               destinations: [
                 for (final (i, s, l) in items)
                   NavigationRailDestination(
-                    icon: Icon(i, color: l == 'Add' ? PL.red : null),
-                    selectedIcon: Icon(s),
+                    icon: Icon(i),
+                    selectedIcon: Icon(s, color: PL.red),
                     label: Text(l),
                   ),
               ],
@@ -238,21 +242,32 @@ class _TabsState extends State<_Tabs> {
     }
     return Scaffold(
       body: body,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _slot,
-        onDestinationSelected: _select,
-        destinations: [
-          for (final (i, s, l) in items)
-            NavigationDestination(
-              icon: Icon(
-                i,
-                color: l == 'Add' ? PL.red : null,
-                size: l == 'Add' ? 34 : null,
-              ),
-              selectedIcon: Icon(s),
-              label: l,
+      bottomNavigationBar: NavigationBarTheme(
+        data: NavigationBarThemeData(
+          backgroundColor: const Color(0xFF121315),
+          indicatorColor: Colors.transparent,
+          labelTextStyle: WidgetStateProperty.resolveWith(
+            (s) => TextStyle(
+              fontSize: 12,
+              color: s.contains(WidgetState.selected) ? PL.red : PL.muted,
+              fontWeight: s.contains(WidgetState.selected)
+                  ? FontWeight.w600
+                  : FontWeight.w400,
             ),
-        ],
+          ),
+        ),
+        child: NavigationBar(
+          selectedIndex: _slot,
+          onDestinationSelected: _select,
+          destinations: [
+            for (final (i, s, l) in items)
+              NavigationDestination(
+                icon: Icon(i, color: PL.muted),
+                selectedIcon: Icon(s, color: PL.red),
+                label: l,
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -269,7 +284,7 @@ Future<void> _quickAdd(BuildContext context) async {
         mainAxisSize: MainAxisSize.min,
         children: [
           for (final (k, icon, label) in const [
-            ('photo', Icons.add_a_photo_outlined, 'Photo of a car'),
+            ('photo', Icons.add_a_photo_outlined, 'Take a photo of a car'),
             ('build', Icons.fact_check_outlined, 'Part on a car'),
             ('note', Icons.edit_note, 'Note, decision or question'),
             ('job', Icons.handyman_outlined, 'Job done'),

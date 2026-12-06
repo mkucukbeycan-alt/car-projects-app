@@ -3,12 +3,14 @@
 import 'package:garage_money/garage_money.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../bay_picture.dart';
 import '../edit.dart';
 import '../logos.dart';
 import '../photos.dart';
 import '../format.dart';
 import '../models.dart';
 import '../store.dart';
+import '../theme.dart';
 import '../widgets.dart';
 
 class CarEditor extends StatefulWidget {
@@ -42,6 +44,8 @@ class _CarEditorState extends State<CarEditor> {
   late String photo = c?.photo ?? '';
   late String thumb = c?.thumb ?? '';
   late String logo = c?.logo ?? '';
+  late String bay = c?.bay ?? '';
+  bool bayUploading = false;
   String? _newId;
   bool uploading = false;
 
@@ -78,7 +82,9 @@ class _CarEditorState extends State<CarEditor> {
   @override
   void initState() {
     super.initState();
-    make.addListener(() => setState(() {}));
+    for (final t in [make, model, name, year]) {
+      t.addListener(() => setState(() {}));
+    }
   }
 
   static String _pct(double v) =>
@@ -112,6 +118,7 @@ class _CarEditorState extends State<CarEditor> {
         'photo': photo,
         'thumb': thumb,
         'logo': logo,
+        'bay': bay,
         'status': status.key,
         'currency': currency,
         'faiz': f / 100,
@@ -147,6 +154,88 @@ class _CarEditorState extends State<CarEditor> {
         ..pop()
         ..pop();
     }
+  }
+
+  Future<void> _pickBay() async {
+    final st = StoreScope.of(context);
+    final bytes = await pickPhoto(context);
+    if (bytes == null || !mounted) return;
+    setState(() => bayUploading = true);
+    try {
+      final url = await uploadBayPicture(st.uid, _id(st), bytes);
+      if (mounted) setState(() => bay = url);
+    } catch (e) {
+      if (mounted) snack(context, 'Could not upload the picture: $e');
+    } finally {
+      if (mounted) setState(() => bayUploading = false);
+    }
+  }
+
+  /// The side view that stands in the car's bay on the garage home.
+  Widget _bayRow() {
+    final preview = Car('', {
+      'name': name.text,
+      'make': make.text,
+      'model': model.text,
+      'year': int.tryParse(year.text.trim()),
+      'bay': bay,
+      'photo': photo,
+    });
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Picture in the garage',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
+        const Text(
+          'A side view with no background looks best. Most phone galleries '
+          'can lift the car out of a photo: long-press the car, then save '
+          'or share the cut-out and pick it here.',
+          style: TextStyle(color: PL.muted, fontSize: 12),
+        ),
+        const SizedBox(height: 8),
+        Container(
+          height: 90,
+          width: double.infinity,
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            color: const Color(0xFF2A2B2E),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: bayUploading
+              ? const Center(child: CircularProgressIndicator())
+              : BayPicture(preview),
+        ),
+        Wrap(
+          spacing: 4,
+          children: [
+            TextButton.icon(
+              onPressed: bayUploading ? null : _pickBay,
+              icon: const Icon(Icons.add_photo_alternate_outlined),
+              label: const Text('Upload side view'),
+            ),
+            PopupMenuButton<String>(
+              tooltip: 'Built-in pictures',
+              onSelected: (v) => setState(() => bay = 'asset:$v'),
+              itemBuilder: (_) => [
+                for (final e in bundledBays.entries)
+                  PopupMenuItem(value: e.key, child: Text(e.value)),
+              ],
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: Text('Built-in picture'),
+              ),
+            ),
+            if (bay.isNotEmpty)
+              TextButton(
+                onPressed: () => setState(() => bay = ''),
+                child: const Text('Automatic'),
+              ),
+          ],
+        ),
+      ],
+    );
   }
 
   Widget _photoRow() {
@@ -249,6 +338,8 @@ class _CarEditorState extends State<CarEditor> {
         padding: const EdgeInsets.all(16),
         children: [
           _photoRow(),
+          const SizedBox(height: 12),
+          _bayRow(),
           const SizedBox(height: 16),
           field(name, 'Name', help: 'e.g. Mustang II Ghia'),
           Row(

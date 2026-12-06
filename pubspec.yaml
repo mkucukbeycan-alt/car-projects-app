@@ -2,7 +2,7 @@ name: carprojects
 description: "Car projects: restoration and running costs"
 publish_to: 'none'
 
-version: 0.7.0+13
+version: 0.8.0+14
 
 environment:
   sdk: ^3.14.0
@@ -36,3 +36,4 @@ flutter:
   assets:
     - assets/car_lines.png
     - assets/logos/
+    - assets/garage/
