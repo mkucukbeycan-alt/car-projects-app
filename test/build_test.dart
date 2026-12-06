@@ -182,4 +182,27 @@ void main() {
     expect(r[2]['origin'], 'Upgrade');
     expect(r[2]['place'], 'Off the car');
   });
+
+  test('skips vehicle identification and discussed-part tables', () {
+    const t = '\t';
+    final rec = [
+      'Record date: 2026-12-06',
+      ['Vehicle identification', 'Details', 'Confidence'].join(t),
+      ['VIN', 'WP0ZZZ99Z7S773876', 'Confirmed'].join(t),
+      'Brakes',
+      ['Component', 'What it is', 'Numbers', 'Original or changed',
+          'Confidence', 'Status'].join(t),
+      ['Front brake pads', 'Brembo ceramic', 'P65011N', 'Replacement',
+          'Confirmed', 'Fitted'].join(t),
+      'Additional brake hardware identified in the discussions:',
+      ['Discussed part', 'Numbers', 'Confidence'].join(t),
+      ['URO front brake hardware', '013233', 'Confirmed'].join(t),
+      'Windshield catalogue references discussed',
+      ['Reference', 'Discussed application', 'Confidence'].join(t),
+      ['997 541 911 02', 'Cabriolet tinted', 'Hypothesis'].join(t),
+    ].join('\n');
+    final r = parseBuildTable(rec);
+    expect(r.map((x) => x['name']), ['Front brake pads']);
+    expect(r[0]['unit'], 'Brakes');
+  });
 }

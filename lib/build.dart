@@ -89,7 +89,8 @@ bool _otherTable(List<String> c) {
   final h = c.join(' | ').toLowerCase();
   return RegExp(
     r'\bdate\b|decision|interval|last done|must do|wishlist|bought for|'
-    r'\bjob\b|source|reason for|tarih|karar',
+    r'\bjob\b|source|reason for|tarih|karar|identification|discussed|'
+    r'\breference\b',
   ).hasMatch(h);
 }
 
