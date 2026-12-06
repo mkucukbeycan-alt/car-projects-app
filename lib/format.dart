@@ -34,3 +34,25 @@ String amt(num? v, String pb) {
     _ => '${nf(v, d)} ₺',
   };
 }
+
+const _months = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+/// "2026-07" as "July 2026".
+String fmtMonth(String ym) {
+  final m = int.tryParse(ym.length >= 7 ? ym.substring(5, 7) : '');
+  if (m == null || m < 1 || m > 12) return ym;
+  return '${_months[m - 1]} ${ym.substring(0, 4)}';
+}

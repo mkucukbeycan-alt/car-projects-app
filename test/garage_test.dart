@@ -4,9 +4,13 @@ import 'package:carprojects/models.dart';
 import 'package:carprojects/screens/search.dart';
 import 'package:carprojects/screens/build_sheet.dart';
 import 'package:carprojects/screens/car_page.dart';
+import 'package:carprojects/screens/dossier.dart';
 import 'package:carprojects/screens/cars.dart';
 import 'package:carprojects/screens/photos_tab.dart';
 import 'package:carprojects/screens/spec.dart';
+import 'package:carprojects/screens/showcase.dart';
+import 'package:carprojects/progress.dart';
+import 'package:carprojects/systems.dart';
 import 'package:carprojects/store.dart';
 import 'package:carprojects/widgets.dart';
 import 'package:carprojects/screens/notebook.dart' show WishTab;
@@ -68,7 +72,7 @@ Store _store() {
       'url': '',
       'role': 'After',
       'tarih': '2026-11-01',
-      'system': 'Body & paint',
+      'system': 'Body & exterior',
     }),
   ];
   st.wish['c1'] = [
@@ -95,8 +99,14 @@ void main() {
     await _show(t, st, const CarsPage());
     expect(t.takeException(), isNull);
     expect(find.text('Porsche 997.1 Carrera 4S Cabrio'), findsOneWidget);
-    expect(find.text('2007 · 997 C4S Cabriolet'), findsOneWidget);
-    expect(find.text('RWD (from 4WD)'), findsOneWidget);
+    expect(find.text('997 C4S Cabriolet · 2007'), findsOneWidget);
+    expect(find.text('RWD'), findsOneWidget);
+    expect(find.text('Modified'), findsOneWidget);
+    await t.tap(find.text('Modified'));
+    await t.pumpAndSettle();
+    expect(find.text('4WD'), findsOneWidget); // factory shown
+    await t.tap(find.text('Close'));
+    await t.pumpAndSettle();
     expect(find.text('50%'), findsOneWidget);
     expect(find.text('P01'), findsOneWidget);
     expect(find.text('P03'), findsOneWidget);
@@ -198,6 +208,31 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('dossier opens with its nine doors, and the timeline', (t) async {
+    final st = _store();
+    await _show(t, st, const DossierPage(carId: 'c1'));
+    expect(t.takeException(), isNull);
+    for (final l in [
+      'Build sheet',
+      'Timeline',
+      'Gallery',
+      'Work & tasks',
+      'Parts',
+      'Documents',
+      'Factory vs now',
+      'Before & after',
+      'Costs',
+    ]) {
+      expect(find.text(l), findsOneWidget, reason: l);
+    }
+    expect(find.text('1 modified'), findsOneWidget);
+    final tl = timelineOf(st, st.cars.first);
+    expect(tl.first.tarih, '2026-11-01'); // newest photo first
+    await _show(t, st, const TimelinePage(carId: 'c1'));
+    expect(find.text('NOVEMBER 2026'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('every car tab opens', (t) async {
     final st = _store();
     await _show(t, st, const CarPage(carId: 'c1'));
@@ -244,5 +279,48 @@ void main() {
       await _show(t, st, page);
       expect(t.takeException(), isNull, reason: '${page.runtimeType}');
     }
+  });
+
+  test('old systems and photo purposes read as the new ones', () {
+    expect(systems.length, 7);
+    expect(systemName('Brakes & wheels'), 'Chassis');
+    expect(systemName('Body & paint'), 'Body & exterior');
+    expect(systemName('Papers & general'), 'General');
+    final p = CarPhoto('x', {
+      'role': 'ID / number',
+      'system': 'Suspension & steering',
+      'also': ['Brakes & wheels', 'Engine'],
+      'partNo': '997.375',
+    });
+    expect(p.role, 'Part number');
+    expect(p.system, 'Chassis');
+    expect(p.also, ['Engine']);
+    expect(p.inSystem('Engine'), isTrue);
+    expect(CarPhoto('y', {'role': 'Progress'}).role, 'During');
+    final b = BuildItem('b', {'name': 'MSD coil', 'unit': 'Engine'});
+    expect(b.subcomponent, 'Ignition');
+  });
+
+  test('progress by area is kept apart from documentation', () {
+    final st = _store();
+    final a = areaProgress(st.wishOf('c1'), const [], const [], st.money);
+    expect(a['Mechanical']!.done, 1); // AOS
+    expect(a['Electrical']!.total, 1); // battery drain
+    final d = documentation(st.buildOf('c1'), st.photosOf('c1'));
+    expect(d['Parts photographed']!.done, 1);
+    expect(d['Part numbers recorded']!.done, 1);
+    expect(d['Before & after']!.done, 0);
+  });
+
+  testWidgets('before & after pairs by area; presentation has no costs', (
+    t,
+  ) async {
+    final st = _store();
+    final areas = showcaseOf(st, st.cars.first);
+    expect(areas.keys, containsAll(['Engine bay', 'Exterior']));
+    await _show(t, st, const ShowcasePage(carId: 'c1', presentation: true));
+    expect(find.text('ENGINE BAY'), findsOneWidget);
+    expect(find.textContaining('€'), findsNothing);
+    expect(find.text('Present'), findsNothing);
   });
 }
