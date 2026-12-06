@@ -323,7 +323,7 @@ class _NoteTile extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
                     child: Text(
-                      meta,
+                      [if (n.task) 'Task', meta].join(' · '),
                       style: TextStyle(fontSize: 11, color: noteColor(n.kind)),
                     ),
                   ),
@@ -375,6 +375,7 @@ class _NoteEditorState extends State<NoteEditor> {
   late final alt = TextEditingController(text: n?.alt);
   late final outcome = TextEditingController(text: n?.outcome);
   late final from = TextEditingController(text: n?.from);
+  late bool task = n?.task ?? false;
 
   void _save() {
     if (title.text.trim().isEmpty) return snack(context, 'Write what it is.');
@@ -393,6 +394,7 @@ class _NoteEditorState extends State<NoteEditor> {
       'status': status,
       'from': from.text,
       'src': n?.src,
+      'task': task,
     }, id: n?.id);
     Navigator.pop(context);
   }
@@ -482,6 +484,15 @@ class _NoteEditorState extends State<NoteEditor> {
           const Text('Status', style: TextStyle(color: PL.muted)),
           const SizedBox(height: 6),
           ChoiceRow(noteStatuses, status, (v) => setState(() => status = v)),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('This is a task'),
+            subtitle: const Text(
+              'Counts as outstanding work on the job board while open.',
+            ),
+            value: task,
+            onChanged: (v) => setState(() => task = v),
+          ),
           tf(from, 'Came from (optional)', help: 'e.g. ChatGPT, Gemini, me'),
         ],
       ),

@@ -129,3 +129,42 @@ String showcaseAreaOf(String system) => switch (system) {
   'Interior' => 'Interior',
   _ => '',
 };
+
+/// Restoration progress of a car: planned work done (wishlist items and
+/// priced budget lines). Never the number of parts documented or installed.
+Progress restorationProgress(
+  Car car,
+  List<WishItem> wishes,
+  List<Budget> budgets,
+  List<Cost> costs,
+  Money m,
+) => carProgress(wishes, budgets, costs, m);
+
+/// What the percentage means, in words: "12 of 20 planned jobs completed
+/// — 60%", or "No planned work recorded".
+String progressText(Progress p) => p.total == 0
+    ? 'No planned work recorded'
+    : '${p.done} of ${p.total} planned jobs completed — '
+          '${(p.frac * 100).round()}%';
+
+/// Outstanding actionable work: open wishlist items and open notes marked
+/// as a task. Questions, diagnostics and missing information are not work.
+int openWork(List<WishItem> wishes, List<NoteEntry> notes) =>
+    wishes.where((w) => w.status == 'Open').length +
+    notes.where((n) => n.open && n.task).length;
+
+/// Missing or unverified information, kept apart from the work to do.
+Map<String, int> missingInfo(
+  Car car,
+  List<BuildItem> build,
+  List<NoteEntry> notes,
+) => {
+  'Parts not verified': build.where((b) => b.confidence != 'Confirmed').length,
+  'Parts without a number': build.where((b) => b.number.trim().isEmpty).length,
+  'Spec lines without factory value': car.spec
+      .where((l) => l.factory.trim().isEmpty)
+      .length,
+  'Open questions': notes
+      .where((n) => n.open && !n.task && n.kind == 'Question')
+      .length,
+};

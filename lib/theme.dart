@@ -11,6 +11,7 @@ class PL {
   static const border = Color(0xFF45484E);
   static const text = Color(0xFFF4F4F4);
   static const muted = Color(0xFFA5A8AC);
+  static const metal = Color(0xFFD5D8DA); // metallic accent
   static const red = Color(0xFFC9362D); // racing red
   static const redDark = Color(0xFF9E2A23);
   static const yellow = Color(0xFFBCA34D); // bay yellow

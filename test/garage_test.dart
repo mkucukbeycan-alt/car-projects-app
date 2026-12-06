@@ -11,6 +11,7 @@ import 'package:carprojects/screens/spec.dart';
 import 'package:carprojects/screens/docs.dart';
 import 'package:carprojects/format.dart';
 import 'package:carprojects/updater.dart';
+import 'package:carprojects/screens/part_record.dart';
 import 'package:garage_money/garage_money.dart' show Sum;
 import 'package:carprojects/screens/showcase.dart';
 import 'package:carprojects/progress.dart';
@@ -111,7 +112,7 @@ void main() {
     expect(find.text('4WD'), findsOneWidget); // factory shown
     await t.tap(find.text('Close'));
     await t.pumpAndSettle();
-    expect(find.text('50%'), findsOneWidget);
+    expect(find.textContaining('planned jobs completed — 50%'), findsOneWidget);
     expect(find.text('P01'), findsOneWidget);
     expect(find.text('P03'), findsOneWidget);
     expect(find.text('Park a car'), findsOneWidget);
@@ -215,7 +216,10 @@ void main() {
   testWidgets('dossier opens with its nine doors, and the timeline', (t) async {
     final st = _store();
     await _show(t, st, const DossierPage(carId: 'c1'));
+    await t.binding.setSurfaceSize(const Size(420, 2400));
+    await t.pump();
     expect(t.takeException(), isNull);
+    expect(find.text('RWD · Modified from 4WD'), findsOneWidget);
     for (final l in [
       'Build sheet',
       'Timeline',
@@ -227,7 +231,7 @@ void main() {
       'Before & after',
       'Costs',
     ]) {
-      expect(find.text(l), findsOneWidget, reason: l);
+      expect(find.text(l), findsWidgets, reason: l);
     }
     expect(find.text('1 modified'), findsOneWidget);
     final tl = timelineOf(st, st.cars.first);
@@ -241,7 +245,7 @@ void main() {
     final st = _store();
     await _show(t, st, const CarPage(carId: 'c1'));
     expect(t.takeException(), isNull);
-    expect(find.textContaining('50% · 1 of 2'), findsOneWidget);
+    expect(find.text('1 of 2 planned jobs completed — 50%'), findsOneWidget);
     expect(find.text('SPEC · 1 CHANGED'), findsOneWidget);
     for (final tab in ['Parts (3)', 'Photos (2)', 'Log', 'Money']) {
       await t.tap(find.text(tab));
@@ -388,5 +392,69 @@ void main() {
     expect(r!.name, '0.9.1.47');
     expect(r.build, 47);
     expect(r.apk, 'a47');
+  });
+
+  test('part attributes are independent; tasks and progress kept apart', () {
+    final b = BuildItem('x', {
+      'name': 'Front strut',
+      'maker': 'Aftermarket',
+      'tags': ['Modified'],
+      'confidence': 'Confirmed',
+      'brand': 'Bilstein',
+      'position': 'Front left',
+    });
+    expect(b.installStatus, 'Installed');
+    expect(b.originality, 'Aftermarket · Modified');
+    expect(b.confidence, 'Confirmed');
+    expect(BuildItem('o', {'place': 'Ordered'}).installStatus, 'Ordered');
+    expect(BuildItem('s', {'place': 'Spare'}).installStatus, 'Spare');
+    expect(BuildItem('g', {'maker': 'Genuine'}).originality, 'OEM replacement');
+    final notes = [
+      NoteEntry('q', {
+        'kind': 'Question',
+        'status': 'Open',
+        'title': 'Which oil?',
+      }),
+      NoteEntry('t', {
+        'kind': 'Note',
+        'status': 'Open',
+        'task': true,
+        'title': 'Fit seals',
+      }),
+    ];
+    final wishes = [
+      WishItem('w', {'title': 'AOS'}),
+    ];
+    expect(openWork(wishes, notes), 2); // the question is not work
+    final car = Car('c', {});
+    final st = _store();
+    final p = restorationProgress(
+      car,
+      [
+        WishItem('a', {'title': 'Paint', 'status': 'Done'}),
+        ...wishes,
+      ],
+      const [],
+      const [],
+      st.money,
+    );
+    expect(progressText(p), '1 of 2 planned jobs completed — 50%');
+    expect(
+      progressText(
+        restorationProgress(car, const [], const [], const [], st.money),
+      ),
+      'No planned work recorded',
+    );
+    expect(missingInfo(car, [b], notes)['Open questions'], 1);
+  });
+
+  testWidgets('component record shows the three attributes', (t) async {
+    final st = _store();
+    await _show(t, st, PartRecordPage(car: st.cars.first, itemId: 'b3'));
+    expect(find.text('Engine mounts'), findsOneWidget);
+    expect(find.text('997.375.049.06'), findsOneWidget);
+    expect(find.text('Installed'), findsWidgets);
+    expect(find.textContaining('Photo evidence'), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
 }

@@ -2,6 +2,8 @@
 // (parts, tools, library, job board), then a parking bay per car with its
 // side view and a museum-style plaque, then an empty bay to park a car.
 // Pictures are layers in assets/garage; every label and number is live.
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../bay_picture.dart';
@@ -30,15 +32,14 @@ class GC {
   static const green = Color(0xFF80C99B);
 }
 
-/// The widest the garage is drawn; wider screens get dark sides.
-const _maxWidth = 760.0;
+/// The widest the garage is drawn; it sits next to the menu rail.
+const _maxWidth = 1100.0;
 
-/// Open questions and open wishlist items: what is on the job board.
+/// Outstanding work per car: open wishlist items and open notes marked as
+/// a task. Questions and missing information are not counted.
 Map<String, int> openTasks(Store st) => {
   for (final c in st.cars.where((c) => c.status != CarStatus.sold))
-    c.id:
-        st.notesOf(c.id).where((n) => n.open && n.kind != 'Change').length +
-        st.wishOf(c.id).where((w) => w.status == 'Open').length,
+    c.id: openWork(st.wishOf(c.id), st.notesOf(c.id)),
 };
 
 class CarsPage extends StatelessWidget {
@@ -53,7 +54,8 @@ class CarsPage extends StatelessWidget {
       backgroundColor: GC.carbon,
       body: !st.carsLoaded
           ? const Center(child: CircularProgressIndicator())
-          : Center(
+          : Align(
+              alignment: Alignment.topLeft,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: _maxWidth),
                 child: ListView(
@@ -68,20 +70,24 @@ class CarsPage extends StatelessWidget {
                           style: const TextStyle(color: PL.red),
                         ),
                       ),
-                    for (final (i, c) in parked.indexed)
-                      ParkingBay(
-                        no: i + 1,
-                        vehicle: VehicleDisplay(car: c),
-                        plaque: SpecPlaque(car: c),
-                        onTap: () =>
-                            openPage(context, DossierPage(carId: c.id)),
-                      ),
-                    ParkingBay(
-                      no: parked.length + 1,
-                      empty: true,
-                      vehicle: const SizedBox.shrink(),
-                      plaque: const _ParkPlaque(),
-                      onTap: () => openPage(context, const CarEditor()),
+                    GarageFloor(
+                      children: [
+                        for (final (i, c) in parked.indexed)
+                          ParkingBay(
+                            no: i + 1,
+                            vehicle: VehicleDisplay(car: c),
+                            plaque: SpecPlaque(car: c),
+                            onTap: () =>
+                                openPage(context, DossierPage(carId: c.id)),
+                          ),
+                        ParkingBay(
+                          no: parked.length + 1,
+                          empty: true,
+                          vehicle: const SizedBox.shrink(),
+                          plaque: const _ParkPlaque(),
+                          onTap: () => openPage(context, const CarEditor()),
+                        ),
+                      ],
                     ),
                     if (sold.isNotEmpty) ...[
                       const SectionTitle('Sold'),
@@ -240,7 +246,7 @@ class WorkshopWall extends StatelessWidget {
                 ListTile(
                   leading: const Icon(Icons.assignment_outlined),
                   title: Text(car.title),
-                  subtitle: const Text('Open questions and wishlist'),
+                  subtitle: const Text('Open wishlist items and tasks'),
                   trailing: Text('${e.value} open'),
                   onTap: () {
                     Navigator.pop(c);
@@ -284,7 +290,10 @@ class WorkshopStation extends StatelessWidget {
           child: Column(
             children: [
               AspectRatio(
-                aspectRatio: 1.03,
+                // About 28% shorter on a desktop-wide garage.
+                aspectRatio: MediaQuery.sizeOf(context).width >= 900
+                    ? 1.8
+                    : 1.03,
                 child: ClipRRect(
                   borderRadius: const BorderRadius.vertical(
                     top: Radius.circular(4),
@@ -292,6 +301,7 @@ class WorkshopStation extends StatelessWidget {
                   child: Image.asset(
                     'assets/garage/$asset.jpg',
                     fit: BoxFit.cover,
+                    alignment: Alignment.topCenter,
                   ),
                 ),
               ),
@@ -358,9 +368,50 @@ BoxDecoration _plateDecoration({bool accent = true}) => BoxDecoration(
   ],
 );
 
-/// One parking bay: wall, light, floor and yellow lines from the picture,
-/// the bay number, the car with its shadow, and the plaque on the right.
-/// About 5% number margin, 53% car, 42% plaque; it grows with the plaque.
+/// One concrete floor under all the bays, so they join without seams:
+/// the back wall fades into it at the top.
+class GarageFloor extends StatelessWidget {
+  final List<Widget> children;
+  const GarageFloor({super.key, required this.children});
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: const BoxDecoration(
+      color: Color(0xFF3A3937),
+      image: DecorationImage(
+        image: AssetImage('assets/garage/floor.jpg'),
+        repeat: ImageRepeat.repeat,
+        scale: 1.4,
+      ),
+    ),
+    child: Stack(
+      children: [
+        // The wall's shadow falling onto the floor.
+        const Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          height: 36,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [GC.carbon, Color(0x0017191C)],
+              ),
+            ),
+          ),
+        ),
+        Column(children: children),
+      ],
+    ),
+  );
+}
+
+/// One parking bay on the floor: overhead light, painted yellow lines,
+/// the bay number, the car standing on the line with its shadow, and the
+/// plaque beside it. The bay keeps the proportions of the bay picture
+/// (1024 × 318) up to a height cap, so a wide screen shows more bays.
 class ParkingBay extends StatelessWidget {
   final int no;
   final Widget vehicle;
@@ -380,75 +431,106 @@ class ParkingBay extends StatelessWidget {
   static const _w = 1024.0, _h = 318.0;
   static const _wheelLine = 228.0; // where the tyres touch the floor
   static const _carTop = 64.0;
+  static const _maxH = 270.0; // tallest a bay is drawn
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final w = box.maxWidth;
-      final minH = w * _h / _w;
+      // On a phone the car gets most of the width and the plaque sits
+      // below it; wider screens put the plaque beside the car.
+      final narrow = w < 600;
+      final h = narrow ? w / .64 * _h / _w : math.min(w * _h / _w, _maxH);
+      final k = h / _h; // picture scale in this bay
+      final f = _w * k; // width of the bay picture frame
+      final base = _wheelLine * k;
+      final plaqueLeft = f * .58;
       return InkWell(
         onTap: onTap,
         child: Stack(
           children: [
-            Positioned.fill(
-              child: Image.asset(
-                'assets/garage/${empty ? 'bay_empty' : 'bay'}.jpg',
-                fit: BoxFit.cover,
-                alignment: Alignment.bottomLeft,
+            // Overhead light on the bay.
+            Positioned(
+              left: 0,
+              width: f * .62,
+              top: 0,
+              height: h,
+              child: const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    center: Alignment(0, .1),
+                    radius: .5,
+                    colors: [Color(0x14FFF4DC), Color(0x00FFF4DC)],
+                  ),
+                ),
               ),
             ),
             Positioned(
               left: 0,
               top: 0,
-              bottom: 0,
-              width: w * .58,
-              child: LayoutBuilder(
-                builder: (context, b) {
-                  final k = b.maxHeight / _h; // picture scale in this bay
-                  final base = _wheelLine * k;
-                  return Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      if (!empty) ...[
-                        // Shadow under the car.
-                        Positioned(
-                          left: w * .07,
-                          width: w * .48,
-                          top: base - 10 * k,
-                          height: 20 * k,
-                          child: const DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: RadialGradient(
-                                colors: [Color(0xCC000000), Color(0x00000000)],
-                              ),
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          left: w * .05,
-                          width: w * .52,
-                          top: _carTop * k,
-                          height: base - _carTop * k + 2,
-                          child: vehicle,
-                        ),
-                      ],
-                      Positioned(
-                        left: 40 * k,
-                        top: 48 * k,
-                        child: _BayNumber(no: no, k: k),
-                      ),
-                    ],
-                  );
-                },
+              width: f,
+              height: h,
+              child: Image.asset(
+                'assets/garage/bay_lines.png',
+                fit: BoxFit.fill,
               ),
             ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(w * .58, 14, 10, 14),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: minH - 28),
-                child: Align(alignment: Alignment.topCenter, child: plaque),
+            if (empty)
+              Positioned(
+                left: 0,
+                top: 0,
+                width: f,
+                height: h,
+                child: Image.asset(
+                  'assets/garage/park_outline.png',
+                  fit: BoxFit.fill,
+                ),
               ),
+            if (!empty) ...[
+              // Shadow under the car.
+              Positioned(
+                left: f * .07,
+                width: f * .48,
+                top: base - 10 * k,
+                height: 20 * k,
+                child: const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: RadialGradient(
+                      colors: [Color(0xCC000000), Color(0x00000000)],
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: f * .05,
+                width: f * .52,
+                top: _carTop * k,
+                height: base - _carTop * k + 2,
+                child: vehicle,
+              ),
+            ],
+            Positioned(
+              left: 40 * k,
+              top: 34 * k,
+              child: _BayNumber(no: no, k: k),
             ),
+            if (narrow)
+              Padding(
+                padding: EdgeInsets.fromLTRB(10, h * .84, 10, 18),
+                child: plaque,
+              )
+            else
+              Padding(
+                padding: EdgeInsets.fromLTRB(plaqueLeft, 14 * k + 4, 10, 14),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    // The floor below the painted lines is trimmed.
+                    minHeight: h * .86 - 28,
+                    maxWidth: math.max(420, w * .42),
+                  ),
+                  child: Align(alignment: Alignment.topLeft, child: plaque),
+                ),
+              ),
           ],
         ),
       );
@@ -518,7 +600,8 @@ class SpecPlaque extends StatelessWidget {
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final brand = Logos.forCar(car.logo, car.make);
-    final prog = carProgress(
+    final prog = restorationProgress(
+      car,
       st.wishOf(car.id),
       st.budgetOf(car.id),
       st.costsOf(car.id),
@@ -612,8 +695,19 @@ class SpecPlaque extends StatelessWidget {
                     ],
                   ),
                 ),
+              if (car.km != null) Text('${nf(car.km)} km', style: meta),
+              const SizedBox(height: 7),
+              Text(
+                progressText(prog),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: prog.total == 0 ? GC.meta : GC.text,
+                  fontSize: 11.5,
+                ),
+              ),
               if (prog.total > 0) ...[
-                const SizedBox(height: 7),
+                const SizedBox(height: 4),
                 Row(
                   children: [
                     Expanded(
@@ -625,15 +719,6 @@ class SpecPlaque extends StatelessWidget {
                           color: GC.green,
                           backgroundColor: const Color(0xFF4A4D52),
                         ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      '${(prog.frac * 100).round()}%',
-                      style: const TextStyle(
-                        color: GC.text,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ],

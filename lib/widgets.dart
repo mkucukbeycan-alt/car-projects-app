@@ -197,7 +197,14 @@ class ChoiceRow extends StatelessWidget {
   final List<String> options;
   final String value;
   final ValueChanged<String> onChanged;
-  const ChoiceRow(this.options, this.value, this.onChanged, {super.key});
+  final Map<String, String> labels; // shown text for a value, if different
+  const ChoiceRow(
+    this.options,
+    this.value,
+    this.onChanged, {
+    super.key,
+    this.labels = const {},
+  });
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 12),
@@ -207,7 +214,7 @@ class ChoiceRow extends StatelessWidget {
       children: [
         for (final o in options)
           ChoiceChip(
-            label: Text(o),
+            label: Text(labels[o] ?? o),
             selected: o == value,
             onSelected: (_) => onChanged(o),
           ),

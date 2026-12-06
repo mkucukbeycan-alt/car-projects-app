@@ -17,6 +17,7 @@ import '../systems.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'notebook.dart' show PasteRecordPage;
+import 'part_record.dart';
 
 Color confidenceColor(String c) => switch (c) {
   'Confirmed' => PL.green,
@@ -158,10 +159,52 @@ class BuildTab extends StatefulWidget {
   State<BuildTab> createState() => _BuildTabState();
 }
 
+/// What the stat boxes filter by.
+enum _View { all, changed, confirmed, off }
+
 class _BuildTabState extends State<BuildTab> {
   String q = '';
-  String? sys; // null = all systems
-  late bool offOnly = widget.offOnly;
+  String? sys; // wide screens: the system on the right; null = first
+  late _View view = widget.offOnly ? _View.off : _View.all;
+
+  bool _inView(BuildItem b) => switch (view) {
+    _View.all => true,
+    _View.changed => b.changed,
+    _View.confirmed => b.confidence == 'Confirmed',
+    _View.off => b.isOff,
+  };
+
+  void _imports(BuildContext context, Car car, int inbox) =>
+      showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        builder: (c) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.content_paste),
+                title: const Text('Paste a table'),
+                subtitle: const Text('Component, numbers, maker, confidence'),
+                onTap: () {
+                  Navigator.pop(c);
+                  openPage(context, PasteBuildPage(car: car));
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.description_outlined),
+                title: const Text('Paste a whole record'),
+                subtitle: const Text('From a ChatGPT, Gemini or Claude chat'),
+                onTap: () {
+                  Navigator.pop(c);
+                  openPage(context, PasteRecordPage(car: car));
+                },
+              ),
+              const SizedBox(height: 12),
+            ],
+          ),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -172,8 +215,7 @@ class _BuildTabState extends State<BuildTab> {
     int n(bool Function(BuildItem) f) => items.where(f).length;
     final words = q.toLowerCase().split(RegExp(r'\s+'))..remove('');
     final shown = items.where((b) {
-      if (sys != null && !b.inSystem(sys!)) return false;
-      if (offOnly && b.place == 'Fitted') return false;
+      if (!_inView(b)) return false;
       final hay =
           '${b.name} ${b.unit} ${b.number} ${b.note} ${b.origin} '
                   '${b.where} ${b.system} ${b.also.join(' ')} '
@@ -187,113 +229,275 @@ class _BuildTabState extends State<BuildTab> {
         bySys.putIfAbsent(x, () => []).add(b);
       }
     }
-    final open = q.isNotEmpty || sys != null || offOnly;
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 96),
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-          child: Wrap(
-            spacing: 22,
-            runSpacing: 10,
-            children: [
-              Stat('${items.length}', 'Parts'),
-              Stat('${n((b) => b.changed)}', 'Not original', color: PL.orange),
-              Stat(
-                '${n((b) => b.confidence == 'Confirmed')}',
-                'Confirmed',
-                color: PL.green,
-              ),
-              Stat(
-                '${n((b) => b.place != 'Fitted')}',
-                'Off the car',
-                color: PL.yellow,
-              ),
-            ],
+    final filtering = q.isNotEmpty || view != _View.all;
+    Widget stat(int v, String label, Color colour, _View me) => Expanded(
+      child: Material(
+        color: view == me && me != _View.all ? PL.surface2 : PL.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+          side: BorderSide(
+            color: view == me && me != _View.all ? colour : Colors.transparent,
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
-          child: TextField(
-            decoration: const InputDecoration(
-              prefixIcon: Icon(Icons.search),
-              hintText: 'Find a part, number or note',
-              isDense: true,
-            ),
-            onChanged: (v) => setState(() => q = v),
-          ),
-        ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-          child: Row(
-            children: [
-              for (final s in systems)
-                if (items.any((b) => b.inSystem(s)))
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: FilterChip(
-                      avatar: Icon(systemIcons[s], size: 16),
-                      label: Text('$s ${n((b) => b.inSystem(s))}'),
-                      selected: sys == s,
-                      onSelected: (_) =>
-                          setState(() => sys = sys == s ? null : s),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => setState(() => view = view == me ? _View.all : me),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                FittedBox(
+                  child: Text(
+                    '$v',
+                    style: TextStyle(
+                      fontSize: 30,
+                      fontWeight: FontWeight.w500,
+                      color: colour,
                     ),
                   ),
-              FilterChip(
-                label: const Text('Off the car'),
-                selected: offOnly,
-                onSelected: (v) => setState(() => offOnly = v),
-              ),
-            ],
-          ),
-        ),
-        for (final s in systems)
-          if (bySys[s] case final list?)
-            ExpansionTile(
-              key: PageStorageKey('sys-$s-$open'),
-              initiallyExpanded: open,
-              leading: Icon(systemIcons[s]),
-              title: Text(s),
-              trailing: Text(
-                '${list.length}',
-                style: const TextStyle(color: PL.muted),
-              ),
-              children: [for (final b in list) _BuildTile(car: car, item: b)],
+                ),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: PL.muted, fontSize: 13),
+                ),
+              ],
             ),
-        if (items.isNotEmpty && shown.isEmpty) const Empty('Nothing matches.'),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 16, 12, 0),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              OutlinedButton.icon(
-                icon: const Icon(Icons.photo_library_outlined),
-                label: Text('Photo inbox ($inbox)'),
-                onPressed: () => openPage(context, PhotoInbox(car: car)),
-              ),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.content_paste),
-                label: const Text('Paste a table'),
-                onPressed: () => openPage(context, PasteBuildPage(car: car)),
-              ),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.description_outlined),
-                label: const Text('Paste a whole record'),
-                onPressed: () => openPage(context, PasteRecordPage(car: car)),
-              ),
-            ],
           ),
         ),
-        if (items.isEmpty)
-          const Empty(
-            'No parts yet. Add parts with the + button, or paste a '
-            'table (component, numbers, original or changed, confidence).',
+      ),
+    );
+    final head = [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+        child: Row(
+          children: [
+            stat(items.length, 'Total parts', PL.text, _View.all),
+            const SizedBox(width: 8),
+            stat(n((b) => b.changed), 'Non-original', PL.orange, _View.changed),
+            const SizedBox(width: 8),
+            stat(
+              n((b) => b.confidence == 'Confirmed'),
+              'Confirmed',
+              PL.green,
+              _View.confirmed,
+            ),
+            const SizedBox(width: 8),
+            stat(n((b) => b.isOff), 'Off the car', PL.yellow, _View.off),
+          ],
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+        child: TextField(
+          decoration: InputDecoration(
+            prefixIcon: const Icon(Icons.search),
+            hintText: 'Find a part, number or note',
+            isDense: true,
+            suffixIcon: view == _View.all
+                ? null
+                : InputChip(
+                    label: Text(switch (view) {
+                      _View.changed => 'Non-original',
+                      _View.confirmed => 'Confirmed',
+                      _View.off => 'Off the car',
+                      _View.all => '',
+                    }),
+                    onDeleted: () => setState(() => view = _View.all),
+                  ),
           ),
-      ],
+          onChanged: (v) => setState(() => q = v),
+        ),
+      ),
+    ];
+    final foot = Padding(
+      padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
+      child: Wrap(
+        spacing: 4,
+        children: [
+          TextButton.icon(
+            icon: const Icon(Icons.upload_outlined, size: 18),
+            label: const Text('Import records'),
+            style: TextButton.styleFrom(foregroundColor: PL.muted),
+            onPressed: () => _imports(context, car, inbox),
+          ),
+          if (inbox > 0)
+            TextButton.icon(
+              icon: const Icon(Icons.photo_library_outlined, size: 18),
+              label: Text('Untagged photos ($inbox)'),
+              onPressed: () => openPage(context, PhotoInbox(car: car)),
+            ),
+        ],
+      ),
+    );
+    final empty = items.isEmpty
+        ? const Empty(
+            'No parts yet. Add parts with the + button, or import a table '
+            'or a whole record.',
+          )
+        : shown.isEmpty
+        ? const Empty('Nothing matches.')
+        : null;
+
+    return LayoutBuilder(
+      builder: (context, box) {
+        if (box.maxWidth >= 760) {
+          final present = [
+            for (final x in systems)
+              if (bySys[x] != null) x,
+          ];
+          final cur = sys != null && present.contains(sys)
+              ? sys!
+              : present.firstOrNull;
+          final list = cur == null ? const <BuildItem>[] : bySys[cur]!;
+          return ListView(
+            padding: const EdgeInsets.only(bottom: 96),
+            children: [
+              ...head,
+              ?empty,
+              if (cur != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: box.maxWidth * .34,
+                        child: Column(
+                          children: [
+                            for (final x in present)
+                              _SystemRow(
+                                system: x,
+                                count: bySys[x]!.length,
+                                selected: x == cur,
+                                onTap: () => setState(() => sys = x),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(2, 4, 2, 8),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      cur,
+                                      style: const TextStyle(
+                                        fontSize: 24,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    '${list.length} record'
+                                    '${list.length == 1 ? '' : 's'}',
+                                    style: const TextStyle(color: PL.muted),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            for (final b in list)
+                              Card(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                child: _BuildTile(car: car, item: b),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              const Divider(height: 28),
+              foot,
+            ],
+          );
+        }
+        return ListView(
+          padding: const EdgeInsets.only(bottom: 96),
+          children: [
+            ...head,
+            ?empty,
+            for (final x in systems)
+              if (bySys[x] case final list?)
+                Card(
+                  margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+                  clipBehavior: Clip.antiAlias,
+                  child: ExpansionTile(
+                    key: PageStorageKey('sys-$x-$filtering'),
+                    initiallyExpanded: filtering,
+                    shape: const Border(),
+                    leading: Icon(systemIcons[x]),
+                    title: Text(x),
+                    trailing: Text(
+                      '${list.length}',
+                      style: const TextStyle(color: PL.muted),
+                    ),
+                    children: [
+                      for (final b in list) _BuildTile(car: car, item: b),
+                    ],
+                  ),
+                ),
+            foot,
+          ],
+        );
+      },
     );
   }
+}
+
+/// A system in the left column of the wide build sheet.
+class _SystemRow extends StatelessWidget {
+  final String system;
+  final int count;
+  final bool selected;
+  final VoidCallback onTap;
+  const _SystemRow({
+    required this.system,
+    required this.count,
+    required this.selected,
+    required this.onTap,
+  });
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Material(
+      color: selected ? PL.surface : PL.surface2,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          child: Row(
+            children: [
+              Icon(
+                systemIcons[system],
+                size: 20,
+                color: selected ? PL.red : PL.muted,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  system,
+                  style: TextStyle(
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+                  ),
+                ),
+              ),
+              Text('$count', style: const TextStyle(color: PL.muted)),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class _BuildTile extends StatelessWidget {
@@ -307,7 +511,7 @@ class _BuildTile extends StatelessWidget {
     final ph = st.photosOfItem(car.id, item.id);
     final best = ph.where((p) => _isId(p)).firstOrNull ?? ph.firstOrNull;
     return ListTile(
-      onTap: () => openPage(context, BuildItemPage(car: car, item: item)),
+      onTap: () => openPage(context, PartRecordPage(car: car, itemId: item.id)),
       onLongPress: () => quickPlace(context, car, item),
       leading: best == null
           ? Container(
@@ -322,19 +526,79 @@ class _BuildTile extends StatelessWidget {
             )
           : PhotoTile(best, size: 48),
       title: Text(item.name),
-      subtitle: Text(
-        [
-          if (item.unit.isNotEmpty) item.unit,
-          if (item.number.isNotEmpty) item.number,
-          item.origin,
-          if (item.place != 'Fitted') item.where,
-          if (ph.isNotEmpty) '${ph.length} photo${ph.length == 1 ? '' : 's'}',
-        ].join(' · '),
-        style: TextStyle(fontSize: 12, color: originColor(item)),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (item.brand.isNotEmpty || item.number.isNotEmpty)
+            Text(
+              [
+                if (item.brand.isNotEmpty) item.brand,
+                if (item.number.isNotEmpty) item.number,
+              ].join(' · '),
+              style: const TextStyle(fontSize: 13, color: PL.text),
+            ),
+          const SizedBox(height: 4),
+          PartBadges(item, photos: ph.length),
+        ],
       ),
-      trailing: Pill(item.confidence, confidenceColor(item.confidence)),
+      isThreeLine: true,
+      trailing: const Icon(Icons.chevron_right, color: PL.muted),
     );
   }
+}
+
+/// Colour of an installation status.
+Color installColor(String s) => switch (s) {
+  'Installed' => PL.green,
+  'Spare' || 'Ordered' => PL.yellow,
+  'Planned' => PL.muted,
+  _ => PL.orange,
+};
+
+/// The three independent attributes of a part, side by side:
+/// installation, originality and verification (+ photo count).
+class PartBadges extends StatelessWidget {
+  final BuildItem b;
+  final int photos;
+  const PartBadges(this.b, {super.key, this.photos = 0});
+  @override
+  Widget build(BuildContext context) {
+    final inst = b.installStatus;
+    return Wrap(
+      spacing: 10,
+      runSpacing: 2,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        _badge(
+          inst == 'Installed'
+              ? Icons.check_circle_outline
+              : Icons.circle_outlined,
+          inst,
+          installColor(inst),
+        ),
+        _badge(
+          b.changed ? Icons.build_circle_outlined : Icons.verified_outlined,
+          b.originality,
+          originColor(b),
+        ),
+        _badge(
+          b.confidence == 'Confirmed' ? Icons.task_alt : Icons.help_outline,
+          b.confidence,
+          confidenceColor(b.confidence),
+        ),
+        if (photos > 0) _badge(Icons.photo_outlined, '$photos', PL.muted),
+      ],
+    );
+  }
+
+  Widget _badge(IconData i, String t, Color c) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Icon(i, size: 14, color: c),
+      const SizedBox(width: 3),
+      Text(t, style: TextStyle(fontSize: 12.5, color: c)),
+    ],
+  );
 }
 
 // ---------------- one item ----------------
@@ -355,6 +619,12 @@ Map<String, dynamic> buildData(BuildItem b) => {
   'photoRefs': b.photoRefs,
   'src': b.src,
   'ord': b.ord,
+  'also': b.also,
+  'brand': b.brand,
+  'position': b.position,
+  'fittedOn': b.fittedOn,
+  'removedOn': b.removedOn,
+  'catRef': b.catRef,
 };
 
 /// Long press on a part: move it on or off the car without opening it.
@@ -419,6 +689,7 @@ Future<void> replacePart(BuildContext context, Car car, BuildItem b) async {
     ...buildData(b),
     'place': 'Off the car',
     'fate': fate,
+    'removedOn': today,
     'note': [
       b.note,
       'Removed $today, replaced.',
@@ -434,6 +705,8 @@ Future<void> replacePart(BuildContext context, Car car, BuildItem b) async {
         'name': b.name,
         'place': 'Fitted',
         'confidence': 'Confirmed',
+        'position': b.position,
+        'fittedOn': today,
         'note': 'Fitted $today, replacing the old one (now $fate).',
       },
     ),
@@ -465,6 +738,11 @@ class _BuildItemPageState extends State<BuildItemPage> {
   late String confidence = t?.confidence ?? 'Unknown';
   late String place = t?.place ?? 'Fitted';
   late String fate = t?.fate ?? '';
+  late final brand = TextEditingController(text: t?.brand ?? '');
+  late final position = TextEditingController(text: t?.position ?? '');
+  late final catRef = TextEditingController(text: t?.catRef ?? '');
+  late String fittedOn = t?.fittedOn ?? '';
+  late String removedOn = t?.removedOn ?? '';
   String? id;
 
   @override
@@ -487,11 +765,16 @@ class _BuildItemPageState extends State<BuildItemPage> {
     'origin': '',
     'confidence': confidence,
     'place': place,
-    'fate': place == 'Fitted' ? '' : fate,
+    'fate': place == 'Off the car' ? fate : '',
     'note': note.text.trim(),
     'photoRefs': refs.text.trim(),
     'src': b?.src ?? '',
     'ord': b?.ord ?? DateTime.now().millisecondsSinceEpoch,
+    'brand': brand.text.trim(),
+    'position': position.text.trim(),
+    'fittedOn': fittedOn,
+    'removedOn': removedOn,
+    'catRef': catRef.text.trim(),
   };
 
   /// Saves and returns the id (new items get one on first save).
@@ -566,14 +849,51 @@ class _BuildItemPageState extends State<BuildItemPage> {
           if (units.isNotEmpty)
             ChoiceRow(units, unit.text, (u) => setState(() => unit.text = u)),
           tf(number, 'Casting / part numbers', lines: 2),
-          const Text('Who made it'),
+          tf(brand, 'Manufacturer (optional)', help: 'e.g. Bilstein, Porsche'),
+          tf(position, 'Position (optional)', help: 'e.g. Front left'),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final (label, value, set) in [
+                ('Installed', fittedOn, (String v) => fittedOn = v),
+                ('Removed', removedOn, (String v) => removedOn = v),
+              ])
+                InputChip(
+                  avatar: const Icon(Icons.event, size: 16),
+                  label: Text(
+                    value.isEmpty ? '$label: no date' : '$label ${fmtD(value)}',
+                  ),
+                  onPressed: () async {
+                    final p = await pickDate(context, value);
+                    if (p != null) setState(() => set(p));
+                  },
+                  onDeleted: value.isEmpty
+                      ? null
+                      : () => setState(() => set('')),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          tf(
+            catRef,
+            'Catalogue reference (optional)',
+            help: 'e.g. PET 104-05 item 12, or a link',
+          ),
+          const Text('Originality'),
           const SizedBox(height: 6),
-          ChoiceRow(buildMakers, maker, (v) => setState(() => maker = v)),
+          ChoiceRow(
+            buildMakers,
+            maker,
+            (v) => setState(() => maker = v),
+            labels: makerLabels,
+          ),
           const Padding(
             padding: EdgeInsets.only(bottom: 12),
             child: Text(
-              "Original: the car's own factory part. Genuine: a maker's part, "
-              'but not the one the car came with (e.g. a used Porsche motor).',
+              "Factory original: the car's own factory part. OEM replacement: "
+              "a maker's part, but not the one the car came with (e.g. a used "
+              'Porsche motor).',
               style: TextStyle(color: PL.muted, fontSize: 12),
             ),
           ),
@@ -595,7 +915,7 @@ class _BuildItemPageState extends State<BuildItemPage> {
               ],
             ),
           ),
-          const Text('How sure'),
+          const Text('Verification'),
           const SizedBox(height: 6),
           ChoiceRow(
             confidences,
@@ -611,10 +931,18 @@ class _BuildItemPageState extends State<BuildItemPage> {
                 style: TextStyle(color: PL.yellow, fontSize: 12),
               ),
             ),
-          const Text('Where it is'),
+          const Text('Installation status'),
           const SizedBox(height: 6),
-          ChoiceRow(buildWhere, place, (v) => setState(() => place = v)),
-          if (place != 'Fitted') ...[
+          ChoiceRow(
+            buildWhere,
+            place,
+            (v) => setState(() => place = v),
+            labels: const {
+              'Fitted': 'Installed',
+              'Off the car': 'Removed / spare',
+            },
+          ),
+          if (place == 'Off the car') ...[
             const Text('What happens to it'),
             const SizedBox(height: 6),
             ChoiceRow(buildFates, fate, (v) => setState(() => fate = v)),
