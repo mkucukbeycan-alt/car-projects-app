@@ -1,5 +1,6 @@
 // Records kept in Firestore under users/{uid}/garage/{carId}. Field names
 // follow the diecast app where they mean the same thing (tarih, tutar, pb).
+import 'systems.dart';
 
 /// Where a car is now.
 enum CarStatus {
@@ -442,6 +443,7 @@ class BuildItem {
   final String photoRefs; // photo file names from elsewhere, e.g. OneDrive
   final String src;
   final num ord;
+  final String system; // one of systems: picked, or guessed from unit/name
 
   BuildItem._(
     this.id,
@@ -459,7 +461,10 @@ class BuildItem {
        note = _s(m['note']),
        photoRefs = _s(m['photoRefs']),
        src = _s(m['src']),
-       ord = (m['ord'] as num?) ?? 0;
+       ord = (m['ord'] as num?) ?? 0,
+       system = systems.contains(_s(m['system']))
+           ? _s(m['system'])
+           : systemOf(_s(m['unit']), _s(m['name']));
 
   factory BuildItem(String id, Map<String, dynamic> m) {
     final old = _s(m['origin']);
@@ -518,6 +523,7 @@ const photoRoles = [
   'Overall',
   'ID / number',
   'Before',
+  'Progress',
   'After',
   'Fitted',
   'Problem',
@@ -541,9 +547,12 @@ class CarPhoto {
       role = photoRoles.contains(_s(m['role'])) ? _s(m['role']) : 'Overall',
       tarih = _s(m['tarih']),
       caption = _s(m['caption']),
-      items = _l(m['items']);
+      items = _l(m['items']),
+      system = systems.contains(_s(m['system'])) ? _s(m['system']) : '';
 
-  bool get inInbox => items.isEmpty;
+  final String system; // one of systems, or '' when not picked
+
+  bool get inInbox => items.isEmpty && system.isEmpty && caption.isEmpty;
 }
 
 const noteKinds = ['Decision', 'Diagnostic', 'Question', 'Change', 'Note'];
@@ -580,7 +589,12 @@ class NoteEntry {
           ? _s(m['status'])
           : 'Settled',
       from = _s(m['from']),
-      src = _s(m['src']);
+      src = _s(m['src']),
+      system = systems.contains(_s(m['system']))
+          ? _s(m['system'])
+          : systemOf(_s(m['group']), _s(m['title']));
+
+  final String system; // one of systems: picked, or guessed from group/title
 
   bool get open => status == 'Open';
 }

@@ -1,0 +1,136 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:carprojects/models.dart';
+import 'package:carprojects/screens/build_sheet.dart';
+import 'package:carprojects/screens/car_page.dart';
+import 'package:carprojects/screens/cars.dart';
+import 'package:carprojects/screens/photos_tab.dart';
+import 'package:carprojects/store.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+class _Db implements FirebaseFirestore {
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
+}
+
+Store _store() {
+  final st = Store('u', db: _Db());
+  st.carsLoaded = true;
+  st.cars = [
+    Car('c1', {
+      'name': 'Porsche 997.1 Carrera 4S Cabrio',
+      'make': 'Porsche',
+      'model': '997 C4S Cabriolet',
+      'year': 2007,
+      'color': 'BRC metallic',
+      'km': 95000,
+      'currency': 'EUR',
+    }),
+    Car('c2', {'name': "74' Mustang II", 'make': 'Ford', 'year': 1974}),
+  ];
+  st.build['c1'] = [
+    BuildItem('b1', {
+      'name': 'Steering wheel',
+      'maker': 'Aftermarket',
+      'tags': ['Upgrade'],
+      'confidence': 'Confirmed',
+    }),
+    BuildItem('b2', {
+      'name': 'Side markers',
+      'unit': 'Body',
+      'place': 'Spare',
+      'origin': 'Original',
+    }),
+    BuildItem('b3', {'name': 'Engine mounts', 'number': '997.375.049.06'}),
+  ];
+  st.photos['c1'] = [
+    CarPhoto('p1', {
+      'url': '',
+      'role': 'Before',
+      'tarih': '2026-05-01',
+      'items': ['b3'],
+    }),
+    CarPhoto('p2', {
+      'url': '',
+      'role': 'After',
+      'tarih': '2026-11-01',
+      'system': 'Body & paint',
+    }),
+  ];
+  st.wish['c1'] = [
+    WishItem('w1', {'title': 'AOS', 'status': 'Done'}),
+    WishItem('w2', {'title': 'Battery drain', 'must': true}),
+  ];
+  return st;
+}
+
+Future<void> _show(WidgetTester t, Store st, Widget page) async {
+  await t.binding.setSurfaceSize(const Size(420, 900));
+  await t.pumpWidget(
+    StoreScope(
+      store: st,
+      child: MaterialApp(home: page),
+    ),
+  );
+  await t.pump();
+}
+
+void main() {
+  testWidgets('garage home shows bays and shelves', (t) async {
+    final st = _store();
+    await _show(t, st, const CarsPage());
+    expect(t.takeException(), isNull);
+    expect(
+      find.text('2007 · Porsche · 997 C4S Cabriolet · BRC metallic'),
+      findsOneWidget,
+    );
+    expect(find.text('Park a car'), findsOneWidget);
+    await t.scrollUntilVisible(find.text('Library'), 200);
+    expect(find.text('Tools & supplies'), findsOneWidget);
+  });
+
+  testWidgets('every car tab opens', (t) async {
+    final st = _store();
+    await _show(t, st, const CarPage(carId: 'c1'));
+    expect(t.takeException(), isNull);
+    expect(find.textContaining('50% · 1 of 2'), findsOneWidget);
+    for (final tab in ['Parts (3)', 'Photos (2)', 'Log', 'Money']) {
+      await t.tap(find.text(tab));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull, reason: tab);
+    }
+    // Log sub-views.
+    await t.tap(find.text('Log'));
+    await t.pumpAndSettle();
+    for (final s in ['Notebook (0)', 'Jobs (0)', 'Maintenance (0)']) {
+      await t.tap(find.text(s));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull, reason: s);
+    }
+  });
+
+  testWidgets('parts tab groups by system and finds by number', (t) async {
+    final st = _store();
+    await _show(t, st, Scaffold(body: BuildTab(car: st.cars.first)));
+    expect(find.text('Interior'), findsWidgets); // steering wheel
+    expect(find.text('Engine'), findsWidgets);
+    await t.enterText(find.byType(TextField).first, '375.049');
+    await t.pumpAndSettle();
+    expect(find.text('Engine mounts'), findsOneWidget);
+    expect(find.text('Steering wheel'), findsNothing);
+  });
+
+  testWidgets('part editor, photo page and photos tab open', (t) async {
+    final st = _store();
+    final car = st.cars.first;
+    for (final page in <Widget>[
+      BuildItemPage(car: car, item: st.buildOf('c1').first),
+      BuildItemPage(car: car, preset: {'name': 'Side markers', 'unit': 'Body'}),
+      PhotoPage(car: car, photo: st.photosOf('c1').first),
+      Scaffold(body: PhotosTab(car: car)),
+    ]) {
+      await _show(t, st, page);
+      expect(t.takeException(), isNull, reason: '${page.runtimeType}');
+    }
+  });
+}

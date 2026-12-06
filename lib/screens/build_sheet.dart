@@ -11,6 +11,7 @@ import '../models.dart';
 import '../net_photo.dart';
 import '../photos.dart';
 import '../store.dart';
+import '../systems.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'notebook.dart' show PasteRecordPage;
@@ -30,15 +31,30 @@ Color originColor(BuildItem b) => b.tags.contains('Upgrade')
         _ => PL.muted,
       };
 
-/// Picks a photo, uploads it and files it under [items] (inbox if empty).
+/// Everything stored for a photo, to save it again with a few changes.
+Map<String, dynamic> photoData(CarPhoto p) => {
+  'url': p.url,
+  'thumb': p.thumb,
+  'role': p.role,
+  'tarih': p.tarih,
+  'caption': p.caption,
+  'system': p.system,
+  'items': p.items,
+};
+
+/// Picks a photo, uploads it and files it under [items] (inbox if nothing
+/// says what it is).
 Future<void> addPhoto(
   BuildContext context,
   Store st,
   Car car, {
   List<String> items = const [],
   String role = 'Overall',
+  String system = '',
+  String caption = '',
+  bool camera = false,
 }) async {
-  final bytes = await pickPhoto(context);
+  final bytes = await pickPhoto(context, camera: camera);
   if (bytes == null || !context.mounted) return;
   snack(context, 'Uploading…');
   try {
@@ -48,6 +64,8 @@ Future<void> addPhoto(
       'thumb': thumb,
       'role': role,
       'tarih': todayStr(),
+      'system': system,
+      'caption': caption,
       'items': items,
     });
     if (context.mounted) snack(context, 'Photo saved');
@@ -95,20 +113,40 @@ class PhotoTile extends StatelessWidget {
 
 // ---------------- the tab ----------------
 
-class BuildTab extends StatelessWidget {
+class BuildTab extends StatefulWidget {
   final Car car;
   const BuildTab({super.key, required this.car});
+  @override
+  State<BuildTab> createState() => _BuildTabState();
+}
+
+class _BuildTabState extends State<BuildTab> {
+  String q = '';
+  String? sys; // null = all systems
+  bool offOnly = false;
 
   @override
   Widget build(BuildContext context) {
+    final car = widget.car;
     final st = StoreScope.of(context);
     final items = st.buildOf(car.id);
     final inbox = st.photosOf(car.id).where((p) => p.inInbox).length;
     int n(bool Function(BuildItem) f) => items.where(f).length;
-    final units = <String, List<BuildItem>>{};
-    for (final b in items) {
-      units.putIfAbsent(b.unit.isEmpty ? 'Other' : b.unit, () => []).add(b);
+    final words = q.toLowerCase().split(RegExp(r'\s+'))..remove('');
+    final shown = items.where((b) {
+      if (sys != null && b.system != sys) return false;
+      if (offOnly && b.place == 'Fitted') return false;
+      final hay =
+          '${b.name} ${b.unit} ${b.number} ${b.note} ${b.origin} '
+                  '${b.where} ${b.system}'
+              .toLowerCase();
+      return words.every(hay.contains);
+    }).toList();
+    final bySys = <String, List<BuildItem>>{};
+    for (final b in shown) {
+      bySys.putIfAbsent(b.system, () => []).add(b);
     }
+    final open = q.isNotEmpty || sys != null || offOnly;
     return ListView(
       padding: const EdgeInsets.only(bottom: 96),
       children: [
@@ -118,7 +156,7 @@ class BuildTab extends StatelessWidget {
             spacing: 22,
             runSpacing: 10,
             children: [
-              Stat('${items.length}', 'Items'),
+              Stat('${items.length}', 'Parts'),
               Stat('${n((b) => b.changed)}', 'Not original', color: PL.orange),
               Stat(
                 '${n((b) => b.confidence == 'Confirmed')}',
@@ -126,17 +164,68 @@ class BuildTab extends StatelessWidget {
                 color: PL.green,
               ),
               Stat(
-                '${n((b) => b.confidence == 'Hypothesis')}',
-                'To confirm',
+                '${n((b) => b.place != 'Fitted')}',
+                'Off the car',
                 color: PL.yellow,
               ),
             ],
           ),
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+          child: TextField(
+            decoration: const InputDecoration(
+              prefixIcon: Icon(Icons.search),
+              hintText: 'Find a part, number or note',
+              isDense: true,
+            ),
+            onChanged: (v) => setState(() => q = v),
+          ),
+        ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+          child: Row(
+            children: [
+              for (final s in systems)
+                if (items.any((b) => b.system == s))
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: FilterChip(
+                      avatar: Icon(systemIcons[s], size: 16),
+                      label: Text('$s ${n((b) => b.system == s)}'),
+                      selected: sys == s,
+                      onSelected: (_) =>
+                          setState(() => sys = sys == s ? null : s),
+                    ),
+                  ),
+              FilterChip(
+                label: const Text('Off the car'),
+                selected: offOnly,
+                onSelected: (v) => setState(() => offOnly = v),
+              ),
+            ],
+          ),
+        ),
+        for (final s in systems)
+          if (bySys[s] case final list?)
+            ExpansionTile(
+              key: PageStorageKey('sys-$s-$open'),
+              initiallyExpanded: open,
+              leading: Icon(systemIcons[s]),
+              title: Text(s),
+              trailing: Text(
+                '${list.length}',
+                style: const TextStyle(color: PL.muted),
+              ),
+              children: [for (final b in list) _BuildTile(car: car, item: b)],
+            ),
+        if (items.isNotEmpty && shown.isEmpty) const Empty('Nothing matches.'),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 16, 12, 0),
           child: Wrap(
             spacing: 8,
+            runSpacing: 8,
             children: [
               OutlinedButton.icon(
                 icon: const Icon(Icons.photo_library_outlined),
@@ -156,13 +245,9 @@ class BuildTab extends StatelessWidget {
             ],
           ),
         ),
-        for (final u in units.entries) ...[
-          SectionTitle(u.key),
-          for (final b in u.value) _BuildTile(car: car, item: b),
-        ],
         if (items.isEmpty)
           const Empty(
-            'No build sheet yet. Add parts with the + button, or paste a '
+            'No parts yet. Add parts with the + button, or paste a '
             'table (component, numbers, original or changed, confidence).',
           ),
       ],
@@ -183,6 +268,7 @@ class _BuildTile extends StatelessWidget {
         ph.where((p) => p.role == 'ID / number').firstOrNull ?? ph.firstOrNull;
     return ListTile(
       onTap: () => openPage(context, BuildItemPage(car: car, item: item)),
+      onLongPress: () => quickPlace(context, car, item),
       leading: best == null
           ? Container(
               width: 48,
@@ -198,6 +284,7 @@ class _BuildTile extends StatelessWidget {
       title: Text(item.name),
       subtitle: Text(
         [
+          if (item.unit.isNotEmpty) item.unit,
           if (item.number.isNotEmpty) item.number,
           item.origin,
           if (item.place != 'Fitted') item.where,
@@ -212,26 +299,131 @@ class _BuildTile extends StatelessWidget {
 
 // ---------------- one item ----------------
 
+/// Everything stored for a part, to save it again with a few changes.
+Map<String, dynamic> buildData(BuildItem b) => {
+  'unit': b.unit,
+  'name': b.name,
+  'number': b.number,
+  'system': b.system,
+  'maker': b.maker,
+  'tags': b.tags,
+  'origin': '',
+  'confidence': b.confidence,
+  'place': b.place,
+  'fate': b.fate,
+  'note': b.note,
+  'photoRefs': b.photoRefs,
+  'src': b.src,
+  'ord': b.ord,
+};
+
+/// Long press on a part: move it on or off the car without opening it.
+Future<void> quickPlace(BuildContext context, Car car, BuildItem b) async {
+  final st = StoreScope.of(context);
+  final pick = await showModalBottomSheet<String>(
+    context: context,
+    builder: (c) => SafeArea(
+      child: ListView(
+        shrinkWrap: true,
+        children: [
+          ListTile(title: Text(b.name, style: PL.heading(18))),
+          for (final o in ['Fitted', ...buildFates])
+            ListTile(
+              leading: Icon(
+                o == b.where || o == b.fate
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_off,
+              ),
+              title: Text(o == 'Fitted' ? 'Fitted' : 'Off the car: $o'),
+              onTap: () => Navigator.pop(c, o),
+            ),
+          if (b.place == 'Fitted')
+            ListTile(
+              leading: const Icon(Icons.swap_horiz),
+              title: const Text('Replace with a new part…'),
+              onTap: () => Navigator.pop(c, 'replace'),
+            ),
+        ],
+      ),
+    ),
+  );
+  if (pick == null || !context.mounted) return;
+  if (pick == 'replace') return replacePart(context, car, b);
+  st.saveBuild(car.id, {
+    ...buildData(b),
+    'place': pick == 'Fitted' ? 'Fitted' : 'Off the car',
+    'fate': pick == 'Fitted' ? '' : pick,
+  }, id: b.id);
+}
+
+/// The old part goes off the car (kept, for sale or gone) and a new line
+/// opens for what replaced it, in the same system and unit.
+Future<void> replacePart(BuildContext context, Car car, BuildItem b) async {
+  final st = StoreScope.of(context);
+  final fate = await showDialog<String>(
+    context: context,
+    builder: (d) => SimpleDialog(
+      title: Text('Replace ${b.name}. What happens to the old one?'),
+      children: [
+        for (final f in buildFates.skip(1))
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(d, f),
+            child: Text(f),
+          ),
+      ],
+    ),
+  );
+  if (fate == null || !context.mounted) return;
+  final today = todayStr();
+  st.saveBuild(car.id, {
+    ...buildData(b),
+    'place': 'Off the car',
+    'fate': fate,
+    'note': [
+      b.note,
+      'Removed $today, replaced.',
+    ].where((x) => x.isNotEmpty).join(' '),
+  }, id: b.id);
+  await openPage(
+    context,
+    BuildItemPage(
+      car: car,
+      preset: {
+        'unit': b.unit,
+        'system': b.system,
+        'name': b.name,
+        'place': 'Fitted',
+        'confidence': 'Confirmed',
+        'note': 'Fitted $today, replacing the old one (now $fate).',
+      },
+    ),
+  );
+}
+
 class BuildItemPage extends StatefulWidget {
   final Car car;
   final BuildItem? item;
-  const BuildItemPage({super.key, required this.car, this.item});
+  final Map<String, dynamic>? preset; // starting values for a new part
+  const BuildItemPage({super.key, required this.car, this.item, this.preset});
   @override
   State<BuildItemPage> createState() => _BuildItemPageState();
 }
 
 class _BuildItemPageState extends State<BuildItemPage> {
   late final b = widget.item;
-  late final unit = TextEditingController(text: b?.unit ?? '');
-  late final name = TextEditingController(text: b?.name ?? '');
-  late final number = TextEditingController(text: b?.number ?? '');
-  late final note = TextEditingController(text: b?.note ?? '');
-  late final refs = TextEditingController(text: b?.photoRefs ?? '');
-  late String maker = b?.maker ?? 'Not known';
-  late final Set<String> tags = {...?b?.tags};
-  late String confidence = b?.confidence ?? 'Unknown';
-  late String place = b?.place ?? 'Fitted';
-  late String fate = b?.fate ?? '';
+  late final t =
+      b ?? (widget.preset == null ? null : BuildItem('', widget.preset!));
+  late final unit = TextEditingController(text: t?.unit ?? '');
+  late final name = TextEditingController(text: t?.name ?? '');
+  late final number = TextEditingController(text: t?.number ?? '');
+  late final note = TextEditingController(text: t?.note ?? '');
+  late final refs = TextEditingController(text: t?.photoRefs ?? '');
+  late String? system = t?.system; // null = guessed from unit and name
+  late String maker = t?.maker ?? 'Not known';
+  late final Set<String> tags = {...?t?.tags};
+  late String confidence = t?.confidence ?? 'Unknown';
+  late String place = t?.place ?? 'Fitted';
+  late String fate = t?.fate ?? '';
   String? id;
 
   @override
@@ -244,6 +436,7 @@ class _BuildItemPageState extends State<BuildItemPage> {
     'unit': unit.text.trim(),
     'name': name.text.trim(),
     'number': number.text.trim(),
+    'system': system ?? systemOf(unit.text, name.text),
     'maker': maker,
     'tags': [
       for (final t in buildTags)
@@ -267,15 +460,25 @@ class _BuildItemPageState extends State<BuildItemPage> {
     final st = StoreScope.of(context);
     final car = widget.car;
     final ph = id == null ? <CarPhoto>[] : st.photosOfItem(car.id, id!);
+    final sys = system ?? systemOf(unit.text, name.text);
     final units = {
       for (final x in st.buildOf(car.id))
-        if (x.unit.isNotEmpty) x.unit,
-    }.toList();
+        if (x.unit.isNotEmpty && x.system == sys) x.unit,
+    }.take(12).toList();
     final hasId = ph.any((p) => p.role == 'ID / number');
     return Scaffold(
       appBar: AppBar(
-        title: Text(b == null ? 'New build sheet item' : 'Build sheet item'),
+        title: Text(b == null ? 'New part' : 'Part'),
         actions: [
+          if (b != null && b!.place == 'Fitted')
+            IconButton(
+              tooltip: 'Replace with a new part',
+              icon: const Icon(Icons.swap_horiz),
+              onPressed: () async {
+                await replacePart(context, car, b!);
+                if (context.mounted) Navigator.pop(context);
+              },
+            ),
           if (b != null)
             IconButton(
               tooltip: 'Delete',
@@ -291,11 +494,7 @@ class _BuildItemPageState extends State<BuildItemPage> {
                 }
                 for (final p in ph) {
                   st.saveDoc(st.photosRef(car.id), {
-                    'url': p.url,
-                    'thumb': p.thumb,
-                    'role': p.role,
-                    'tarih': p.tarih,
-                    'caption': p.caption,
+                    ...photoData(p),
                     'items': [...p.items]..remove(b!.id),
                   }, id: p.id);
                 }
@@ -308,8 +507,15 @@ class _BuildItemPageState extends State<BuildItemPage> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          tf(name, 'Part', autofocus: b == null),
-          tf(unit, 'Unit', help: 'e.g. Engine: 2.8 V6, Gearbox, Front axle'),
+          tf(name, 'Part', autofocus: t == null),
+          const Text('System'),
+          const SizedBox(height: 6),
+          ChoiceRow(systems, sys, (v) => setState(() => system = v)),
+          tf(
+            unit,
+            'Detail (optional)',
+            help: 'e.g. Engine: 2.8 V6, Front axle',
+          ),
           if (units.isNotEmpty)
             ChoiceRow(units, unit.text, (u) => setState(() => unit.text = u)),
           tf(number, 'Casting / part numbers', lines: 2),
@@ -544,14 +750,7 @@ class PhotoInbox extends StatelessWidget {
 void _toggle(Store st, Car car, CarPhoto p, String item) {
   final items = [...p.items];
   items.contains(item) ? items.remove(item) : items.add(item);
-  st.saveDoc(st.photosRef(car.id), {
-    'url': p.url,
-    'thumb': p.thumb,
-    'role': p.role,
-    'tarih': p.tarih,
-    'caption': p.caption,
-    'items': items,
-  }, id: p.id);
+  st.saveDoc(st.photosRef(car.id), {...photoData(p), 'items': items}, id: p.id);
 }
 
 class PhotoPage extends StatefulWidget {
@@ -564,16 +763,17 @@ class PhotoPage extends StatefulWidget {
 
 class _PhotoPageState extends State<PhotoPage> {
   late String role = widget.photo.role;
+  late String system = widget.photo.system;
   late final caption = TextEditingController(text: widget.photo.caption);
   late final items = {...widget.photo.items};
+  String q = '';
 
   void _save(Store st) {
     final p = widget.photo;
     st.saveDoc(st.photosRef(widget.car.id), {
-      'url': p.url,
-      'thumb': p.thumb,
+      ...photoData(p),
       'role': role,
-      'tarih': p.tarih,
+      'system': system,
       'caption': caption.text.trim(),
       'items': items.toList(),
     }, id: p.id);
@@ -611,9 +811,31 @@ class _PhotoPageState extends State<PhotoPage> {
           const Text('What it shows'),
           const SizedBox(height: 6),
           ChoiceRow(photoRoles, role, (v) => setState(() => role = v)),
-          tf(caption, 'Caption'),
+          const Text('System'),
+          const SizedBox(height: 6),
+          ChoiceRow(systems, system, (v) => setState(() => system = v)),
+          tf(caption, 'Caption', help: 'e.g. engine mounts, part numbers'),
           SectionTitle('Parts in this photo (${items.length})'),
-          for (final b in build)
+          TextField(
+            decoration: const InputDecoration(
+              prefixIcon: Icon(Icons.search),
+              hintText: 'Find a part to tag',
+              isDense: true,
+            ),
+            onChanged: (v) => setState(() => q = v.toLowerCase()),
+          ),
+          for (final b in [
+            ...build.where((b) => items.contains(b.id)),
+            ...build.where(
+              (b) =>
+                  !items.contains(b.id) &&
+                  (q.isEmpty
+                      ? system.isEmpty || b.system == system
+                      : '${b.name} ${b.unit} ${b.number}'
+                            .toLowerCase()
+                            .contains(q)),
+            ),
+          ])
             CheckboxListTile(
               value: items.contains(b.id),
               title: Text(b.name),

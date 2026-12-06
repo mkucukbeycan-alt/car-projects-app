@@ -15,6 +15,8 @@ import 'screens/cost_editor.dart';
 import 'screens/jobs.dart';
 import 'screens/maint.dart';
 import 'screens/more.dart';
+import 'screens/notebook.dart' show NoteEditor;
+import 'screens/photos_tab.dart';
 import 'screens/workshop.dart';
 import 'store.dart';
 import 'theme.dart';
@@ -177,7 +179,8 @@ class _HomeShellState extends State<HomeShell> {
       StoreScope(store: store, child: const _Tabs());
 }
 
-/// Bottom menu: Cars | Garage | + | More. Each car has its own plan. A side rail on wide screens.
+/// Bottom menu: Garage (cars and shelves) | Shelves | + | More. A side rail
+/// on wide screens.
 class _Tabs extends StatefulWidget {
   const _Tabs();
   @override
@@ -205,8 +208,8 @@ class _TabsState extends State<_Tabs> {
     final wide = MediaQuery.sizeOf(context).width >= 800;
     final body = IndexedStack(index: tab, children: _pages);
     const items = [
-      (Icons.directions_car_outlined, Icons.directions_car, 'Cars'),
-      (Icons.warehouse_outlined, Icons.warehouse, 'Garage'),
+      (Icons.garage_outlined, Icons.garage, 'Garage'),
+      (Icons.shelves, Icons.shelves, 'Shelves'),
       (Icons.add_circle_outline, Icons.add_circle, 'Add'),
       (Icons.more_horiz, Icons.more_horiz, 'More'),
     ];
@@ -266,11 +269,12 @@ Future<void> _quickAdd(BuildContext context) async {
         mainAxisSize: MainAxisSize.min,
         children: [
           for (final (k, icon, label) in const [
-            ('cost', Icons.receipt_long, 'Cost on a car'),
-            ('maint', Icons.check_circle_outline, 'Maintenance done'),
+            ('photo', Icons.add_a_photo_outlined, 'Photo of a car'),
+            ('build', Icons.fact_check_outlined, 'Part on a car'),
+            ('note', Icons.edit_note, 'Note, decision or question'),
             ('job', Icons.handyman_outlined, 'Job done'),
-            ('photo', Icons.add_a_photo_outlined, 'Quick photo of a car'),
-            ('build', Icons.fact_check_outlined, 'Build sheet part'),
+            ('maint', Icons.check_circle_outline, 'Maintenance done'),
+            ('cost', Icons.receipt_long, 'Cost on a car'),
             ('gcost', Icons.warehouse_outlined, 'Garage running cost'),
             ('shelf', Icons.inventory_2_outlined, 'Item on the shelf'),
             ('part', Icons.settings_outlined, 'Spare part'),
@@ -309,7 +313,9 @@ Future<void> _quickAdd(BuildContext context) async {
         case 'job':
           openPage(context, JobEditor(car: car));
         case 'photo':
-          await addPhoto(context, st, car);
+          await quickPhoto(context, car);
+        case 'note':
+          openPage(context, NoteEditor(car: car));
         case 'build':
           openPage(context, BuildItemPage(car: car));
         case 'maint':
