@@ -4,6 +4,8 @@ import 'package:garage_money/garage_money.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../edit.dart';
+import '../logos.dart';
+import '../photos.dart';
 import '../format.dart';
 import '../models.dart';
 import '../store.dart';
@@ -36,6 +38,47 @@ class _CarEditorState extends State<CarEditor> {
   late String saleDate = c?.saleTarih ?? '';
   late String salePb = c?.salePb ?? 'TL';
   late String currency = c?.currency ?? 'USD';
+  late String photo = c?.photo ?? '';
+  late String thumb = c?.thumb ?? '';
+  late String logo = c?.logo ?? '';
+  String? _newId;
+  bool uploading = false;
+
+  String _id(Store st) => c?.id ?? (_newId ??= st.newCarId());
+
+  Future<void> _pickPhoto() async {
+    final st = StoreScope.of(context);
+    final bytes = await pickPhoto(context);
+    if (bytes == null || !mounted) return;
+    setState(() => uploading = true);
+    try {
+      final (p, t) = await uploadCarPhoto(st.uid, _id(st), bytes);
+      if (mounted) {
+        setState(() {
+          photo = p;
+          thumb = t;
+        });
+      }
+    } catch (e) {
+      if (mounted) snack(context, 'Could not upload the photo: $e');
+    } finally {
+      if (mounted) setState(() => uploading = false);
+    }
+  }
+
+  Future<void> _pickLogo() async {
+    final got = await showDialog<String>(
+      context: context,
+      builder: (d) => _LogoPicker(current: logo),
+    );
+    if (got != null) setState(() => logo = got);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    make.addListener(() => setState(() {}));
+  }
 
   static String _pct(double v) =>
       (v * 100).toStringAsFixed(2).replaceAll(RegExp(r'\.?0+$'), '');
@@ -52,27 +95,34 @@ class _CarEditorState extends State<CarEditor> {
       return snack(context, 'Give the car a name.');
     }
     final sold = status == CarStatus.sold;
-    st.saveCar({
-      'name': name.text,
-      'make': make.text,
-      'model': model.text,
-      'year': int.tryParse(year.text.trim()),
-      'plate': plate.text,
-      'vin': vin.text,
-      'color': color.text,
-      'notes': notes.text,
-      'status': status.key,
-      'currency': currency,
-      'faiz': f / 100,
-      'stopaj': s / 100,
-      'projects': [
-        for (final p in projects.text.split(','))
-          if (p.trim().isNotEmpty) p.trim(),
-      ],
-      'saleTarih': sold ? saleDate : null,
-      'saleTutar': sold ? price.v : null,
-      'salePb': sold ? salePb : null,
-    }, id: c?.id);
+    st.saveCar(
+      {
+        'name': name.text,
+        'make': make.text,
+        'model': model.text,
+        'year': int.tryParse(year.text.trim()),
+        'plate': plate.text,
+        'vin': vin.text,
+        'color': color.text,
+        'notes': notes.text,
+        'photo': photo,
+        'thumb': thumb,
+        'logo': logo,
+        'status': status.key,
+        'currency': currency,
+        'faiz': f / 100,
+        'stopaj': s / 100,
+        'projects': [
+          for (final p in projects.text.split(','))
+            if (p.trim().isNotEmpty) p.trim(),
+        ],
+        'saleTarih': sold ? saleDate : null,
+        'saleTutar': sold ? price.v : null,
+        'salePb': sold ? salePb : null,
+      },
+      id: _id(st),
+      isNew: c == null,
+    );
     Navigator.pop(context);
   }
 
@@ -93,6 +143,65 @@ class _CarEditorState extends State<CarEditor> {
         ..pop()
         ..pop();
     }
+  }
+
+  Widget _photoRow() {
+    final brand = Logos.forCar(logo, make.text);
+    return Row(
+      children: [
+        InkWell(
+          onTap: uploading ? null : _pickPhoto,
+          borderRadius: BorderRadius.circular(10),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              CarThumb(thumb, size: 96),
+              if (uploading) const CircularProgressIndicator(),
+              if (!uploading && thumb.isEmpty)
+                const Positioned(
+                  bottom: 6,
+                  child: Text('Add photo', style: TextStyle(fontSize: 11)),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 16),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextButton.icon(
+                onPressed: uploading ? null : _pickPhoto,
+                icon: const Icon(Icons.photo_camera_outlined),
+                label: Text(thumb.isEmpty ? 'Add photo' : 'Change photo'),
+              ),
+              if (thumb.isNotEmpty)
+                TextButton.icon(
+                  onPressed: () => setState(() {
+                    photo = '';
+                    thumb = '';
+                  }),
+                  icon: const Icon(Icons.hide_image_outlined),
+                  label: const Text('Remove photo'),
+                ),
+              TextButton.icon(
+                onPressed: _pickLogo,
+                icon: brand == null
+                    ? const Icon(Icons.verified_outlined)
+                    : LogoBadge(brand, size: 24),
+                label: Text(
+                  brand == null
+                      ? 'Pick brand logo'
+                      : logo.isEmpty
+                      ? '${brand.name} (from make)'
+                      : brand.name,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 
   @override
@@ -135,6 +244,8 @@ class _CarEditorState extends State<CarEditor> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          _photoRow(),
+          const SizedBox(height: 16),
           field(name, 'Name', help: 'e.g. Mustang II Ghia'),
           Row(
             children: [
@@ -251,6 +362,69 @@ class _CarEditorState extends State<CarEditor> {
           field(notes, 'Notes', lines: 4),
         ],
       ),
+    );
+  }
+}
+
+class _LogoPicker extends StatefulWidget {
+  final String current;
+  const _LogoPicker({required this.current});
+  @override
+  State<_LogoPicker> createState() => _LogoPickerState();
+}
+
+class _LogoPickerState extends State<_LogoPicker> {
+  String q = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final list = Logos.all
+        .where(
+          (b) => q.isEmpty || b.name.toLowerCase().contains(q.toLowerCase()),
+        )
+        .toList();
+    return AlertDialog(
+      title: const Text('Brand logo'),
+      contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      content: SizedBox(
+        width: 360,
+        height: 440,
+        child: Column(
+          children: [
+            TextField(
+              autofocus: true,
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search),
+                hintText: 'Search brands',
+              ),
+              onChanged: (v) => setState(() => q = v.trim()),
+            ),
+            ListTile(
+              leading: const Icon(Icons.auto_awesome_outlined),
+              title: const Text('Automatic, from the make'),
+              selected: widget.current.isEmpty,
+              onTap: () => Navigator.pop(context, ''),
+            ),
+            Expanded(
+              child: ListView.builder(
+                itemCount: list.length,
+                itemBuilder: (_, i) => ListTile(
+                  leading: LogoBadge(list[i], size: 32),
+                  title: Text(list[i].name),
+                  selected: list[i].slug == widget.current,
+                  onTap: () => Navigator.pop(context, list[i].slug),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+      ],
     );
   }
 }

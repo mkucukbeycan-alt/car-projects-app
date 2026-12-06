@@ -57,6 +57,9 @@ class Car {
   final String salePb;
   final List<String> projects; // tags such as "V8"
   final String notes;
+  final String photo; // picture URL
+  final String thumb; // square thumbnail URL
+  final String logo; // brand logo slug picked by hand; empty = from make
   final num ord;
   final String importFile; // last Excel file imported into this car
   final String importedAt;
@@ -78,6 +81,9 @@ class Car {
       salePb = _s(m['salePb']).isEmpty ? 'TL' : _s(m['salePb']),
       projects = _l(m['projects']),
       notes = _s(m['notes']),
+      photo = _s(m['photo']),
+      thumb = _s(m['thumb']),
+      logo = _s(m['logo']),
       ord = (m['ord'] as num?) ?? 0,
       importFile = _s(m['importFile']),
       importedAt = _s(m['importedAt']);
