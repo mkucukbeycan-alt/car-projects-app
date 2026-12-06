@@ -7,6 +7,7 @@ List<Map<String, dynamic>> parseBuildTable(String text, {String unit = ''}) {
   final out = <Map<String, dynamic>>[];
   var cur = unit;
   Map<String, int>? cols;
+  var skip = false; // inside a table that is not a build sheet
 
   List<String>? cells(String line) {
     final l = line.trim();
@@ -28,15 +29,27 @@ List<Map<String, dynamic>> parseBuildTable(String text, {String unit = ''}) {
       final h = line.replaceFirst(RegExp(r'^#+\s*'), '').trim();
       if (h.isNotEmpty && h.length < 80) cur = h;
       cols = null;
+      skip = false;
       continue;
     }
     if (c.every((x) => RegExp(r'^:?-{2,}:?$').hasMatch(x) || x.isEmpty)) {
       continue; // the |---|---| line
     }
+    if (skip) continue;
     if (cols == null) {
+      // Decisions, work done, plans, schedules, shopping lists and sources
+      // are not build sheet rows: skip those tables whole.
+      if (_otherTable(c)) {
+        skip = true;
+        continue;
+      }
       final h = _header(c);
       if (h != null) {
         cols = h;
+        continue;
+      }
+      if (c.length > 3) {
+        skip = true; // a table we don't understand
         continue;
       }
       cols = {'name': 0, if (c.length > 1) 'number': 1};
@@ -49,15 +62,18 @@ List<Map<String, dynamic>> parseBuildTable(String text, {String unit = ''}) {
     final name = at('name');
     if (name.isEmpty) continue;
     final originText = at('origin');
+    final number = at('number');
     final note = [
       at('note'),
-      if (_origin(originText) == 'Not known' && originText.isNotEmpty)
+      if (_origin(originText) == 'Not known' &&
+          !RegExp(r'^(not known|unknown|\?)?$')
+              .hasMatch(originText.toLowerCase()))
         originText,
     ].where((s) => s.isNotEmpty).join(' · ');
     out.add({
       'unit': at('unit').isNotEmpty ? at('unit') : cur,
       'name': name,
-      'number': at('number'),
+      'number': number == '?' ? '' : number,
       'origin': _origin(originText),
       'confidence': _confidence(at('confidence')),
       'place': _place('${at('place')} $originText'),
@@ -67,6 +83,15 @@ List<Map<String, dynamic>> parseBuildTable(String text, {String unit = ''}) {
     });
   }
   return out;
+}
+
+bool _otherTable(List<String> c) {
+  final h = c.join(' | ').toLowerCase();
+  return RegExp(
+    r'\bdate\b|decision|interval|last done|must do|wishlist|bought for|'
+    r'\bjob\b|source|reason for|tarih|karar|identification|discussed|'
+    r'\breference\b',
+  ).hasMatch(h);
 }
 
 Map<String, int>? _header(List<String> c) {
