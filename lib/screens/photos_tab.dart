@@ -148,7 +148,7 @@ Future<void> quickPhoto(
                   Expanded(
                     child: OutlinedButton.icon(
                       icon: const Icon(Icons.photo_library_outlined),
-                      label: const Text('From gallery'),
+                      label: const Text('From gallery (many)'),
                       onPressed: () => Navigator.pop(c, 'gallery'),
                     ),
                   ),
@@ -172,6 +172,7 @@ Future<void> quickPhoto(
     partNo: partNo.text.trim(),
     note: note.text.trim(),
     camera: go == 'camera',
+    many: go == 'gallery',
   );
 }
 

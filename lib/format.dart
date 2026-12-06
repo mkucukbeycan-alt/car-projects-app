@@ -21,9 +21,12 @@ String fmtD(String s) => s.length >= 10
 
 String eur(num? v) => '€${nf(v)}';
 
-/// A total in a car's reporting currency ('USD' or 'EUR').
-String cm(num? v, String cur, [int d = 0]) =>
-    cur == 'EUR' ? '€${nf(v, d)}' : '\$${nf(v, d)}';
+/// A total in a reporting currency ('USD', 'EUR' or 'TL').
+String cm(num? v, String cur, [int d = 0]) => switch (cur) {
+  'EUR' => '€${nf(v, d)}',
+  'TL' => '${nf(v, d)} ₺',
+  _ => '\$${nf(v, d)}',
+};
 
 /// An amount in its own currency, with decimals only when it has them.
 String amt(num? v, String pb) {

@@ -7,6 +7,7 @@
 // users/{uid}/garage/{carId}/maint/*    maintenance plan (Bakım_Planı)
 // users/{uid}/garage/{carId}/jobs/*     jobs done (Yapılanlar)
 // users/{uid}/garage/{carId}/build/*, photos/*  build sheet and photos
+// users/{uid}/garage/{carId}/docs/*             papers: registration, insurance…
 // users/{uid}/garage/{carId}/notes/*    notebook: decisions, diagnostics,
 //                                       open questions
 // users/{uid}/garage/{carId}/wish/*     wishlist and planned work
@@ -50,6 +51,8 @@ class Store extends ChangeNotifier {
       carsRef.doc(car).collection('photos');
   CollectionReference<Map<String, dynamic>> notesRef(String car) =>
       carsRef.doc(car).collection('notes');
+  CollectionReference<Map<String, dynamic>> docsRef(String car) =>
+      carsRef.doc(car).collection('docs');
   CollectionReference<Map<String, dynamic>> wishRef(String car) =>
       carsRef.doc(car).collection('wish');
   CollectionReference<Map<String, dynamic>> get shelfRef =>
@@ -90,6 +93,7 @@ class Store extends ChangeNotifier {
   final photos = <String, List<CarPhoto>>{};
   final notes = <String, List<NoteEntry>>{};
   final wish = <String, List<WishItem>>{};
+  final docs = <String, List<CarDoc>>{};
   List<ShelfItem> shelf = [];
   List<SparePart> parts = [];
   List<GarageCost> gcosts = [];
@@ -118,6 +122,7 @@ class Store extends ChangeNotifier {
   List<CarPhoto> photosOf(String car) => photos[car] ?? const [];
   List<NoteEntry> notesOf(String car) => notes[car] ?? const [];
   List<WishItem> wishOf(String car) => wish[car] ?? const [];
+  List<CarDoc> docsOf(String car) => docs[car] ?? const [];
   List<CarPhoto> photosOfItem(String car, String item) =>
       photosOf(car).where((p) => p.items.contains(item)).toList();
 
@@ -158,7 +163,11 @@ class Store extends ChangeNotifier {
     );
     _subs.add(
       metaRef('garage').snapshots().listen((d) {
-        garageCurrency = d.data()?['currency'] == 'EUR' ? 'EUR' : 'USD';
+        garageCurrency = switch (d.data()?['currency']) {
+          'EUR' => 'EUR',
+          'TL' => 'TL',
+          _ => 'USD',
+        };
         notifyListeners();
       }, onError: _onError),
     );
@@ -194,6 +203,7 @@ class Store extends ChangeNotifier {
       photos.remove(gone);
       notes.remove(gone);
       wish.remove(gone);
+      docs.remove(gone);
     }
     for (final id in ids.where((k) => !_carSubs.containsKey(k))) {
       _carSubs[id] = [
@@ -235,6 +245,11 @@ class Store extends ChangeNotifier {
         wishRef(id).snapshots().listen((q) {
           wish[id] = q.docs.map((d) => WishItem(d.id, d.data())).toList()
             ..sort((a, b) => a.ord.compareTo(b.ord));
+          notifyListeners();
+        }, onError: _onError),
+        docsRef(id).snapshots().listen((q) {
+          docs[id] = q.docs.map((d) => CarDoc(d.id, d.data())).toList()
+            ..sort((a, b) => b.tarih.compareTo(a.tarih));
           notifyListeners();
         }, onError: _onError),
       ];

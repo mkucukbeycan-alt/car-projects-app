@@ -175,14 +175,18 @@ class SpecSheet {
   final String url;
   final String thumb;
   final String caption;
+  final String mime; // '' or image/jpeg for pictures, application/pdf
   SpecSheet(Map<String, dynamic> m)
     : url = _s(m['url']),
       thumb = _s(m['thumb']),
-      caption = _s(m['caption']);
+      caption = _s(m['caption']),
+      mime = _s(m['mime']);
+  bool get isPdf => mime == 'application/pdf';
   Map<String, dynamic> toMap() => {
     'url': url,
     'thumb': thumb,
     'caption': caption,
+    if (mime.isNotEmpty) 'mime': mime,
   };
 }
 
@@ -759,4 +763,48 @@ class Milestone {
     'tutar': ?tutar,
     if (done) 'done': true,
   };
+}
+
+/// Kinds of paper kept for a car.
+const docKinds = [
+  'Registration',
+  'Insurance',
+  'Inspection',
+  'Spec sheet',
+  'Invoice',
+  'Manual',
+  'Other',
+];
+
+/// A paper of the car: registration (ruhsat), insurance, inspection,
+/// invoices, manuals. A PDF or a picture, with the dates that matter.
+class CarDoc {
+  final String id;
+  final String kind; // one of docKinds
+  final String title;
+  final String url;
+  final String thumb; // pictures only
+  final String mime; // application/pdf, image/jpeg
+  final String tarih; // issued, YYYY-MM-DD or ''
+  final String due; // valid until / next due, YYYY-MM-DD or ''
+  final String note;
+
+  CarDoc(this.id, Map<String, dynamic> m)
+    : kind = docKinds.contains(_s(m['kind'])) ? _s(m['kind']) : 'Other',
+      title = _s(m['title']),
+      url = _s(m['url']),
+      thumb = _s(m['thumb']),
+      mime = _s(m['mime']),
+      tarih = _s(m['tarih']),
+      due = _s(m['due']),
+      note = _s(m['note']);
+
+  bool get isPdf => mime == 'application/pdf';
+
+  /// Days until [due] from [today] (negative = overdue), or null.
+  int? daysLeft(DateTime today) {
+    final d = DateTime.tryParse(due);
+    if (d == null) return null;
+    return d.difference(DateTime(today.year, today.month, today.day)).inDays;
+  }
 }

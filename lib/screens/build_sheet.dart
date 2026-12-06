@@ -2,6 +2,8 @@
 // original, how sure we are, and the photos that prove it. Photos live in
 // one list per car; each can show several items, and untagged ones wait in
 // the inbox.
+import 'dart:typed_data';
+
 import 'package:garage_money/garage_money.dart' show todayStr;
 import 'package:material_ui/material_ui.dart';
 
@@ -58,26 +60,45 @@ Future<void> addPhoto(
   String partNo = '',
   String note = '',
   bool camera = false,
+  bool many = false, // gallery: pick several, all filed the same way
 }) async {
-  final bytes = await pickPhoto(context, camera: camera);
-  if (bytes == null || !context.mounted) return;
-  snack(context, 'Uploading…');
-  try {
-    final (url, thumb) = await uploadCarPhoto(st.uid, car.id, bytes);
-    st.saveDoc(st.photosRef(car.id), {
-      'url': url,
-      'thumb': thumb,
-      'role': role,
-      'tarih': todayStr(),
-      'system': system,
-      'caption': caption,
-      'items': items,
-      if (partNo.isNotEmpty) 'partNo': partNo,
-      if (note.isNotEmpty) 'note': note,
-    });
-    if (context.mounted) snack(context, 'Photo saved');
-  } catch (e) {
-    if (context.mounted) snack(context, 'Upload failed: $e');
+  final List<Uint8List> picked;
+  if (many && !camera) {
+    picked = await pickPhotos();
+  } else {
+    final one = await pickPhoto(context, camera: camera);
+    picked = [?one];
+  }
+  if (picked.isEmpty || !context.mounted) return;
+  var done = 0;
+  for (final bytes in picked) {
+    if (!context.mounted) return;
+    snack(
+      context,
+      picked.length == 1
+          ? 'Uploading…'
+          : 'Uploading ${done + 1} of ${picked.length}…',
+    );
+    try {
+      final (url, thumb) = await uploadCarPhoto(st.uid, car.id, bytes);
+      st.saveDoc(st.photosRef(car.id), {
+        'url': url,
+        'thumb': thumb,
+        'role': role,
+        'tarih': todayStr(),
+        'system': system,
+        'caption': caption,
+        'items': items,
+        if (partNo.isNotEmpty) 'partNo': partNo,
+        if (note.isNotEmpty) 'note': note,
+      });
+      done++;
+    } catch (e) {
+      if (context.mounted) snack(context, 'Upload failed: $e');
+    }
+  }
+  if (context.mounted && done > 0) {
+    snack(context, done == 1 ? 'Photo saved' : '$done photos saved');
   }
 }
 

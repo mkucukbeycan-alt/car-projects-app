@@ -1,4 +1,4 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' hide Sum;
 import 'package:carprojects/bay_picture.dart';
 import 'package:carprojects/models.dart';
 import 'package:carprojects/screens/search.dart';
@@ -8,6 +8,10 @@ import 'package:carprojects/screens/dossier.dart';
 import 'package:carprojects/screens/cars.dart';
 import 'package:carprojects/screens/photos_tab.dart';
 import 'package:carprojects/screens/spec.dart';
+import 'package:carprojects/screens/docs.dart';
+import 'package:carprojects/format.dart';
+import 'package:carprojects/updater.dart';
+import 'package:garage_money/garage_money.dart' show Sum;
 import 'package:carprojects/screens/showcase.dart';
 import 'package:carprojects/progress.dart';
 import 'package:carprojects/systems.dart';
@@ -322,5 +326,67 @@ void main() {
     expect(find.text('ENGINE BAY'), findsOneWidget);
     expect(find.textContaining('€'), findsNothing);
     expect(find.text('Present'), findsNothing);
+  });
+
+  test('documents: newest paper of a kind decides what is due', () {
+    final today = DateTime(2026, 12, 6);
+    final docs = [
+      CarDoc('a', {'kind': 'Insurance', 'due': '2026-01-10'}),
+      CarDoc('b', {'kind': 'Insurance', 'due': '2026-12-20'}),
+      CarDoc('c', {'kind': 'Inspection', 'due': '2026-12-01'}),
+      CarDoc('d', {'kind': 'Registration'}),
+      CarDoc('e', {'kind': 'Spec sheet', 'mime': 'application/pdf'}),
+    ];
+    final soon = dueSoon(docs, today);
+    expect(soon.map((d) => d.id), ['c', 'b']);
+    expect(docDueText(soon.first, today), 'Inspection ran out 5 days ago');
+    expect(docDueText(soon.last, today), 'Insurance runs out in 14 days');
+    expect(docs.last.isPdf, isTrue);
+    expect(SpecSheet({'url': 'x', 'mime': 'application/pdf'}).isPdf, isTrue);
+  });
+
+  testWidgets('documents page lists papers and the due warning', (t) async {
+    final st = _store();
+    final due = DateTime.now().add(const Duration(days: 10));
+    st.docs['c1'] = [
+      CarDoc('a', {
+        'kind': 'Insurance',
+        'title': 'Kasko',
+        'due':
+            '${due.year}-${'${due.month}'.padLeft(2, '0')}-'
+            '${'${due.day}'.padLeft(2, '0')}',
+      }),
+    ];
+    await _show(t, st, const DocsPage(carId: 'c1'));
+    expect(find.text('Kasko runs out in 10 days'), findsOneWidget);
+    expect(find.text('INSURANCE'), findsOneWidget);
+  });
+
+  test('garage running costs can be shown in TRY', () {
+    final s = Sum()..tl = 1500;
+    expect(s.inCur('TL'), 1500);
+    expect(cm(1500, 'TL'), '1,500 ₺');
+  });
+
+  test('updates: the newest APK release is found', () {
+    final r = newestRelease([
+      {'tag_name': 'build-logs', 'assets': []},
+      {
+        'tag_name': 'v0.9.0.44',
+        'assets': [
+          {'name': 'MKsGarage-0.9.0.44.apk', 'browser_download_url': 'a44'},
+        ],
+      },
+      {
+        'tag_name': 'v0.9.1.47',
+        'assets': [
+          {'name': 'MKsGarage-0.9.1.47.apk', 'browser_download_url': 'a47'},
+        ],
+      },
+      {'tag_name': 'v0.9.2.50', 'draft': true, 'assets': []},
+    ]);
+    expect(r!.name, '0.9.1.47');
+    expect(r.build, 47);
+    expect(r.apk, 'a47');
   });
 }

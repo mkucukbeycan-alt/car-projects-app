@@ -134,8 +134,13 @@ class Sum {
 
   double get tlWithInterest => tl + interest;
 
-  /// The total in 'USD' or 'EUR', each at the payment-date rates.
-  double inCur(String c) => c == 'EUR' ? eur : usd;
+  /// The total in 'USD' or 'EUR', each at the payment-date rates, or in
+  /// 'TL' as paid.
+  double inCur(String c) => switch (c) {
+    'EUR' => eur,
+    'TL' => tl,
+    _ => usd,
+  };
 
   /// The USD total in today's TL (what the dollars would buy back).
   double tlOfUsd(Rate? current) => current == null ? 0 : usd * current.usd;
