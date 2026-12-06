@@ -8,6 +8,7 @@ import 'firebase_web.dart';
 import 'logos.dart';
 import 'models.dart';
 import 'plan.dart';
+import 'screens/build_sheet.dart';
 import 'screens/car_editor.dart';
 import 'screens/cars.dart';
 import 'screens/cost_editor.dart';
@@ -270,6 +271,8 @@ Future<void> _quickAdd(BuildContext context) async {
             ('cost', Icons.receipt_long, 'Cost on a car'),
             ('maint', Icons.check_circle_outline, 'Maintenance done'),
             ('job', Icons.handyman_outlined, 'Job done'),
+            ('photo', Icons.add_a_photo_outlined, 'Quick photo of a car'),
+            ('build', Icons.fact_check_outlined, 'Build sheet part'),
             ('gcost', Icons.warehouse_outlined, 'Garage running cost'),
             ('shelf', Icons.inventory_2_outlined, 'Item on the shelf'),
             ('part', Icons.settings_outlined, 'Spare part'),
@@ -307,6 +310,10 @@ Future<void> _quickAdd(BuildContext context) async {
           openPage(context, CostEditor(car: car));
         case 'job':
           openPage(context, JobEditor(car: car));
+        case 'photo':
+          await addPhoto(context, st, car);
+        case 'build':
+          openPage(context, BuildItemPage(car: car));
         case 'maint':
           await _pickMaint(context, st, car);
       }

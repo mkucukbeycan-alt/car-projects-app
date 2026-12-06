@@ -1,4 +1,5 @@
-// One car: overview, costs with filters, budget, maintenance plan, jobs.
+// One car: overview, costs with filters, budget, maintenance plan, jobs,
+// build sheet.
 import 'package:garage_money/garage_money.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -12,6 +13,7 @@ import '../widgets.dart';
 import 'car_editor.dart';
 import 'cost_editor.dart';
 import 'import_page.dart';
+import 'build_sheet.dart';
 import 'jobs.dart';
 import 'maint.dart';
 import 'overview.dart';
@@ -24,7 +26,7 @@ class CarPage extends StatefulWidget {
 }
 
 class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
-  late final tabs = TabController(length: 5, vsync: this)
+  late final tabs = TabController(length: 6, vsync: this)
     ..addListener(() => setState(() {}));
   CostType? type; // null = all
   String project = ''; // '' = all
@@ -85,6 +87,7 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
             Tab(text: 'Budget (${budgets.length})'),
             Tab(text: 'Maintenance (${st.maintOf(car.id).length})'),
             Tab(text: 'Jobs (${st.jobsOf(car.id).length})'),
+            Tab(text: 'Build sheet (${st.buildOf(car.id).length})'),
           ],
         ),
       ),
@@ -94,12 +97,14 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
           2 => 'Add budget line',
           3 => 'Add maintenance job',
           4 => 'Add job',
+          5 => 'Add part',
           _ => 'Add cost',
         }),
         onPressed: () => openPage(context, switch (tabs.index) {
           2 => BudgetEditor(car: car),
           3 => MaintEditor(car: car),
           4 => JobEditor(car: car),
+          5 => BuildItemPage(car: car),
           _ => CostEditor(car: car, preset: type, project: project),
         }),
       ),
@@ -111,6 +116,7 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
           _budgetTab(context, car, costs, budgets, t, m),
           MaintTab(car: car),
           JobsTab(car: car),
+          BuildTab(car: car),
         ],
       ),
     );

@@ -9,7 +9,7 @@ import '../widgets.dart';
 import 'import_page.dart';
 import 'rates.dart';
 
-const appVersion = '0.2.0';
+const appVersion = '0.3.0';
 
 class MorePage extends StatelessWidget {
   const MorePage({super.key});
@@ -64,7 +64,6 @@ class MorePage extends StatelessWidget {
           const ListTile(
             leading: Icon(Icons.info_outline),
             title: Text("MK's Garage $appVersion"),
-            subtitle: Text('Coming next: parts & build sheet per car.'),
           ),
         ],
       ),

@@ -38,6 +38,10 @@ class Store extends ChangeNotifier {
       carsRef.doc(car).collection('maint');
   CollectionReference<Map<String, dynamic>> jobsRef(String car) =>
       carsRef.doc(car).collection('jobs');
+  CollectionReference<Map<String, dynamic>> buildRef(String car) =>
+      carsRef.doc(car).collection('build');
+  CollectionReference<Map<String, dynamic>> photosRef(String car) =>
+      carsRef.doc(car).collection('photos');
   CollectionReference<Map<String, dynamic>> get shelfRef =>
       root.collection('shelf');
   CollectionReference<Map<String, dynamic>> get partsRef =>
@@ -72,6 +76,8 @@ class Store extends ChangeNotifier {
   final budgets = <String, List<Budget>>{};
   final maint = <String, List<MaintItem>>{};
   final jobs = <String, List<Job>>{};
+  final build = <String, List<BuildItem>>{};
+  final photos = <String, List<CarPhoto>>{};
   List<ShelfItem> shelf = [];
   List<SparePart> parts = [];
   List<GarageCost> gcosts = [];
@@ -96,6 +102,10 @@ class Store extends ChangeNotifier {
   List<Budget> budgetOf(String car) => budgets[car] ?? const [];
   List<MaintItem> maintOf(String car) => maint[car] ?? const [];
   List<Job> jobsOf(String car) => jobs[car] ?? const [];
+  List<BuildItem> buildOf(String car) => build[car] ?? const [];
+  List<CarPhoto> photosOf(String car) => photos[car] ?? const [];
+  List<CarPhoto> photosOfItem(String car, String item) =>
+      photosOf(car).where((p) => p.items.contains(item)).toList();
 
   void start() {
     _subs.add(
@@ -166,6 +176,8 @@ class Store extends ChangeNotifier {
       budgets.remove(gone);
       maint.remove(gone);
       jobs.remove(gone);
+      build.remove(gone);
+      photos.remove(gone);
     }
     for (final id in ids.where((k) => !_carSubs.containsKey(k))) {
       _carSubs[id] = [
@@ -186,6 +198,16 @@ class Store extends ChangeNotifier {
         }, onError: _onError),
         jobsRef(id).snapshots().listen((q) {
           jobs[id] = q.docs.map((d) => Job(d.id, d.data())).toList()
+            ..sort((a, b) => b.tarih.compareTo(a.tarih));
+          notifyListeners();
+        }, onError: _onError),
+        buildRef(id).snapshots().listen((q) {
+          build[id] = q.docs.map((d) => BuildItem(d.id, d.data())).toList()
+            ..sort((a, b) => a.ord.compareTo(b.ord));
+          notifyListeners();
+        }, onError: _onError),
+        photosRef(id).snapshots().listen((q) {
+          photos[id] = q.docs.map((d) => CarPhoto(d.id, d.data())).toList()
             ..sort((a, b) => b.tarih.compareTo(a.tarih));
           notifyListeners();
         }, onError: _onError),
@@ -236,6 +258,8 @@ class Store extends ChangeNotifier {
       for (final b in budgetOf(id)) budgetRef(id).doc(b.id),
       for (final x in maintOf(id)) maintRef(id).doc(x.id),
       for (final x in jobsOf(id)) jobsRef(id).doc(x.id),
+      for (final x in buildOf(id)) buildRef(id).doc(x.id),
+      for (final x in photosOf(id)) photosRef(id).doc(x.id),
       carsRef.doc(id),
     ];
     await _commit([for (final r in refs) (b) => b.delete(r)]);
@@ -344,6 +368,15 @@ class Store extends ChangeNotifier {
 
   /// Runs [ops] in batches under Firestore's 500-write limit. Waits only for
   /// the local write when offline, so it never hangs without signal.
+  /// Adds pasted build sheet lines to a car, after the ones it has.
+  Future<void> addBuildItems(String car, List<Map<String, dynamic>> rows) {
+    var ord = buildOf(car).fold<num>(0, (m, b) => b.ord > m ? b.ord : m);
+    return _commit([
+      for (final r in rows)
+        (b) => b.set(buildRef(car).doc(), clean({...r, 'ord': ++ord})),
+    ]);
+  }
+
   Future<void> _commit(List<void Function(WriteBatch)> ops) async {
     final futures = <Future<void>>[];
     for (var i = 0; i < ops.length; i += 400) {
