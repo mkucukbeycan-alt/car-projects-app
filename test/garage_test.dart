@@ -112,7 +112,7 @@ void main() {
     expect(find.text('4WD'), findsOneWidget); // factory shown
     await t.tap(find.text('Close'));
     await t.pumpAndSettle();
-    expect(find.text('50%'), findsOneWidget);
+    expect(find.textContaining('planned jobs completed — 50%'), findsOneWidget);
     expect(find.text('P01'), findsOneWidget);
     expect(find.text('P03'), findsOneWidget);
     expect(find.text('Park a car'), findsOneWidget);
