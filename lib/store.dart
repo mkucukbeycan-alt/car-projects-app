@@ -6,6 +6,10 @@
 // users/{uid}/garage/{carId}/budget/*   what is planned (Bütçe)
 // users/{uid}/garage/{carId}/maint/*    maintenance plan (Bakım_Planı)
 // users/{uid}/garage/{carId}/jobs/*     jobs done (Yapılanlar)
+// users/{uid}/garage/{carId}/build/*, photos/*  build sheet and photos
+// users/{uid}/garage/{carId}/notes/*    notebook: decisions, diagnostics,
+//                                       open questions
+// users/{uid}/garage/{carId}/wish/*     wishlist and planned work
 // users/{uid}/shelf/*, parts/*, gcosts/*  the garage: shelf, spare parts,
 //                                       running costs; meta/garage settings
 // users/{uid}/meta/kur                  exchange rates, shared with the
@@ -19,6 +23,7 @@ import 'package:material_ui/material_ui.dart';
 import 'edit.dart';
 import 'importer.dart';
 import 'models.dart';
+import 'record.dart';
 
 class Store extends ChangeNotifier {
   final String uid;
@@ -42,6 +47,10 @@ class Store extends ChangeNotifier {
       carsRef.doc(car).collection('build');
   CollectionReference<Map<String, dynamic>> photosRef(String car) =>
       carsRef.doc(car).collection('photos');
+  CollectionReference<Map<String, dynamic>> notesRef(String car) =>
+      carsRef.doc(car).collection('notes');
+  CollectionReference<Map<String, dynamic>> wishRef(String car) =>
+      carsRef.doc(car).collection('wish');
   CollectionReference<Map<String, dynamic>> get shelfRef =>
       root.collection('shelf');
   CollectionReference<Map<String, dynamic>> get partsRef =>
@@ -78,6 +87,8 @@ class Store extends ChangeNotifier {
   final jobs = <String, List<Job>>{};
   final build = <String, List<BuildItem>>{};
   final photos = <String, List<CarPhoto>>{};
+  final notes = <String, List<NoteEntry>>{};
+  final wish = <String, List<WishItem>>{};
   List<ShelfItem> shelf = [];
   List<SparePart> parts = [];
   List<GarageCost> gcosts = [];
@@ -104,6 +115,8 @@ class Store extends ChangeNotifier {
   List<Job> jobsOf(String car) => jobs[car] ?? const [];
   List<BuildItem> buildOf(String car) => build[car] ?? const [];
   List<CarPhoto> photosOf(String car) => photos[car] ?? const [];
+  List<NoteEntry> notesOf(String car) => notes[car] ?? const [];
+  List<WishItem> wishOf(String car) => wish[car] ?? const [];
   List<CarPhoto> photosOfItem(String car, String item) =>
       photosOf(car).where((p) => p.items.contains(item)).toList();
 
@@ -178,6 +191,8 @@ class Store extends ChangeNotifier {
       jobs.remove(gone);
       build.remove(gone);
       photos.remove(gone);
+      notes.remove(gone);
+      wish.remove(gone);
     }
     for (final id in ids.where((k) => !_carSubs.containsKey(k))) {
       _carSubs[id] = [
@@ -209,6 +224,16 @@ class Store extends ChangeNotifier {
         photosRef(id).snapshots().listen((q) {
           photos[id] = q.docs.map((d) => CarPhoto(d.id, d.data())).toList()
             ..sort((a, b) => b.tarih.compareTo(a.tarih));
+          notifyListeners();
+        }, onError: _onError),
+        notesRef(id).snapshots().listen((q) {
+          notes[id] = q.docs.map((d) => NoteEntry(d.id, d.data())).toList()
+            ..sort((a, b) => b.tarih.compareTo(a.tarih));
+          notifyListeners();
+        }, onError: _onError),
+        wishRef(id).snapshots().listen((q) {
+          wish[id] = q.docs.map((d) => WishItem(d.id, d.data())).toList()
+            ..sort((a, b) => a.ord.compareTo(b.ord));
           notifyListeners();
         }, onError: _onError),
       ];
@@ -260,6 +285,8 @@ class Store extends ChangeNotifier {
       for (final x in jobsOf(id)) jobsRef(id).doc(x.id),
       for (final x in buildOf(id)) buildRef(id).doc(x.id),
       for (final x in photosOf(id)) photosRef(id).doc(x.id),
+      for (final x in notesOf(id)) notesRef(id).doc(x.id),
+      for (final x in wishOf(id)) wishRef(id).doc(x.id),
       carsRef.doc(id),
     ];
     await _commit([for (final r in refs) (b) => b.delete(r)]);
@@ -270,6 +297,13 @@ class Store extends ChangeNotifier {
     ref.set(clean(data)).catchError(_onError);
     return ref.id;
   }
+
+  /// Points a cost at a budget line ('' to unlink), keeping the rest.
+  void linkCost(String car, String costId, String budget) =>
+      costsRef(car)
+          .doc(costId)
+          .update({'budget': budget.isEmpty ? FieldValue.delete() : budget})
+          .catchError(_onError);
 
   void deleteCost(String car, String id) =>
       costsRef(car).doc(id).delete().catchError(_onError);
@@ -326,6 +360,29 @@ class Store extends ChangeNotifier {
         if (b.src == 'xlsx' && !budgetIds.contains(b.id)) b.id,
     ];
     final existingMaint = {for (final x in maintOf(id)) x.id: x};
+    // What was set in the app and the workbook does not hold: a payment
+    // linked to a budget line, and an agreed-price deal on a line.
+    final oldCosts = {for (final c in costsOf(id)) c.id: c};
+    final oldBudgets = {for (final b in budgetOf(id)) b.id: b};
+    Map<String, dynamic> keepLink(Map<String, dynamic> c) {
+      final o = oldCosts[c['id']];
+      if ((c['budget'] ?? '') == '' && o != null && o.budget.isNotEmpty) {
+        return {...c, 'budget': o.budget};
+      }
+      return c;
+    }
+
+    Map<String, dynamic> keepDeal(Map<String, dynamic> x) {
+      final o = oldBudgets[x['id']];
+      if (o == null || !o.agreed) return x;
+      return {
+        ...x,
+        'agreed': true,
+        'who': o.who,
+        if (o.steps.isNotEmpty) 'steps': [for (final m in o.steps) m.toMap()],
+      };
+    }
+
     final ops = <void Function(WriteBatch)>[
       (b) => b.set(carsRef.doc(id), {
         if (old == null) ...{
@@ -342,9 +399,9 @@ class Store extends ChangeNotifier {
         'importedAt': todayStr(),
       }, SetOptions(merge: true)),
       for (final c in p.costs)
-        (b) => b.set(costsRef(id).doc(c['id']), clean(c)),
+        (b) => b.set(costsRef(id).doc(c['id']), clean(keepLink(c))),
       for (final x in p.budgets)
-        (b) => b.set(budgetRef(id).doc(x['id']), clean(x)),
+        (b) => b.set(budgetRef(id).doc(x['id']), clean(keepDeal(x))),
       for (final x in p.maint)
         (b) => b.set(
           maintRef(id).doc(x['id']),
@@ -374,6 +431,27 @@ class Store extends ChangeNotifier {
     return _commit([
       for (final r in rows)
         (b) => b.set(buildRef(car).doc(), clean({...r, 'ord': ++ord})),
+    ]);
+  }
+
+  /// Adds what [rec] holds to a car: build sheet lines, notebook entries,
+  /// wishlist, jobs and spare parts. [from] names where it came from.
+  Future<void> addRecord(String car, RecordImport rec, String from) {
+    var ord = buildOf(car).fold<num>(0, (m, b) => b.ord > m ? b.ord : m);
+    var word = wishOf(car).fold<num>(0, (m, b) => b.ord > m ? b.ord : m);
+    var jord = DateTime.now().millisecondsSinceEpoch;
+    Map<String, dynamic> tag(Map<String, dynamic> r) =>
+        clean({...r, if (from.isNotEmpty) 'from': from, 'src': 'record'});
+    return _commit([
+      for (final r in rec.build)
+        (b) => b.set(buildRef(car).doc(), clean({...r, 'ord': ++ord})),
+      for (final r in rec.notes) (b) => b.set(notesRef(car).doc(), tag(r)),
+      for (final r in rec.wish)
+        (b) => b.set(wishRef(car).doc(), tag({...r, 'ord': ++word})),
+      for (final r in rec.jobs)
+        (b) => b.set(jobsRef(car).doc(), tag({...r, 'ord': ++jord})),
+      for (final r in rec.spares)
+        (b) => b.set(partsRef.doc(), tag({...r, 'carId': car})),
     ]);
   }
 

@@ -148,6 +148,10 @@ class Budget {
   final String note;
   final String src;
   final int? no;
+  // An agreed (fixed) price with whoever does the job, paid in advances.
+  final bool agreed;
+  final String who;
+  final List<Milestone> steps;
 
   Budget(this.id, Map<String, dynamic> m)
     : item = _s(m['item']),
@@ -159,7 +163,10 @@ class Budget {
       project = _s(m['project']),
       note = _s(m['note']),
       src = _s(m['src']),
-      no = (m['no'] as num?)?.toInt();
+      no = (m['no'] as num?)?.toInt(),
+      agreed = m['agreed'] == true,
+      who = _s(m['who']),
+      steps = [for (final x in _maps(m['steps'])) Milestone(x)];
 }
 
 /// A first guess for a new cost from its description; always editable.
@@ -461,4 +468,91 @@ class CarPhoto {
       items = _l(m['items']);
 
   bool get inInbox => items.isEmpty;
+}
+
+const noteKinds = ['Decision', 'Diagnostic', 'Question', 'Note'];
+const noteStatuses = ['Open', 'Settled'];
+
+/// The car's notebook: decisions and why, diagnostic findings, open
+/// questions and plain notes, often summarised from AI chats.
+class NoteEntry {
+  final String id;
+  final String kind; // one of noteKinds
+  final String tarih; // YYYY-MM-DD, YYYY-MM or empty
+  final String title;
+  final String group; // system or area, e.g. "Battery", "Engine"
+  final String why;
+  final String alt; // alternatives rejected
+  final String outcome;
+  final String confidence; // one of confidences
+  final String status; // one of noteStatuses
+  final String from; // where it came from: ChatGPT, Gemini, me…
+  final String src;
+
+  NoteEntry(this.id, Map<String, dynamic> m)
+    : kind = noteKinds.contains(_s(m['kind'])) ? _s(m['kind']) : 'Note',
+      tarih = _s(m['tarih']),
+      title = _s(m['title']),
+      group = _s(m['group']),
+      why = _s(m['why']),
+      alt = _s(m['alt']),
+      outcome = _s(m['outcome']),
+      confidence = confidences.contains(_s(m['confidence']))
+          ? _s(m['confidence'])
+          : 'Unknown',
+      status = noteStatuses.contains(_s(m['status']))
+          ? _s(m['status'])
+          : 'Settled',
+      from = _s(m['from']),
+      src = _s(m['src']);
+
+  bool get open => status == 'Open';
+}
+
+const wishStatuses = ['Open', 'Done', 'Dropped'];
+
+/// Something planned or wanted for the car: must-do jobs and nice-to-haves.
+class WishItem {
+  final String id;
+  final String title;
+  final bool must;
+  final String why;
+  final String parts;
+  final String note;
+  final String status; // one of wishStatuses
+  final String budget; // id of a budget line, if priced
+  final String from;
+  final String src;
+  final num ord;
+
+  WishItem(this.id, Map<String, dynamic> m)
+    : title = _s(m['title']),
+      must = m['must'] == true,
+      why = _s(m['why']),
+      parts = _s(m['parts']),
+      note = _s(m['note']),
+      status = wishStatuses.contains(_s(m['status']))
+          ? _s(m['status'])
+          : 'Open',
+      budget = _s(m['budget']),
+      from = _s(m['from']),
+      src = _s(m['src']),
+      ord = (m['ord'] as num?) ?? 0;
+}
+
+/// A step of an agreed-price deal, e.g. "Primer" or "Paint", with what is
+/// due at it.
+class Milestone {
+  final String name;
+  final double? tutar;
+  final bool done;
+  Milestone(Map<String, dynamic> m)
+    : name = _s(m['name']),
+      tutar = _d(m['tutar']),
+      done = m['done'] == true;
+  Map<String, dynamic> toMap() => {
+    'name': name,
+    'tutar': ?tutar,
+    if (done) 'done': true,
+  };
 }

@@ -275,6 +275,11 @@ class _BudgetEditorState extends State<BudgetEditor> {
   late final note = TextEditingController(text: b?.note);
   late String pb = b?.pb ?? 'TL';
   late bool cancelled = b?.cancelled ?? false;
+  late bool agreed = b?.agreed ?? false;
+  late final who = TextEditingController(text: b?.who);
+  late final steps = [
+    for (final m in b?.steps ?? const <Milestone>[]) _StepCtl(m),
+  ];
 
   void _save() {
     final a = parseAmt(amount.text), s = parseAmt(manual.text);
@@ -282,7 +287,20 @@ class _BudgetEditorState extends State<BudgetEditor> {
     if (item.text.trim().isEmpty) {
       return snack(context, 'Name the budget line.');
     }
+    final ms = <Map<String, dynamic>>[];
+    for (final x in steps) {
+      if (x.name.text.trim().isEmpty) continue;
+      final v = parseAmt(x.amount.text);
+      if (v.err) return snack(context, 'Check the amount of "${x.name.text}".');
+      ms.add(
+        Milestone({'name': x.name.text.trim(), 'tutar': v.v, 'done': x.done})
+            .toMap(),
+      );
+    }
     StoreScope.of(context).saveBudget(widget.car.id, {
+      if (agreed) 'agreed': true,
+      if (agreed) 'who': who.text,
+      if (agreed && ms.isNotEmpty) 'steps': ms,
       'item': item.text,
       'tutar': a.v,
       'tutarF': a.f,
@@ -294,6 +312,67 @@ class _BudgetEditorState extends State<BudgetEditor> {
       if (b != null && b!.src.isNotEmpty) ...{'src': b!.src, 'no': b!.no},
     }, id: b?.id);
     Navigator.pop(context);
+  }
+
+  String _paidText(Store st) {
+    final l = budgetLine(b!, st.costsOf(widget.car.id), st.money);
+    final planned = parseAmt(amount.text).v ?? 0;
+    final left = planned - l.spent;
+    return 'Paid ${amt(l.spent, pb)}'
+        '${planned > 0 ? ' of ${amt(planned, pb)} · ${left >= 0 ? 'still owed ${amt(left, pb)}' : 'over by ${amt(-left, pb)}'}' : ''}';
+  }
+
+  /// Ticks costs of this car to count against this line.
+  Future<void> _link(Store st) async {
+    final costs = st
+        .costsOf(widget.car.id)
+        .where((c) => c.budget != b!.id && c.type != CostType.purchase)
+        .toList();
+    final picked = <String>{};
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, set) => AlertDialog(
+          title: const Text('Link payments'),
+          content: SizedBox(
+            width: 420,
+            height: 420,
+            child: ListView(
+              children: [
+                for (final c in costs)
+                  CheckboxListTile(
+                    dense: true,
+                    value: picked.contains(c.id),
+                    onChanged: (v) => set(
+                      () => v == true ? picked.add(c.id) : picked.remove(c.id),
+                    ),
+                    title: Text(c.item),
+                    subtitle: Text(
+                      '${fmtD(c.tarih)} · ${amt(c.tutar, c.pb)}'
+                      '${c.budget.isEmpty ? '' : ' · on another line'}',
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Link'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    for (final id in picked) {
+      st.linkCost(widget.car.id, id, b!.id);
+    }
+    if (mounted) setState(() {});
   }
 
   Future<void> _delete() async {
@@ -338,8 +417,8 @@ class _BudgetEditorState extends State<BudgetEditor> {
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
-                  decoration: const InputDecoration(
-                    labelText: 'Planned amount',
+                  decoration: InputDecoration(
+                    labelText: agreed ? 'Agreed price' : 'Planned amount',
                     helperText: 'Leave empty for an idea not priced yet',
                   ),
                 ),
@@ -355,6 +434,57 @@ class _BudgetEditorState extends State<BudgetEditor> {
               ),
             ],
           ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Agreed price'),
+            subtitle: const Text(
+              'A fixed price with a shop or mechanic, paid in advances',
+            ),
+            value: agreed,
+            onChanged: (v) => setState(() => agreed = v),
+          ),
+          if (agreed) ...[
+            tf(who, 'Agreed with', help: 'e.g. BRC'),
+            SectionTitle(
+              'Milestones (optional)',
+              trailing: TextButton.icon(
+                icon: const Icon(Icons.add),
+                label: const Text('Add'),
+                onPressed: () => setState(() => steps.add(_StepCtl())),
+              ),
+            ),
+            for (final x in steps)
+              Row(
+                children: [
+                  Checkbox(
+                    value: x.done,
+                    onChanged: (v) => setState(() => x.done = v ?? false),
+                  ),
+                  Expanded(
+                    flex: 3,
+                    child: TextField(
+                      controller: x.name,
+                      decoration: const InputDecoration(
+                        labelText: 'Step, e.g. primer',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    flex: 2,
+                    child: TextField(
+                      controller: x.amount,
+                      keyboardType: decimalKb,
+                      decoration: InputDecoration(labelText: 'Due ($pb)'),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => setState(() => steps.remove(x)),
+                  ),
+                ],
+              ),
+          ],
           const SizedBox(height: 12),
           TextField(
             controller: manual,
@@ -384,20 +514,50 @@ class _BudgetEditorState extends State<BudgetEditor> {
             maxLines: 4,
             decoration: const InputDecoration(labelText: 'Note'),
           ),
-          if (linked.isNotEmpty) ...[
-            const SectionTitle('Linked costs'),
+          if (b != null) ...[
+            SectionTitle(
+              agreed ? 'Payments' : 'Linked costs',
+              trailing: TextButton.icon(
+                icon: const Icon(Icons.link),
+                label: const Text('Link'),
+                onPressed: () => _link(st),
+              ),
+            ),
+            if (b != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(
+                  _paidText(st),
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
             for (final c in linked)
               ListTile(
                 dense: true,
+                contentPadding: EdgeInsets.zero,
                 title: Text(c.item),
                 subtitle: Text(fmtD(c.tarih)),
-                trailing: Text(amt(c.tutar, c.pb)),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(amt(c.tutar, c.pb)),
+                    IconButton(
+                      tooltip: 'Unlink',
+                      icon: const Icon(Icons.link_off, size: 18),
+                      onPressed: () {
+                        st.linkCost(widget.car.id, c.id, '');
+                        setState(() {});
+                      },
+                    ),
+                  ],
+                ),
               ),
           ],
           const Padding(
             padding: EdgeInsets.only(top: 12),
             child: Text(
-              'Link a cost to this line from the cost itself.',
+              'Each payment counts at the rate of its own date, in the '
+              'line\'s currency.',
               style: TextStyle(color: PL.muted, fontSize: 12),
             ),
           ),
@@ -405,4 +565,14 @@ class _BudgetEditorState extends State<BudgetEditor> {
       ),
     );
   }
+}
+
+class _StepCtl {
+  final TextEditingController name;
+  final TextEditingController amount;
+  bool done;
+  _StepCtl([Milestone? m])
+    : name = TextEditingController(text: m?.name),
+      amount = TextEditingController(text: amountText(m?.tutar, '')),
+      done = m?.done ?? false;
 }

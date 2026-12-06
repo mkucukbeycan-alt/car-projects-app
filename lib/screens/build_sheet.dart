@@ -13,6 +13,7 @@ import '../photos.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'notebook.dart' show PasteRecordPage;
 
 Color confidenceColor(String c) => switch (c) {
   'Confirmed' => PL.green,
@@ -146,6 +147,11 @@ class BuildTab extends StatelessWidget {
                 icon: const Icon(Icons.content_paste),
                 label: const Text('Paste a table'),
                 onPressed: () => openPage(context, PasteBuildPage(car: car)),
+              ),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.description_outlined),
+                label: const Text('Paste a whole record'),
+                onPressed: () => openPage(context, PasteRecordPage(car: car)),
               ),
             ],
           ),

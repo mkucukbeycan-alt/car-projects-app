@@ -1,5 +1,5 @@
 // One car: overview, costs with filters, budget, maintenance plan, jobs,
-// build sheet.
+// build sheet, notebook, wishlist.
 import 'package:garage_money/garage_money.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -16,6 +16,7 @@ import 'import_page.dart';
 import 'build_sheet.dart';
 import 'jobs.dart';
 import 'maint.dart';
+import 'notebook.dart';
 import 'overview.dart';
 
 class CarPage extends StatefulWidget {
@@ -26,7 +27,7 @@ class CarPage extends StatefulWidget {
 }
 
 class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
-  late final tabs = TabController(length: 6, vsync: this)
+  late final tabs = TabController(length: 8, vsync: this)
     ..addListener(() => setState(() {}));
   CostType? type; // null = all
   String project = ''; // '' = all
@@ -88,6 +89,11 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
             Tab(text: 'Maintenance (${st.maintOf(car.id).length})'),
             Tab(text: 'Jobs (${st.jobsOf(car.id).length})'),
             Tab(text: 'Build sheet (${st.buildOf(car.id).length})'),
+            Tab(text: 'Notebook (${st.notesOf(car.id).length})'),
+            Tab(
+              text:
+                  'Wishlist (${st.wishOf(car.id).where((w) => w.status == 'Open').length})',
+            ),
           ],
         ),
       ),
@@ -98,6 +104,8 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
           3 => 'Add maintenance job',
           4 => 'Add job',
           5 => 'Add part',
+          6 => 'Add note',
+          7 => 'Add wish',
           _ => 'Add cost',
         }),
         onPressed: () => openPage(context, switch (tabs.index) {
@@ -105,6 +113,8 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
           3 => MaintEditor(car: car),
           4 => JobEditor(car: car),
           5 => BuildItemPage(car: car),
+          6 => NoteEditor(car: car),
+          7 => WishEditor(car: car),
           _ => CostEditor(car: car, preset: type, project: project),
         }),
       ),
@@ -117,6 +127,8 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
           MaintTab(car: car),
           JobsTab(car: car),
           BuildTab(car: car),
+          NotebookTab(car: car),
+          WishTab(car: car),
         ],
       ),
     );
@@ -398,9 +410,18 @@ class _BudgetTile extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Spent ${amt(line.spent, b.pb)} of ${amt(planned, b.pb)}'
-                  '${line.costs.isEmpty ? '' : ' · ${line.costs.length} linked'}'
-                  '${b.project.isEmpty ? '' : ' · ${b.project}'}',
+                  b.agreed
+                      ? [
+                          'Agreed${b.who.isEmpty ? '' : ' with ${b.who}'}',
+                          'paid ${amt(line.spent, b.pb)} of ${amt(planned, b.pb)}',
+                          '${line.costs.length} payment${line.costs.length == 1 ? '' : 's'}',
+                          if (b.steps.where((x) => !x.done).firstOrNull
+                              case final n?)
+                            'next: ${n.name}',
+                        ].join(' · ')
+                      : 'Spent ${amt(line.spent, b.pb)} of ${amt(planned, b.pb)}'
+                            '${line.costs.isEmpty ? '' : ' · ${line.costs.length} linked'}'
+                            '${b.project.isEmpty ? '' : ' · ${b.project}'}',
                   style: const TextStyle(fontSize: 12),
                 ),
               ],
@@ -410,6 +431,8 @@ class _BudgetTile extends StatelessWidget {
           : Text(
               line.over
                   ? 'over ${amt(-line.left, b.pb)}'
+                  : b.agreed && !line.done
+                  ? 'owed ${amt(line.left, b.pb)}'
                   : amt(line.left, b.pb),
               style: TextStyle(color: color, fontWeight: FontWeight.w600),
             ),
