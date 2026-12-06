@@ -86,4 +86,27 @@ void main() {
       'Rear spacers: Fitted → Off the car: For sale',
     );
   });
+
+  test('spec changes say factory and now', () {
+    final old = [
+      SpecLine({'key': 'Drive', 'factory': '4WD'}),
+      SpecLine({'key': 'Colour', 'factory': 'Black'}),
+    ];
+    final now = [
+      SpecLine({'key': 'Drive', 'factory': '4WD', 'now': 'RWD'}),
+      SpecLine({'key': 'Colour', 'factory': 'Black', 'now': 'BRC metallic'}),
+    ];
+    expect(specChanges(old, now), [
+      'Spec: Drive 4WD → RWD (factory 4WD)',
+      'Spec: Colour Black → BRC metallic (factory Black)',
+    ]);
+    expect(specChanges(now, now), isEmpty);
+    // A new car's first spec: only changed lines are news.
+    expect(
+      specChanges([], [
+        SpecLine({'key': 'Body', 'factory': 'Cabrio'}),
+      ]),
+      isEmpty,
+    );
+  });
 }

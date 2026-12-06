@@ -67,6 +67,8 @@ class Car {
   final num ord;
   final String importFile; // last Excel file imported into this car
   final String importedAt;
+  final List<SpecLine> spec; // factory spec against what is on the car now
+  final List<SpecSheet> specSheets; // photos of the factory spec sheet
 
   Car(this.id, Map<String, dynamic> m)
     : name = _s(m['name']),
@@ -93,7 +95,17 @@ class Car {
       kmTarih = _s(m['kmTarih']),
       ord = (m['ord'] as num?) ?? 0,
       importFile = _s(m['importFile']),
-      importedAt = _s(m['importedAt']);
+      importedAt = _s(m['importedAt']),
+      spec = [
+        if (m['spec'] is List)
+          for (final x in m['spec'] as List)
+            if (x is Map) SpecLine(Map<String, dynamic>.from(x)),
+      ],
+      specSheets = [
+        if (m['specSheets'] is List)
+          for (final x in m['specSheets'] as List)
+            if (x is Map) SpecSheet(Map<String, dynamic>.from(x)),
+      ];
 
   String get title => name.isNotEmpty
       ? name
@@ -104,6 +116,57 @@ class Car {
         ].where((x) => x.isNotEmpty).join(' ');
 
   bool get isSold => status == CarStatus.sold && saleTarih.isNotEmpty;
+}
+
+/// The lines a spec card starts with.
+const specKeys = [
+  'Body',
+  'Colour',
+  'Engine',
+  'Gearbox',
+  'Drive',
+  'Interior',
+  'Wheels',
+  'Options',
+];
+
+/// One line of a car's spec: what the factory built and what it is now.
+class SpecLine {
+  final String key;
+  final String factory;
+  final String now; // empty = same as the factory
+  final String tarih; // when it changed
+  final String note;
+  SpecLine(Map<String, dynamic> m)
+    : key = _s(m['key']),
+      factory = _s(m['factory']),
+      now = _s(m['now']),
+      tarih = _s(m['tarih']),
+      note = _s(m['note']);
+  bool get changed => now.isNotEmpty && now != factory;
+  Map<String, dynamic> toMap() => {
+    'key': key,
+    'factory': factory,
+    'now': now,
+    'tarih': tarih,
+    'note': note,
+  };
+}
+
+/// A photo of the factory spec sheet (option sticker, build sheet, report).
+class SpecSheet {
+  final String url;
+  final String thumb;
+  final String caption;
+  SpecSheet(Map<String, dynamic> m)
+    : url = _s(m['url']),
+      thumb = _s(m['thumb']),
+      caption = _s(m['caption']);
+  Map<String, dynamic> toMap() => {
+    'url': url,
+    'thumb': thumb,
+    'caption': caption,
+  };
 }
 
 class Cost {
