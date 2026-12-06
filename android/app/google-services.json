@@ -14,11 +14,11 @@
       },
       "oauth_client": [
         {
-          "client_id": "66863913119-j1sp5h7vds316e8n0jtsnn3au5ugsspv.apps.googleusercontent.com",
+          "client_id": "66863913119-3moqe45i72av2fl4935r2urq10d99mmv.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
             "package_name": "app.carprojects",
-            "certificate_hash": "38cbe42494ab884114868c484ce3a50b1537b6e2"
+            "certificate_hash": "b62726a2bbba94af8ef7e371ac959d5fdc21919f"
           }
         },
         {
