@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../bay_picture.dart';
 import '../format.dart';
+import '../logos.dart';
+import '../silhouettes.dart' show paintColours;
 import '../models.dart';
 import '../net_photo.dart';
 import '../progress.dart';
@@ -51,12 +53,21 @@ class DossierPage extends StatelessWidget {
       context,
       CarPage(carId: car.id, initialTab: tab, initialLog: log, offCar: off),
     );
+    final jobsDone =
+        st.jobsOf(car.id).length +
+        st.wishOf(car.id).where((w) => w.status == 'Done').length;
     final tiles = <(IconData, String, String, VoidCallback)>[
       (
-        Icons.fact_check_outlined,
+        Icons.assignment_outlined,
         'Build sheet',
-        '${build.length - off} fitted · current configuration',
+        'Current configuration',
         () => open(1),
+      ),
+      (
+        Icons.alt_route,
+        'Factory vs now',
+        changed == 0 ? 'Original & modified' : '$changed modified',
+        () => openPage(context, SpecEditor(car: car)),
       ),
       (
         Icons.history,
@@ -65,21 +76,15 @@ class DossierPage extends StatelessWidget {
         () => openPage(context, TimelinePage(carId: car.id)),
       ),
       (
-        Icons.photo_library_outlined,
-        'Gallery',
-        '${photos.length} photos · evidence',
-        () => open(2),
-      ),
-      (
         Icons.build_outlined,
         'Work & tasks',
-        '$openJobs open · ${st.jobsOf(car.id).length} done',
+        openJobs == 0 ? 'Restoration & service' : '$openJobs open',
         () => open(3),
       ),
       (
         Icons.inventory_2_outlined,
         'Parts',
-        '$off removed or spare',
+        off == 0 ? 'Installed & removed' : '$off removed or spare',
         () => open(1, off: true),
       ),
       (
@@ -87,36 +92,33 @@ class DossierPage extends StatelessWidget {
         'Documents',
         soon.isNotEmpty
             ? docDueText(soon.first, today)
-            : '${docs.length} papers · registration, insurance',
+            : docs.isEmpty
+            ? 'Papers & technical library'
+            : '${docs.length} papers',
         () => openPage(context, DocsPage(carId: car.id)),
       ),
       (
-        Icons.compare_arrows,
-        'Factory vs now',
-        changed == 0 ? 'Modifications' : '$changed modified',
-        () => openPage(context, SpecEditor(car: car)),
+        Icons.photo_library_outlined,
+        'Gallery',
+        'Photographic evidence',
+        () => open(2),
       ),
       (
-        Icons.auto_awesome_outlined,
+        Icons.compare,
         'Before & after',
-        '${ba.length} photos',
+        ba.isEmpty ? 'Restoration showcase' : '${ba.length} photos',
         () => openPage(context, ShowcasePage(carId: car.id)),
       ),
       (
         Icons.account_balance_wallet_outlined,
         'Costs',
-        'Project expenditure',
+        'Financial records',
         () => open(4),
       ),
     ];
-    final title = [
-      if (car.year != null) '${car.year}',
-      car.make,
-      car.model,
-    ].where((x) => x.isNotEmpty).join(' ');
     return Scaffold(
       appBar: AppBar(
-        title: Text(car.name.isEmpty ? title : car.name),
+        title: const Text('Vehicle dossier'),
         actions: [
           IconButton(
             tooltip: 'Present (no costs, no notes)',
@@ -140,50 +142,247 @@ class DossierPage extends StatelessWidget {
       ),
       body: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 900),
+          constraints: const BoxConstraints(maxWidth: 1100),
           child: ListView(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 96),
             children: [
-              _Hero(car: car),
-              const SizedBox(height: 14),
-              Text(
-                title.isEmpty ? car.title : title,
-                style: const TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w700,
+              IdPanel(car: car),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  for (final (i, (n, label)) in [
+                    (build.length, 'Parts'),
+                    (build.length - off, 'Fitted'),
+                    (jobsDone, 'Work completed'),
+                    (photos.length, 'Photos'),
+                  ].indexed) ...[
+                    if (i > 0) const SizedBox(width: 10),
+                    Expanded(child: _Stat(n, label)),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 18),
+              for (final (g, name) in const [
+                'Vehicle documentation',
+                'Workshop',
+                'Visual history & records',
+              ].indexed) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(2, 14, 0, 8),
+                  child: Text(
+                    name.toUpperCase(),
+                    style: const TextStyle(
+                      color: PL.yellow,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.2,
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                [
-                  'Vehicle dossier',
-                  if (car.color.isNotEmpty) car.color,
-                  if (car.plate.isNotEmpty) car.plate,
-                  if (car.status != CarStatus.garage) car.status.label,
-                ].join(' · '),
-                style: const TextStyle(color: PL.muted),
-              ),
+                LayoutBuilder(
+                  builder: (context, box) {
+                    final cols = box.maxWidth >= 560 ? 3 : 1;
+                    final w = (box.maxWidth - (cols - 1) * 10) / cols;
+                    return Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      children: [
+                        for (final (icon, label, sub, go)
+                            in tiles.skip(g * 3).take(3))
+                          SizedBox(
+                            width: w,
+                            child: _Tile(icon, label, sub, go),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ],
               const SizedBox(height: 14),
-              LayoutBuilder(
-                builder: (context, box) {
-                  final cols = box.maxWidth >= 560 ? 3 : 2;
-                  final w = (box.maxWidth - (cols - 1) * 10) / cols;
-                  return Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    children: [
-                      for (final (icon, label, sub, go) in tiles)
-                        SizedBox(width: w, child: _Tile(icon, label, sub, go)),
-                    ],
-                  );
-                },
-              ),
-              const SizedBox(height: 8),
               _ProgressCard(car: car),
               SpecCard(car: car),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// A count in the row under the identification panel.
+class _Stat extends StatelessWidget {
+  final int n;
+  final String label;
+  const _Stat(this.n, this.label);
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+    decoration: BoxDecoration(
+      color: PL.surface,
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        FittedBox(
+          child: Text(
+            '$n',
+            style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w500),
+          ),
+        ),
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: PL.muted, fontSize: 13),
+        ),
+      ],
+    ),
+  );
+}
+
+/// The swatch colour for a car: its paint, else a named colour in its
+/// colour text, else grey.
+Color swatchOf(Car c) {
+  if (c.paint != null) return Color(c.paint!);
+  final t = c.color.toLowerCase();
+  for (final (name, v) in paintColours.reversed) {
+    if (t.contains(name.toLowerCase())) return Color(v);
+  }
+  return PL.muted;
+}
+
+/// The top of the dossier: the car's own photo beside the facts that
+/// identify it (make, model, year, generation, colour, engine, gearbox,
+/// drive), changes marked against the factory.
+class IdPanel extends StatelessWidget {
+  final Car car;
+  const IdPanel({super.key, required this.car});
+
+  String _now(String key) {
+    final l = car.spec.where((l) => l.key == key).firstOrNull;
+    if (l == null) return '';
+    return l.now.isNotEmpty ? l.now : l.factory;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final brand = Logos.forCar(car.logo, car.make);
+    final model = car.model.isNotEmpty ? car.model : car.name;
+    final body = _now('Body');
+    final sub = [
+      if (car.year != null) '${car.year}',
+      [
+        car.generation,
+        body,
+      ].where((x) => x.isNotEmpty && !model.contains(x)).join(' '),
+    ].where((x) => x.isNotEmpty).join(' · ');
+    final mech = [
+      _now('Engine'),
+      _now('Gearbox'),
+    ].where((x) => x.isNotEmpty).join(' · ');
+    final drive = car.spec.where((l) => l.key == 'Drive').firstOrNull;
+    final changedMech = [
+      for (final l in car.spec)
+        if (l.changed && const ['Engine', 'Gearbox', 'Drive'].contains(l.key))
+          l,
+    ];
+    final info = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (brand != null) ...[
+          LogoBadge(brand, size: 44),
+          const SizedBox(height: 8),
+        ],
+        Text(
+          model.isEmpty ? car.title : model,
+          style: const TextStyle(
+            fontSize: 28,
+            fontWeight: FontWeight.w700,
+            height: 1.1,
+          ),
+        ),
+        if (sub.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(sub, style: const TextStyle(color: PL.muted, fontSize: 15)),
+        ],
+        if (car.color.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Container(
+                width: 18,
+                height: 18,
+                decoration: BoxDecoration(
+                  color: swatchOf(car),
+                  borderRadius: BorderRadius.circular(5),
+                  border: Border.all(color: PL.border),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(car.color, style: const TextStyle(fontSize: 15)),
+              ),
+            ],
+          ),
+        ],
+        if (mech.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(mech, style: const TextStyle(fontSize: 15)),
+        ],
+        for (final l in changedMech) ...[
+          const SizedBox(height: 6),
+          Text(
+            '${l.now} · Modified from ${l.factory}',
+            style: const TextStyle(color: PL.yellow, fontSize: 15),
+          ),
+        ],
+        if (drive != null && !drive.changed && drive.factory.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(drive.factory, style: const TextStyle(fontSize: 15)),
+        ],
+        if (car.plate.isNotEmpty || car.km != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            [
+              if (car.plate.isNotEmpty) car.plate,
+              if (car.km != null) '${nf(car.km)} km',
+              if (car.status != CarStatus.garage) car.status.label,
+            ].join(' · '),
+            style: const TextStyle(color: PL.muted, fontSize: 13),
+          ),
+        ],
+      ],
+    );
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: PL.surface,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final photo = _Hero(car: car);
+          if (box.maxWidth < 620) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                photo,
+                const SizedBox(height: 12),
+                Padding(padding: const EdgeInsets.all(4), child: info),
+              ],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(flex: 11, child: photo),
+              const SizedBox(width: 16),
+              Expanded(flex: 9, child: info),
+            ],
+          );
+        },
       ),
     );
   }
@@ -196,7 +395,7 @@ class _Hero extends StatelessWidget {
   Widget build(BuildContext context) => ClipRRect(
     borderRadius: BorderRadius.circular(12),
     child: AspectRatio(
-      aspectRatio: 16 / 9,
+      aspectRatio: 16 / 9.5,
       child: car.photo.isNotEmpty
           ? NetPhoto(imageUrl: car.photo, fit: BoxFit.cover)
           : DecoratedBox(
@@ -224,33 +423,41 @@ class _Tile extends StatelessWidget {
   const _Tile(this.icon, this.label, this.sub, this.onTap);
   @override
   Widget build(BuildContext context) => Material(
-    color: PL.surface2,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(8),
-      side: const BorderSide(color: PL.border),
-    ),
+    color: PL.surface,
+    borderRadius: BorderRadius.circular(8),
     child: InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
       child: Container(
-        constraints: const BoxConstraints(minHeight: 96),
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        constraints: const BoxConstraints(minHeight: 64),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Row(
           children: [
-            Icon(icon, color: PL.text),
-            const SizedBox(height: 8),
-            Text(
-              label,
-              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+            Icon(icon, color: PL.yellow, size: 24),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    label,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    sub,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: PL.muted, fontSize: 13),
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 2),
-            Text(
-              sub,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: PL.muted, fontSize: 12.5),
-            ),
+            const Icon(Icons.chevron_right, color: PL.muted, size: 20),
           ],
         ),
       ),

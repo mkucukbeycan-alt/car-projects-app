@@ -158,10 +158,52 @@ class BuildTab extends StatefulWidget {
   State<BuildTab> createState() => _BuildTabState();
 }
 
+/// What the stat boxes filter by.
+enum _View { all, changed, confirmed, off }
+
 class _BuildTabState extends State<BuildTab> {
   String q = '';
-  String? sys; // null = all systems
-  late bool offOnly = widget.offOnly;
+  String? sys; // wide screens: the system on the right; null = first
+  late _View view = widget.offOnly ? _View.off : _View.all;
+
+  bool _inView(BuildItem b) => switch (view) {
+    _View.all => true,
+    _View.changed => b.changed,
+    _View.confirmed => b.confidence == 'Confirmed',
+    _View.off => b.place != 'Fitted',
+  };
+
+  void _imports(BuildContext context, Car car, int inbox) =>
+      showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        builder: (c) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.content_paste),
+                title: const Text('Paste a table'),
+                subtitle: const Text('Component, numbers, maker, confidence'),
+                onTap: () {
+                  Navigator.pop(c);
+                  openPage(context, PasteBuildPage(car: car));
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.description_outlined),
+                title: const Text('Paste a whole record'),
+                subtitle: const Text('From a ChatGPT, Gemini or Claude chat'),
+                onTap: () {
+                  Navigator.pop(c);
+                  openPage(context, PasteRecordPage(car: car));
+                },
+              ),
+              const SizedBox(height: 12),
+            ],
+          ),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -172,8 +214,7 @@ class _BuildTabState extends State<BuildTab> {
     int n(bool Function(BuildItem) f) => items.where(f).length;
     final words = q.toLowerCase().split(RegExp(r'\s+'))..remove('');
     final shown = items.where((b) {
-      if (sys != null && !b.inSystem(sys!)) return false;
-      if (offOnly && b.place == 'Fitted') return false;
+      if (!_inView(b)) return false;
       final hay =
           '${b.name} ${b.unit} ${b.number} ${b.note} ${b.origin} '
                   '${b.where} ${b.system} ${b.also.join(' ')} '
@@ -187,113 +228,280 @@ class _BuildTabState extends State<BuildTab> {
         bySys.putIfAbsent(x, () => []).add(b);
       }
     }
-    final open = q.isNotEmpty || sys != null || offOnly;
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 96),
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-          child: Wrap(
-            spacing: 22,
-            runSpacing: 10,
-            children: [
-              Stat('${items.length}', 'Parts'),
-              Stat('${n((b) => b.changed)}', 'Not original', color: PL.orange),
-              Stat(
-                '${n((b) => b.confidence == 'Confirmed')}',
-                'Confirmed',
-                color: PL.green,
-              ),
-              Stat(
-                '${n((b) => b.place != 'Fitted')}',
-                'Off the car',
-                color: PL.yellow,
-              ),
-            ],
+    final filtering = q.isNotEmpty || view != _View.all;
+    Widget stat(int v, String label, Color colour, _View me) => Expanded(
+      child: Material(
+        color: view == me && me != _View.all ? PL.surface2 : PL.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+          side: BorderSide(
+            color: view == me && me != _View.all ? colour : Colors.transparent,
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
-          child: TextField(
-            decoration: const InputDecoration(
-              prefixIcon: Icon(Icons.search),
-              hintText: 'Find a part, number or note',
-              isDense: true,
-            ),
-            onChanged: (v) => setState(() => q = v),
-          ),
-        ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-          child: Row(
-            children: [
-              for (final s in systems)
-                if (items.any((b) => b.inSystem(s)))
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: FilterChip(
-                      avatar: Icon(systemIcons[s], size: 16),
-                      label: Text('$s ${n((b) => b.inSystem(s))}'),
-                      selected: sys == s,
-                      onSelected: (_) =>
-                          setState(() => sys = sys == s ? null : s),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => setState(() => view = view == me ? _View.all : me),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                FittedBox(
+                  child: Text(
+                    '$v',
+                    style: TextStyle(
+                      fontSize: 30,
+                      fontWeight: FontWeight.w500,
+                      color: colour,
                     ),
                   ),
-              FilterChip(
-                label: const Text('Off the car'),
-                selected: offOnly,
-                onSelected: (v) => setState(() => offOnly = v),
-              ),
-            ],
-          ),
-        ),
-        for (final s in systems)
-          if (bySys[s] case final list?)
-            ExpansionTile(
-              key: PageStorageKey('sys-$s-$open'),
-              initiallyExpanded: open,
-              leading: Icon(systemIcons[s]),
-              title: Text(s),
-              trailing: Text(
-                '${list.length}',
-                style: const TextStyle(color: PL.muted),
-              ),
-              children: [for (final b in list) _BuildTile(car: car, item: b)],
+                ),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: PL.muted, fontSize: 13),
+                ),
+              ],
             ),
-        if (items.isNotEmpty && shown.isEmpty) const Empty('Nothing matches.'),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 16, 12, 0),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              OutlinedButton.icon(
-                icon: const Icon(Icons.photo_library_outlined),
-                label: Text('Photo inbox ($inbox)'),
-                onPressed: () => openPage(context, PhotoInbox(car: car)),
-              ),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.content_paste),
-                label: const Text('Paste a table'),
-                onPressed: () => openPage(context, PasteBuildPage(car: car)),
-              ),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.description_outlined),
-                label: const Text('Paste a whole record'),
-                onPressed: () => openPage(context, PasteRecordPage(car: car)),
-              ),
-            ],
           ),
         ),
-        if (items.isEmpty)
-          const Empty(
-            'No parts yet. Add parts with the + button, or paste a '
-            'table (component, numbers, original or changed, confidence).',
+      ),
+    );
+    final head = [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+        child: Row(
+          children: [
+            stat(items.length, 'Total parts', PL.text, _View.all),
+            const SizedBox(width: 8),
+            stat(n((b) => b.changed), 'Non-original', PL.orange, _View.changed),
+            const SizedBox(width: 8),
+            stat(
+              n((b) => b.confidence == 'Confirmed'),
+              'Confirmed',
+              PL.green,
+              _View.confirmed,
+            ),
+            const SizedBox(width: 8),
+            stat(
+              n((b) => b.place != 'Fitted'),
+              'Off the car',
+              PL.yellow,
+              _View.off,
+            ),
+          ],
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+        child: TextField(
+          decoration: InputDecoration(
+            prefixIcon: const Icon(Icons.search),
+            hintText: 'Find a part, number or note',
+            isDense: true,
+            suffixIcon: view == _View.all
+                ? null
+                : InputChip(
+                    label: Text(switch (view) {
+                      _View.changed => 'Non-original',
+                      _View.confirmed => 'Confirmed',
+                      _View.off => 'Off the car',
+                      _View.all => '',
+                    }),
+                    onDeleted: () => setState(() => view = _View.all),
+                  ),
           ),
-      ],
+          onChanged: (v) => setState(() => q = v),
+        ),
+      ),
+    ];
+    final foot = Padding(
+      padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
+      child: Wrap(
+        spacing: 4,
+        children: [
+          TextButton.icon(
+            icon: const Icon(Icons.upload_outlined, size: 18),
+            label: const Text('Import records'),
+            style: TextButton.styleFrom(foregroundColor: PL.muted),
+            onPressed: () => _imports(context, car, inbox),
+          ),
+          if (inbox > 0)
+            TextButton.icon(
+              icon: const Icon(Icons.photo_library_outlined, size: 18),
+              label: Text('Untagged photos ($inbox)'),
+              onPressed: () => openPage(context, PhotoInbox(car: car)),
+            ),
+        ],
+      ),
+    );
+    final empty = items.isEmpty
+        ? const Empty(
+            'No parts yet. Add parts with the + button, or import a table '
+            'or a whole record.',
+          )
+        : shown.isEmpty
+        ? const Empty('Nothing matches.')
+        : null;
+
+    return LayoutBuilder(
+      builder: (context, box) {
+        if (box.maxWidth >= 760) {
+          final present = [
+            for (final x in systems)
+              if (bySys[x] != null) x,
+          ];
+          final cur = sys != null && present.contains(sys)
+              ? sys!
+              : present.firstOrNull;
+          final list = cur == null ? const <BuildItem>[] : bySys[cur]!;
+          return ListView(
+            padding: const EdgeInsets.only(bottom: 96),
+            children: [
+              ...head,
+              ?empty,
+              if (cur != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: box.maxWidth * .34,
+                        child: Column(
+                          children: [
+                            for (final x in present)
+                              _SystemRow(
+                                system: x,
+                                count: bySys[x]!.length,
+                                selected: x == cur,
+                                onTap: () => setState(() => sys = x),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(2, 4, 2, 8),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      cur,
+                                      style: const TextStyle(
+                                        fontSize: 24,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    '${list.length} record'
+                                    '${list.length == 1 ? '' : 's'}',
+                                    style: const TextStyle(color: PL.muted),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            for (final b in list)
+                              Card(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                child: _BuildTile(car: car, item: b),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              const Divider(height: 28),
+              foot,
+            ],
+          );
+        }
+        return ListView(
+          padding: const EdgeInsets.only(bottom: 96),
+          children: [
+            ...head,
+            ?empty,
+            for (final x in systems)
+              if (bySys[x] case final list?)
+                Card(
+                  margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+                  clipBehavior: Clip.antiAlias,
+                  child: ExpansionTile(
+                    key: PageStorageKey('sys-$x-$filtering'),
+                    initiallyExpanded: filtering,
+                    shape: const Border(),
+                    leading: Icon(systemIcons[x]),
+                    title: Text(x),
+                    trailing: Text(
+                      '${list.length}',
+                      style: const TextStyle(color: PL.muted),
+                    ),
+                    children: [
+                      for (final b in list) _BuildTile(car: car, item: b),
+                    ],
+                  ),
+                ),
+            foot,
+          ],
+        );
+      },
     );
   }
+}
+
+/// A system in the left column of the wide build sheet.
+class _SystemRow extends StatelessWidget {
+  final String system;
+  final int count;
+  final bool selected;
+  final VoidCallback onTap;
+  const _SystemRow({
+    required this.system,
+    required this.count,
+    required this.selected,
+    required this.onTap,
+  });
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Material(
+      color: selected ? PL.surface : PL.surface2,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          child: Row(
+            children: [
+              Icon(
+                systemIcons[system],
+                size: 20,
+                color: selected ? PL.red : PL.muted,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  system,
+                  style: TextStyle(
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+                  ),
+                ),
+              ),
+              Text('$count', style: const TextStyle(color: PL.muted)),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class _BuildTile extends StatelessWidget {

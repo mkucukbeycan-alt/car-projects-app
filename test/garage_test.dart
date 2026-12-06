@@ -215,7 +215,11 @@ void main() {
   testWidgets('dossier opens with its nine doors, and the timeline', (t) async {
     final st = _store();
     await _show(t, st, const DossierPage(carId: 'c1'));
+    await t.binding.setSurfaceSize(const Size(420, 2400));
+    await t.pump();
     expect(t.takeException(), isNull);
+    expect(find.text('RWD · Modified from 4WD'), findsOneWidget);
+    expect(find.text('WORKSHOP'), findsOneWidget);
     for (final l in [
       'Build sheet',
       'Timeline',
@@ -227,7 +231,7 @@ void main() {
       'Before & after',
       'Costs',
     ]) {
-      expect(find.text(l), findsOneWidget, reason: l);
+      expect(find.text(l), findsWidgets, reason: l);
     }
     expect(find.text('1 modified'), findsOneWidget);
     final tl = timelineOf(st, st.cars.first);
