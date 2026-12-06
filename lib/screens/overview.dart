@@ -177,7 +177,7 @@ class _CarOverviewState extends State<CarOverview> {
         SectionTitle(
           'Maintenance due',
           trailing: TextButton(
-            onPressed: () => widget.onOpenTab(3),
+            onPressed: () => widget.onOpenTab(4),
             child: const Text('All'),
           ),
         ),
@@ -210,7 +210,7 @@ class _CarOverviewState extends State<CarOverview> {
         SectionTitle(
           'Latest jobs',
           trailing: TextButton(
-            onPressed: () => widget.onOpenTab(4),
+            onPressed: () => widget.onOpenTab(5),
             child: const Text('All'),
           ),
         ),

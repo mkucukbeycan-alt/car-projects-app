@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:carprojects/models.dart';
 import 'package:carprojects/screens/cost_editor.dart';
 import 'package:carprojects/screens/notebook.dart';
+import 'package:carprojects/screens/plan_page.dart';
 import 'package:carprojects/store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -54,9 +55,19 @@ void main() {
       ],
     });
     st.budgets['c1'] = [b];
+    st.maint['c1'] = [
+      MaintItem('m1', {
+        'item': 'Oil',
+        'every': 'Yılda 1',
+        'years': 1,
+        'done': ['2024-06-01'],
+      }),
+      MaintItem('m2', {'item': 'AOS', 'years': 8}),
+    ];
     for (final page in <Widget>[
       Scaffold(body: NotebookTab(car: car)),
       Scaffold(body: WishTab(car: car)),
+      Scaffold(body: PlanTab(car: car)),
       NoteEditor(car: car),
       NoteEditor(car: car, note: st.notesOf('c1').first),
       WishEditor(car: car),

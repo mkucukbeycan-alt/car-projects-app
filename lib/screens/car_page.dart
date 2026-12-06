@@ -1,4 +1,4 @@
-// One car: overview, costs with filters, budget, maintenance plan, jobs,
+// One car: overview, plan, costs with filters, budget, maintenance plan, jobs,
 // build sheet, notebook, wishlist.
 import 'package:garage_money/garage_money.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,6 +18,7 @@ import 'jobs.dart';
 import 'maint.dart';
 import 'notebook.dart';
 import 'overview.dart';
+import 'plan_page.dart';
 
 class CarPage extends StatefulWidget {
   final String carId;
@@ -27,7 +28,7 @@ class CarPage extends StatefulWidget {
 }
 
 class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
-  late final tabs = TabController(length: 8, vsync: this)
+  late final tabs = TabController(length: 9, vsync: this)
     ..addListener(() => setState(() {}));
   CostType? type; // null = all
   String project = ''; // '' = all
@@ -84,6 +85,7 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
           tabAlignment: TabAlignment.start,
           tabs: [
             const Tab(text: 'Overview'),
+            const Tab(text: 'Plan'),
             Tab(text: 'Costs (${costs.length})'),
             Tab(text: 'Budget (${budgets.length})'),
             Tab(text: 'Maintenance (${st.maintOf(car.id).length})'),
@@ -100,21 +102,23 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
       floatingActionButton: FloatingActionButton.extended(
         icon: const Icon(Icons.add),
         label: Text(switch (tabs.index) {
-          2 => 'Add budget line',
-          3 => 'Add maintenance job',
-          4 => 'Add job',
-          5 => 'Add part',
-          6 => 'Add note',
-          7 => 'Add wish',
+          1 => 'Add wish',
+          3 => 'Add budget line',
+          4 => 'Add maintenance job',
+          5 => 'Add job',
+          6 => 'Add part',
+          7 => 'Add note',
+          8 => 'Add wish',
           _ => 'Add cost',
         }),
         onPressed: () => openPage(context, switch (tabs.index) {
-          2 => BudgetEditor(car: car),
-          3 => MaintEditor(car: car),
-          4 => JobEditor(car: car),
-          5 => BuildItemPage(car: car),
-          6 => NoteEditor(car: car),
-          7 => WishEditor(car: car),
+          1 => WishEditor(car: car),
+          3 => BudgetEditor(car: car),
+          4 => MaintEditor(car: car),
+          5 => JobEditor(car: car),
+          6 => BuildItemPage(car: car),
+          7 => NoteEditor(car: car),
+          8 => WishEditor(car: car),
           _ => CostEditor(car: car, preset: type, project: project),
         }),
       ),
@@ -122,6 +126,7 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
         controller: tabs,
         children: [
           CarOverview(car: car, totals: t, onOpenTab: tabs.animateTo),
+          PlanTab(car: car),
           _costsTab(context, car, costs, t, projects.toList()..sort(), m),
           _budgetTab(context, car, costs, budgets, t, m),
           MaintTab(car: car),
