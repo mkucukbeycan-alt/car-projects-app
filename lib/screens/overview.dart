@@ -145,7 +145,7 @@ class _CarOverviewState extends State<CarOverview> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '${(prog.frac * 100).round()}% · ${progressBasis(car, prog)}',
+                  progressText(prog),
                   style: const TextStyle(fontSize: 12, color: PL.muted),
                 ),
               ],

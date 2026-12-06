@@ -54,35 +54,37 @@ class DossierPage extends StatelessWidget {
     final jobsDone =
         st.jobsOf(car.id).length +
         st.wishOf(car.id).where((w) => w.status == 'Done').length;
+    final costs = st.costsOf(car.id).length;
+    // Your order: build sheet, timeline and gallery first; costs last.
     final tiles = <(IconData, String, String, VoidCallback)>[
       (
         Icons.assignment_outlined,
         'Build sheet',
-        'Current configuration',
+        '${build.length} parts · ${build.length - off} fitted',
         () => open(1),
-      ),
-      (
-        Icons.alt_route,
-        'Factory vs now',
-        changed == 0 ? 'Original & modified' : '$changed modified',
-        () => openPage(context, SpecEditor(car: car)),
       ),
       (
         Icons.history,
         'Timeline',
-        'Vehicle history',
+        '${timelineOf(st, car).length} dated records',
         () => openPage(context, TimelinePage(carId: car.id)),
+      ),
+      (
+        Icons.photo_library_outlined,
+        'Gallery',
+        '${photos.length} photos',
+        () => open(2),
       ),
       (
         Icons.build_outlined,
         'Work & tasks',
-        openJobs == 0 ? 'Restoration & service' : '$openJobs open',
+        '$openJobs open · ${st.jobsOf(car.id).length} done',
         () => open(3),
       ),
       (
         Icons.inventory_2_outlined,
         'Parts',
-        off == 0 ? 'Installed & removed' : '$off removed or spare',
+        '$off removed or spare',
         () => open(1, off: true),
       ),
       (
@@ -90,27 +92,25 @@ class DossierPage extends StatelessWidget {
         'Documents',
         soon.isNotEmpty
             ? docDueText(soon.first, today)
-            : docs.isEmpty
-            ? 'Papers & technical library'
-            : '${docs.length} papers',
+            : '${docs.length + car.specSheets.length} documents',
         () => openPage(context, DocsPage(carId: car.id)),
       ),
       (
-        Icons.photo_library_outlined,
-        'Gallery',
-        'Photographic evidence',
-        () => open(2),
+        Icons.alt_route,
+        'Factory vs now',
+        changed == 0 ? 'No changes recorded' : '$changed modified',
+        () => openPage(context, SpecEditor(car: car)),
       ),
       (
         Icons.compare,
         'Before & after',
-        ba.isEmpty ? 'Restoration showcase' : '${ba.length} photos',
+        '${ba.length} photos',
         () => openPage(context, ShowcasePage(carId: car.id)),
       ),
       (
         Icons.account_balance_wallet_outlined,
         'Costs',
-        'Financial records',
+        '$costs payments',
         () => open(4),
       ),
     ];
@@ -160,42 +160,30 @@ class DossierPage extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 18),
-              for (final (g, name) in const [
-                'Vehicle documentation',
-                'Workshop',
-                'Visual history & records',
-              ].indexed) ...[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(2, 14, 0, 8),
-                  child: Text(
-                    name.toUpperCase(),
-                    style: const TextStyle(
-                      color: PL.yellow,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1.2,
-                    ),
-                  ),
-                ),
-                LayoutBuilder(
-                  builder: (context, box) {
-                    final cols = box.maxWidth >= 560 ? 3 : 1;
-                    final w = (box.maxWidth - (cols - 1) * 10) / cols;
-                    return Wrap(
-                      spacing: 10,
-                      runSpacing: 8,
-                      children: [
-                        for (final (icon, label, sub, go)
-                            in tiles.skip(g * 3).take(3))
-                          SizedBox(
-                            width: w,
-                            child: _Tile(icon, label, sub, go),
+              const SizedBox(height: 16),
+              LayoutBuilder(
+                builder: (context, box) {
+                  final cols = box.maxWidth >= 640 ? 3 : 2;
+                  final w = (box.maxWidth - (cols - 1) * 10) / cols;
+                  return Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      for (final (i, (icon, label, sub, go)) in tiles.indexed)
+                        SizedBox(
+                          width: w,
+                          child: _Tile(
+                            icon,
+                            label,
+                            sub,
+                            go,
+                            quiet: i == tiles.length - 1,
                           ),
-                      ],
-                    );
-                  },
-                ),
-              ],
+                        ),
+                    ],
+                  );
+                },
+              ),
               const SizedBox(height: 14),
               _ProgressCard(car: car),
               SpecCard(car: car),
@@ -418,44 +406,44 @@ class _Tile extends StatelessWidget {
   final String label;
   final String sub;
   final VoidCallback onTap;
-  const _Tile(this.icon, this.label, this.sub, this.onTap);
+  final bool quiet; // secondary, e.g. costs
+  const _Tile(
+    this.icon,
+    this.label,
+    this.sub,
+    this.onTap, {
+    this.quiet = false,
+  });
   @override
   Widget build(BuildContext context) => Material(
-    color: PL.surface,
+    color: quiet ? PL.surface2 : PL.surface,
     borderRadius: BorderRadius.circular(8),
     child: InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
       child: Container(
-        constraints: const BoxConstraints(minHeight: 64),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        child: Row(
+        constraints: const BoxConstraints(minHeight: 88),
+        padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, color: PL.yellow, size: 24),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    label,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 15,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    sub,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: PL.muted, fontSize: 13),
-                  ),
-                ],
+            Icon(icon, color: quiet ? PL.muted : PL.yellow, size: 24),
+            const SizedBox(height: 8),
+            Text(
+              label,
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 15,
+                color: quiet ? PL.muted : PL.text,
               ),
             ),
-            const Icon(Icons.chevron_right, color: PL.muted, size: 20),
+            const SizedBox(height: 2),
+            Text(
+              sub,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: PL.muted, fontSize: 13),
+            ),
           ],
         ),
       ),
@@ -676,64 +664,19 @@ class _ProgressCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _head(
-              'RESTORATION PROGRESS',
-              trailing: TextButton(
-                onPressed: () =>
-                    openPage(context, MilestonesPage(carId: car.id)),
-                child: const Text('Milestones'),
+            _head('RESTORATION PROGRESS'),
+            Text(
+              progressText(overall),
+              style: TextStyle(
+                color: overall.total == 0 ? PL.muted : PL.text,
+                fontSize: 15,
               ),
-            ),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  overall.total == 0 ? '—' : '${(overall.frac * 100).round()}%',
-                  style: PL.display(34, color: PL.green),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: Text(
-                      overall.total == 0
-                          ? 'Nothing planned yet. Add milestones, or set it '
-                                'by hand.'
-                          : progressBasis(car, overall),
-                      style: const TextStyle(color: PL.muted),
-                    ),
-                  ),
-                ),
-              ],
             ),
             const SizedBox(height: 8),
-            for (final m in car.milestones)
-              CheckboxListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                value: m.done,
-                title: Text(m.name),
-                onChanged: (v) {
-                  st.saveCar({
-                    'milestones': [
-                      for (final x in car.milestones)
-                        if (identical(x, m))
-                          Milestone({'name': x.name, 'done': v == true}).toMap()
-                        else
-                          x.toMap(),
-                    ],
-                  }, id: car.id);
-                  st.logChange(
-                    car.id,
-                    'Milestone ${v == true ? 'reached' : 'reopened'}: '
-                    '${m.name}',
-                    group: 'Progress',
-                  );
-                },
-              ),
-            if (car.milestones.isEmpty && car.progressManual == null)
+            if (overall.total > 0) ...[
+              _bar('All planned work', overall, PL.green),
               for (final e in areas.entries) _bar(e.key, e.value, PL.green),
+            ],
             const Divider(height: 22),
             _head('OUTSTANDING WORK'),
             InkWell(
@@ -785,112 +728,4 @@ class _ProgressCard extends StatelessWidget {
       ),
     );
   }
-}
-
-/// A car's restoration milestones, and the % by hand when that fits better.
-class MilestonesPage extends StatefulWidget {
-  final String carId;
-  const MilestonesPage({super.key, required this.carId});
-  @override
-  State<MilestonesPage> createState() => _MilestonesPageState();
-}
-
-class _MilestonesPageState extends State<MilestonesPage> {
-  late final Car car = StoreScope.of(context).car(widget.carId)!;
-  late final list = [
-    for (final m in car.milestones)
-      (TextEditingController(text: m.name), m.done),
-  ];
-  late bool manual = car.progressManual != null;
-  late double pct = (car.progressManual ?? 0).toDouble();
-
-  void _save() {
-    final st = StoreScope.of(context);
-    st.saveCar({
-      'milestones': [
-        for (final (c, done) in list)
-          if (c.text.trim().isNotEmpty)
-            Milestone({'name': c.text.trim(), 'done': done}).toMap(),
-      ],
-      'progressManual': manual ? pct.round() : null,
-    }, id: car.id);
-    st.logChange(
-      car.id,
-      manual
-          ? 'Progress set by hand: ${pct.round()}%'
-          : 'Milestones updated (${list.length})',
-      group: 'Progress',
-    );
-    Navigator.pop(context);
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Restoration progress')),
-    body: ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        const Text(
-          'Milestones are the big steps, e.g. Body stripped, Paint done, '
-          'Engine running, MOT passed. Tick them as they are reached.',
-          style: TextStyle(color: PL.muted),
-        ),
-        const SizedBox(height: 10),
-        for (final (i, (c, done)) in list.indexed)
-          Row(
-            children: [
-              Checkbox(
-                value: done,
-                onChanged: (v) => setState(() => list[i] = (c, v == true)),
-              ),
-              Expanded(
-                child: TextField(
-                  controller: c,
-                  decoration: const InputDecoration(isDense: true),
-                ),
-              ),
-              IconButton(
-                tooltip: 'Remove',
-                icon: const Icon(Icons.close),
-                onPressed: () => setState(() => list.removeAt(i)),
-              ),
-            ],
-          ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            icon: const Icon(Icons.add),
-            label: const Text('Add milestone'),
-            onPressed: () =>
-                setState(() => list.add((TextEditingController(), false))),
-          ),
-        ),
-        const Divider(height: 28),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Set the % by hand'),
-          subtitle: const Text('Overrides the milestones and planned work.'),
-          value: manual,
-          onChanged: (v) => setState(() => manual = v),
-        ),
-        if (manual)
-          Row(
-            children: [
-              Expanded(
-                child: Slider(
-                  value: pct,
-                  max: 100,
-                  divisions: 20,
-                  label: '${pct.round()}%',
-                  onChanged: (v) => setState(() => pct = v),
-                ),
-              ),
-              Text('${pct.round()}%'),
-            ],
-          ),
-        const SizedBox(height: 20),
-        FilledButton(onPressed: _save, child: const Text('Save')),
-      ],
-    ),
-  );
 }

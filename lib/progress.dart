@@ -130,34 +130,22 @@ String showcaseAreaOf(String system) => switch (system) {
   _ => '',
 };
 
-/// Restoration progress of a car: the % set by hand, else its milestones,
-/// else planned work done (wishlist and priced budget lines). Never the
-/// number of parts documented or installed.
+/// Restoration progress of a car: planned work done (wishlist items and
+/// priced budget lines). Never the number of parts documented or installed.
 Progress restorationProgress(
   Car car,
   List<WishItem> wishes,
   List<Budget> budgets,
   List<Cost> costs,
   Money m,
-) {
-  if (car.progressManual != null) return Progress(car.progressManual!, 100);
-  if (car.milestones.isNotEmpty) {
-    return Progress(
-      car.milestones.where((x) => x.done).length,
-      car.milestones.length,
-    );
-  }
-  return carProgress(wishes, budgets, costs, m);
-}
+) => carProgress(wishes, budgets, costs, m);
 
-/// Where the restoration % comes from, in words.
-String progressBasis(Car car, Progress p) {
-  if (car.progressManual != null) return 'set by hand';
-  if (car.milestones.isNotEmpty) {
-    return '${p.done} of ${p.total} milestones';
-  }
-  return '${p.done} of ${p.total} planned jobs done';
-}
+/// What the percentage means, in words: "12 of 20 planned jobs completed
+/// — 60%", or "No planned work recorded".
+String progressText(Progress p) => p.total == 0
+    ? 'No planned work recorded'
+    : '${p.done} of ${p.total} planned jobs completed — '
+          '${(p.frac * 100).round()}%';
 
 /// Outstanding actionable work: open wishlist items and open notes marked
 /// as a task. Questions, diagnostics and missing information are not work.

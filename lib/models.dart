@@ -74,8 +74,6 @@ class Car {
   final String importedAt;
   final List<SpecLine> spec; // factory spec against what is on the car now
   final List<SpecSheet> specSheets; // photos of the factory spec sheet
-  final List<Milestone> milestones; // restoration milestones, ticked by hand
-  final int? progressManual; // restoration % set by hand; null = automatic
 
   Car(this.id, Map<String, dynamic> m)
     : name = _s(m['name']),
@@ -116,13 +114,7 @@ class Car {
         if (m['specSheets'] is List)
           for (final x in m['specSheets'] as List)
             if (x is Map) SpecSheet(Map<String, dynamic>.from(x)),
-      ],
-      milestones = [
-        if (m['milestones'] is List)
-          for (final x in m['milestones'] as List)
-            if (x is Map) Milestone(Map<String, dynamic>.from(x)),
-      ],
-      progressManual = (m['progressManual'] as num?)?.round().clamp(0, 100);
+      ];
 
   String get title => name.isNotEmpty
       ? name

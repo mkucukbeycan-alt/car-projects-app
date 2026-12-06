@@ -220,7 +220,6 @@ void main() {
     await t.pump();
     expect(t.takeException(), isNull);
     expect(find.text('RWD · Modified from 4WD'), findsOneWidget);
-    expect(find.text('WORKSHOP'), findsOneWidget);
     for (final l in [
       'Build sheet',
       'Timeline',
@@ -427,20 +426,24 @@ void main() {
       WishItem('w', {'title': 'AOS'}),
     ];
     expect(openWork(wishes, notes), 2); // the question is not work
-    final car = Car('c', {
-      'milestones': [
-        {'name': 'Paint', 'done': true},
-        {'name': 'Engine running'},
-      ],
-    });
+    final car = Car('c', {});
     final st = _store();
-    final p = restorationProgress(car, wishes, const [], const [], st.money);
-    expect(p.frac, .5);
-    expect(progressBasis(car, p), '1 of 2 milestones');
-    final manual = Car('m', {'progressManual': 40});
+    final p = restorationProgress(
+      car,
+      [
+        WishItem('a', {'title': 'Paint', 'status': 'Done'}),
+        ...wishes,
+      ],
+      const [],
+      const [],
+      st.money,
+    );
+    expect(progressText(p), '1 of 2 planned jobs completed — 50%');
     expect(
-      restorationProgress(manual, wishes, const [], const [], st.money).frac,
-      .4,
+      progressText(
+        restorationProgress(car, const [], const [], const [], st.money),
+      ),
+      'No planned work recorded',
     );
     expect(missingInfo(car, [b], notes)['Open questions'], 1);
   });
