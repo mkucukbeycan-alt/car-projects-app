@@ -9,7 +9,7 @@ import '../widgets.dart';
 import 'import_page.dart';
 import 'rates.dart';
 
-const appVersion = '0.4.2';
+const appVersion = '0.5.0';
 
 class MorePage extends StatelessWidget {
   const MorePage({super.key});

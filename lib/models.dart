@@ -470,7 +470,7 @@ class CarPhoto {
   bool get inInbox => items.isEmpty;
 }
 
-const noteKinds = ['Decision', 'Diagnostic', 'Question', 'Note'];
+const noteKinds = ['Decision', 'Diagnostic', 'Question', 'Change', 'Note'];
 const noteStatuses = ['Open', 'Settled'];
 
 /// The car's notebook: decisions and why, diagnostic findings, open

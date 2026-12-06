@@ -15,6 +15,7 @@ Color noteColor(String kind) => switch (kind) {
   'Decision' => PL.blue,
   'Diagnostic' => PL.orange,
   'Question' => PL.yellow,
+  'Change' => PL.purple,
   _ => PL.muted,
 };
 
@@ -22,6 +23,7 @@ String _kindLabel(String k) => switch (k) {
   'Decision' => 'Decisions',
   'Diagnostic' => 'Diagnostics',
   'Question' => 'Questions',
+  'Change' => 'Changes',
   _ => 'Notes',
 };
 
@@ -284,6 +286,7 @@ class _NoteEditorState extends State<NoteEditor> {
               'Decision' => 'What was decided',
               'Diagnostic' => 'What was seen or measured',
               'Question' => 'What is not known yet',
+              'Change' => 'What changed',
               _ => 'Note',
             },
             lines: 4,
@@ -393,9 +396,8 @@ class _WishTile extends StatelessWidget {
       onTap: () => openPage(context, WishEditor(car: car, item: w)),
       leading: Checkbox(
         value: w.status == 'Done',
-        onChanged: (v) => st.wishRef(car.id).doc(w.id).update({
-          'status': v == true ? 'Done' : 'Open',
-        }),
+        onChanged: (v) =>
+            st.setWishStatus(car.id, w, v == true ? 'Done' : 'Open'),
       ),
       title: Text(
         w.title,
@@ -447,7 +449,7 @@ class _WishEditorState extends State<WishEditor> {
   void _save() {
     if (title.text.trim().isEmpty) return snack(context, 'Name the job.');
     final st = StoreScope.of(context);
-    st.saveDoc(st.wishRef(widget.car.id), {
+    st.saveWish(widget.car.id, {
       'title': title.text,
       'must': must,
       'why': why.text,

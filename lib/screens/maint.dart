@@ -110,6 +110,11 @@ Future<void> logDone(
   if (km != null && (car.km == null || km > car.km!)) {
     st.saveCar({'km': km, 'kmTarih': e.split('|').first}, id: car.id);
   }
+  st.logChange(
+    car.id,
+    'Maintenance done: ${m.item} (${fmtDone(e)})',
+    group: m.group.isEmpty ? 'Maintenance' : m.group,
+  );
   if (context.mounted) snack(context, 'Logged: ${m.item}');
 }
 

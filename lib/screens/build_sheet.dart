@@ -252,8 +252,7 @@ class _BuildItemPageState extends State<BuildItemPage> {
   };
 
   /// Saves and returns the id (new items get one on first save).
-  String _save(Store st) =>
-      id = st.saveDoc(st.buildRef(widget.car.id), _data, id: id);
+  String _save(Store st) => id = st.saveBuild(widget.car.id, _data, id: id);
 
   @override
   Widget build(BuildContext context) {
@@ -292,7 +291,7 @@ class _BuildItemPageState extends State<BuildItemPage> {
                     'items': [...p.items]..remove(b!.id),
                   }, id: p.id);
                 }
-                st.deleteDoc(st.buildRef(car.id), b!.id);
+                st.deleteBuild(car.id, b!);
                 if (context.mounted) Navigator.pop(context);
               },
             ),
