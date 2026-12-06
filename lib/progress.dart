@@ -129,3 +129,54 @@ String showcaseAreaOf(String system) => switch (system) {
   'Interior' => 'Interior',
   _ => '',
 };
+
+/// Restoration progress of a car: the % set by hand, else its milestones,
+/// else planned work done (wishlist and priced budget lines). Never the
+/// number of parts documented or installed.
+Progress restorationProgress(
+  Car car,
+  List<WishItem> wishes,
+  List<Budget> budgets,
+  List<Cost> costs,
+  Money m,
+) {
+  if (car.progressManual != null) return Progress(car.progressManual!, 100);
+  if (car.milestones.isNotEmpty) {
+    return Progress(
+      car.milestones.where((x) => x.done).length,
+      car.milestones.length,
+    );
+  }
+  return carProgress(wishes, budgets, costs, m);
+}
+
+/// Where the restoration % comes from, in words.
+String progressBasis(Car car, Progress p) {
+  if (car.progressManual != null) return 'set by hand';
+  if (car.milestones.isNotEmpty) {
+    return '${p.done} of ${p.total} milestones';
+  }
+  return '${p.done} of ${p.total} planned jobs done';
+}
+
+/// Outstanding actionable work: open wishlist items and open notes marked
+/// as a task. Questions, diagnostics and missing information are not work.
+int openWork(List<WishItem> wishes, List<NoteEntry> notes) =>
+    wishes.where((w) => w.status == 'Open').length +
+    notes.where((n) => n.open && n.task).length;
+
+/// Missing or unverified information, kept apart from the work to do.
+Map<String, int> missingInfo(
+  Car car,
+  List<BuildItem> build,
+  List<NoteEntry> notes,
+) => {
+  'Parts not verified': build.where((b) => b.confidence != 'Confirmed').length,
+  'Parts without a number': build.where((b) => b.number.trim().isEmpty).length,
+  'Spec lines without factory value': car.spec
+      .where((l) => l.factory.trim().isEmpty)
+      .length,
+  'Open questions': notes
+      .where((n) => n.open && !n.task && n.kind == 'Question')
+      .length,
+};

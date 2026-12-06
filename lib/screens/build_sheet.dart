@@ -17,6 +17,7 @@ import '../systems.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'notebook.dart' show PasteRecordPage;
+import 'part_record.dart';
 
 Color confidenceColor(String c) => switch (c) {
   'Confirmed' => PL.green,
@@ -170,7 +171,7 @@ class _BuildTabState extends State<BuildTab> {
     _View.all => true,
     _View.changed => b.changed,
     _View.confirmed => b.confidence == 'Confirmed',
-    _View.off => b.place != 'Fitted',
+    _View.off => b.isOff,
   };
 
   void _imports(BuildContext context, Car car, int inbox) =>
@@ -284,12 +285,7 @@ class _BuildTabState extends State<BuildTab> {
               _View.confirmed,
             ),
             const SizedBox(width: 8),
-            stat(
-              n((b) => b.place != 'Fitted'),
-              'Off the car',
-              PL.yellow,
-              _View.off,
-            ),
+            stat(n((b) => b.isOff), 'Off the car', PL.yellow, _View.off),
           ],
         ),
       ),
@@ -515,7 +511,7 @@ class _BuildTile extends StatelessWidget {
     final ph = st.photosOfItem(car.id, item.id);
     final best = ph.where((p) => _isId(p)).firstOrNull ?? ph.firstOrNull;
     return ListTile(
-      onTap: () => openPage(context, BuildItemPage(car: car, item: item)),
+      onTap: () => openPage(context, PartRecordPage(car: car, itemId: item.id)),
       onLongPress: () => quickPlace(context, car, item),
       leading: best == null
           ? Container(
@@ -530,19 +526,79 @@ class _BuildTile extends StatelessWidget {
             )
           : PhotoTile(best, size: 48),
       title: Text(item.name),
-      subtitle: Text(
-        [
-          if (item.unit.isNotEmpty) item.unit,
-          if (item.number.isNotEmpty) item.number,
-          item.origin,
-          if (item.place != 'Fitted') item.where,
-          if (ph.isNotEmpty) '${ph.length} photo${ph.length == 1 ? '' : 's'}',
-        ].join(' · '),
-        style: TextStyle(fontSize: 12, color: originColor(item)),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (item.brand.isNotEmpty || item.number.isNotEmpty)
+            Text(
+              [
+                if (item.brand.isNotEmpty) item.brand,
+                if (item.number.isNotEmpty) item.number,
+              ].join(' · '),
+              style: const TextStyle(fontSize: 13, color: PL.text),
+            ),
+          const SizedBox(height: 4),
+          PartBadges(item, photos: ph.length),
+        ],
       ),
-      trailing: Pill(item.confidence, confidenceColor(item.confidence)),
+      isThreeLine: true,
+      trailing: const Icon(Icons.chevron_right, color: PL.muted),
     );
   }
+}
+
+/// Colour of an installation status.
+Color installColor(String s) => switch (s) {
+  'Installed' => PL.green,
+  'Spare' || 'Ordered' => PL.yellow,
+  'Planned' => PL.muted,
+  _ => PL.orange,
+};
+
+/// The three independent attributes of a part, side by side:
+/// installation, originality and verification (+ photo count).
+class PartBadges extends StatelessWidget {
+  final BuildItem b;
+  final int photos;
+  const PartBadges(this.b, {super.key, this.photos = 0});
+  @override
+  Widget build(BuildContext context) {
+    final inst = b.installStatus;
+    return Wrap(
+      spacing: 10,
+      runSpacing: 2,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        _badge(
+          inst == 'Installed'
+              ? Icons.check_circle_outline
+              : Icons.circle_outlined,
+          inst,
+          installColor(inst),
+        ),
+        _badge(
+          b.changed ? Icons.build_circle_outlined : Icons.verified_outlined,
+          b.originality,
+          originColor(b),
+        ),
+        _badge(
+          b.confidence == 'Confirmed' ? Icons.task_alt : Icons.help_outline,
+          b.confidence,
+          confidenceColor(b.confidence),
+        ),
+        if (photos > 0) _badge(Icons.photo_outlined, '$photos', PL.muted),
+      ],
+    );
+  }
+
+  Widget _badge(IconData i, String t, Color c) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Icon(i, size: 14, color: c),
+      const SizedBox(width: 3),
+      Text(t, style: TextStyle(fontSize: 12.5, color: c)),
+    ],
+  );
 }
 
 // ---------------- one item ----------------
@@ -563,6 +619,12 @@ Map<String, dynamic> buildData(BuildItem b) => {
   'photoRefs': b.photoRefs,
   'src': b.src,
   'ord': b.ord,
+  'also': b.also,
+  'brand': b.brand,
+  'position': b.position,
+  'fittedOn': b.fittedOn,
+  'removedOn': b.removedOn,
+  'catRef': b.catRef,
 };
 
 /// Long press on a part: move it on or off the car without opening it.
@@ -627,6 +689,7 @@ Future<void> replacePart(BuildContext context, Car car, BuildItem b) async {
     ...buildData(b),
     'place': 'Off the car',
     'fate': fate,
+    'removedOn': today,
     'note': [
       b.note,
       'Removed $today, replaced.',
@@ -642,6 +705,8 @@ Future<void> replacePart(BuildContext context, Car car, BuildItem b) async {
         'name': b.name,
         'place': 'Fitted',
         'confidence': 'Confirmed',
+        'position': b.position,
+        'fittedOn': today,
         'note': 'Fitted $today, replacing the old one (now $fate).',
       },
     ),
@@ -673,6 +738,11 @@ class _BuildItemPageState extends State<BuildItemPage> {
   late String confidence = t?.confidence ?? 'Unknown';
   late String place = t?.place ?? 'Fitted';
   late String fate = t?.fate ?? '';
+  late final brand = TextEditingController(text: t?.brand ?? '');
+  late final position = TextEditingController(text: t?.position ?? '');
+  late final catRef = TextEditingController(text: t?.catRef ?? '');
+  late String fittedOn = t?.fittedOn ?? '';
+  late String removedOn = t?.removedOn ?? '';
   String? id;
 
   @override
@@ -695,11 +765,16 @@ class _BuildItemPageState extends State<BuildItemPage> {
     'origin': '',
     'confidence': confidence,
     'place': place,
-    'fate': place == 'Fitted' ? '' : fate,
+    'fate': place == 'Off the car' ? fate : '',
     'note': note.text.trim(),
     'photoRefs': refs.text.trim(),
     'src': b?.src ?? '',
     'ord': b?.ord ?? DateTime.now().millisecondsSinceEpoch,
+    'brand': brand.text.trim(),
+    'position': position.text.trim(),
+    'fittedOn': fittedOn,
+    'removedOn': removedOn,
+    'catRef': catRef.text.trim(),
   };
 
   /// Saves and returns the id (new items get one on first save).
@@ -774,14 +849,51 @@ class _BuildItemPageState extends State<BuildItemPage> {
           if (units.isNotEmpty)
             ChoiceRow(units, unit.text, (u) => setState(() => unit.text = u)),
           tf(number, 'Casting / part numbers', lines: 2),
-          const Text('Who made it'),
+          tf(brand, 'Manufacturer (optional)', help: 'e.g. Bilstein, Porsche'),
+          tf(position, 'Position (optional)', help: 'e.g. Front left'),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final (label, value, set) in [
+                ('Installed', fittedOn, (String v) => fittedOn = v),
+                ('Removed', removedOn, (String v) => removedOn = v),
+              ])
+                InputChip(
+                  avatar: const Icon(Icons.event, size: 16),
+                  label: Text(
+                    value.isEmpty ? '$label: no date' : '$label ${fmtD(value)}',
+                  ),
+                  onPressed: () async {
+                    final p = await pickDate(context, value);
+                    if (p != null) setState(() => set(p));
+                  },
+                  onDeleted: value.isEmpty
+                      ? null
+                      : () => setState(() => set('')),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          tf(
+            catRef,
+            'Catalogue reference (optional)',
+            help: 'e.g. PET 104-05 item 12, or a link',
+          ),
+          const Text('Originality'),
           const SizedBox(height: 6),
-          ChoiceRow(buildMakers, maker, (v) => setState(() => maker = v)),
+          ChoiceRow(
+            buildMakers,
+            maker,
+            (v) => setState(() => maker = v),
+            labels: makerLabels,
+          ),
           const Padding(
             padding: EdgeInsets.only(bottom: 12),
             child: Text(
-              "Original: the car's own factory part. Genuine: a maker's part, "
-              'but not the one the car came with (e.g. a used Porsche motor).',
+              "Factory original: the car's own factory part. OEM replacement: "
+              "a maker's part, but not the one the car came with (e.g. a used "
+              'Porsche motor).',
               style: TextStyle(color: PL.muted, fontSize: 12),
             ),
           ),
@@ -803,7 +915,7 @@ class _BuildItemPageState extends State<BuildItemPage> {
               ],
             ),
           ),
-          const Text('How sure'),
+          const Text('Verification'),
           const SizedBox(height: 6),
           ChoiceRow(
             confidences,
@@ -819,10 +931,18 @@ class _BuildItemPageState extends State<BuildItemPage> {
                 style: TextStyle(color: PL.yellow, fontSize: 12),
               ),
             ),
-          const Text('Where it is'),
+          const Text('Installation status'),
           const SizedBox(height: 6),
-          ChoiceRow(buildWhere, place, (v) => setState(() => place = v)),
-          if (place != 'Fitted') ...[
+          ChoiceRow(
+            buildWhere,
+            place,
+            (v) => setState(() => place = v),
+            labels: const {
+              'Fitted': 'Installed',
+              'Off the car': 'Removed / spare',
+            },
+          ),
+          if (place == 'Off the car') ...[
             const Text('What happens to it'),
             const SizedBox(height: 6),
             ChoiceRow(buildFates, fate, (v) => setState(() => fate = v)),

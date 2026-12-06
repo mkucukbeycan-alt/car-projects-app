@@ -64,7 +64,8 @@ class _CarOverviewState extends State<CarOverview> {
       ..sort((a, b) => b.tarih.compareTo(a.tarih));
     final before = photos.where((p) => p.role == 'Before').lastOrNull;
     final after = photos.where((p) => p.role == 'After').firstOrNull;
-    final prog = carProgress(
+    final prog = restorationProgress(
+      car,
       st.wishOf(car.id),
       st.budgetOf(car.id),
       st.costsOf(car.id),
@@ -144,8 +145,7 @@ class _CarOverviewState extends State<CarOverview> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '${(prog.frac * 100).round()}% · ${prog.done} of '
-                  '${prog.total} planned jobs done · ${prog.open} to go',
+                  '${(prog.frac * 100).round()}% · ${progressBasis(car, prog)}',
                   style: const TextStyle(fontSize: 12, color: PL.muted),
                 ),
               ],

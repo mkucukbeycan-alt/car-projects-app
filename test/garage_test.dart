@@ -11,6 +11,7 @@ import 'package:carprojects/screens/spec.dart';
 import 'package:carprojects/screens/docs.dart';
 import 'package:carprojects/format.dart';
 import 'package:carprojects/updater.dart';
+import 'package:carprojects/screens/part_record.dart';
 import 'package:garage_money/garage_money.dart' show Sum;
 import 'package:carprojects/screens/showcase.dart';
 import 'package:carprojects/progress.dart';
@@ -392,5 +393,65 @@ void main() {
     expect(r!.name, '0.9.1.47');
     expect(r.build, 47);
     expect(r.apk, 'a47');
+  });
+
+  test('part attributes are independent; tasks and progress kept apart', () {
+    final b = BuildItem('x', {
+      'name': 'Front strut',
+      'maker': 'Aftermarket',
+      'tags': ['Modified'],
+      'confidence': 'Confirmed',
+      'brand': 'Bilstein',
+      'position': 'Front left',
+    });
+    expect(b.installStatus, 'Installed');
+    expect(b.originality, 'Aftermarket · Modified');
+    expect(b.confidence, 'Confirmed');
+    expect(BuildItem('o', {'place': 'Ordered'}).installStatus, 'Ordered');
+    expect(BuildItem('s', {'place': 'Spare'}).installStatus, 'Spare');
+    expect(BuildItem('g', {'maker': 'Genuine'}).originality, 'OEM replacement');
+    final notes = [
+      NoteEntry('q', {
+        'kind': 'Question',
+        'status': 'Open',
+        'title': 'Which oil?',
+      }),
+      NoteEntry('t', {
+        'kind': 'Note',
+        'status': 'Open',
+        'task': true,
+        'title': 'Fit seals',
+      }),
+    ];
+    final wishes = [
+      WishItem('w', {'title': 'AOS'}),
+    ];
+    expect(openWork(wishes, notes), 2); // the question is not work
+    final car = Car('c', {
+      'milestones': [
+        {'name': 'Paint', 'done': true},
+        {'name': 'Engine running'},
+      ],
+    });
+    final st = _store();
+    final p = restorationProgress(car, wishes, const [], const [], st.money);
+    expect(p.frac, .5);
+    expect(progressBasis(car, p), '1 of 2 milestones');
+    final manual = Car('m', {'progressManual': 40});
+    expect(
+      restorationProgress(manual, wishes, const [], const [], st.money).frac,
+      .4,
+    );
+    expect(missingInfo(car, [b], notes)['Open questions'], 1);
+  });
+
+  testWidgets('component record shows the three attributes', (t) async {
+    final st = _store();
+    await _show(t, st, PartRecordPage(car: st.cars.first, itemId: 'b3'));
+    expect(find.text('Engine mounts'), findsOneWidget);
+    expect(find.text('997.375.049.06'), findsOneWidget);
+    expect(find.text('Installed'), findsWidgets);
+    expect(find.textContaining('Photo evidence'), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
 }

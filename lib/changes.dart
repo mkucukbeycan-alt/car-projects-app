@@ -34,6 +34,11 @@ String? buildChange(BuildItem? old, Map<String, dynamic> now) {
   cmp('name', old.name, name);
   cmp('unit', old.unit, _v(now['unit']));
   cmp('system', old.system, n.system);
+  cmp('maker', old.brand, n.brand);
+  cmp('position', old.position, n.position);
+  cmp('installed', old.fittedOn, n.fittedOn);
+  cmp('removed', old.removedOn, n.removedOn);
+  cmp('catalogue', old.catRef, n.catRef);
   final note = _v(now['note']);
   if (note != old.note && note.isNotEmpty) {
     d.add('note: ${note.length > 160 ? '${note.substring(0, 160)}…' : note}');

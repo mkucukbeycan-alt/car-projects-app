@@ -41,9 +41,7 @@ class DossierPage extends StatelessWidget {
     final build = st.buildOf(car.id);
     final photos = st.photosOf(car.id);
     final off = build.where((b) => b.place == 'Off the car').length;
-    final openJobs =
-        st.wishOf(car.id).where((w) => w.status == 'Open').length +
-        st.notesOf(car.id).where((n) => n.open && n.kind != 'Change').length;
+    final openJobs = openWork(st.wishOf(car.id), st.notesOf(car.id));
     final changed = car.spec.where((l) => l.changed).length;
     final docs = st.docsOf(car.id);
     final today = DateTime.now();
@@ -605,8 +603,9 @@ class TimelinePage extends StatelessWidget {
   }
 }
 
-/// Restoration progress by area, and, apart from it, how well the car is
-/// documented.
+/// Four things kept apart: how far the restoration is, what work is
+/// outstanding, how well the car is documented, and what is missing or
+/// unverified.
 class _ProgressCard extends StatelessWidget {
   final Car car;
   const _ProgressCard({required this.car});
@@ -639,41 +638,259 @@ class _ProgressCard extends StatelessWidget {
     ),
   );
 
+  Widget _head(String t, {Widget? trailing}) => Padding(
+    padding: const EdgeInsets.only(top: 6, bottom: 10),
+    child: Row(
+      children: [
+        Expanded(child: Text(t, style: PL.heading(15))),
+        ?trailing,
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
+    final wishes = st.wishOf(car.id);
+    final notes = st.notesOf(car.id);
+    final overall = restorationProgress(
+      car,
+      wishes,
+      st.budgetOf(car.id),
+      st.costsOf(car.id),
+      st.money,
+    );
     final areas = areaProgress(
-      st.wishOf(car.id),
+      wishes,
       st.budgetOf(car.id),
       st.costsOf(car.id),
       st.money,
     );
     final docs = documentation(st.buildOf(car.id), st.photosOf(car.id));
+    final work = openWork(wishes, notes);
+    final missing = missingInfo(car, st.buildOf(car.id), notes);
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('RESTORATION PROGRESS', style: PL.heading(15)),
-            const SizedBox(height: 10),
-            if (areas.isEmpty)
-              const Padding(
-                padding: EdgeInsets.only(bottom: 10),
-                child: Text(
-                  'Nothing planned yet. Add wishlist items or budget lines.',
-                  style: TextStyle(color: PL.muted),
+            _head(
+              'RESTORATION PROGRESS',
+              trailing: TextButton(
+                onPressed: () =>
+                    openPage(context, MilestonesPage(carId: car.id)),
+                child: const Text('Milestones'),
+              ),
+            ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  overall.total == 0 ? '—' : '${(overall.frac * 100).round()}%',
+                  style: PL.display(34, color: PL.green),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Text(
+                      overall.total == 0
+                          ? 'Nothing planned yet. Add milestones, or set it '
+                                'by hand.'
+                          : progressBasis(car, overall),
+                      style: const TextStyle(color: PL.muted),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            for (final m in car.milestones)
+              CheckboxListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: m.done,
+                title: Text(m.name),
+                onChanged: (v) {
+                  st.saveCar({
+                    'milestones': [
+                      for (final x in car.milestones)
+                        if (identical(x, m))
+                          Milestone({'name': x.name, 'done': v == true}).toMap()
+                        else
+                          x.toMap(),
+                    ],
+                  }, id: car.id);
+                  st.logChange(
+                    car.id,
+                    'Milestone ${v == true ? 'reached' : 'reopened'}: '
+                    '${m.name}',
+                    group: 'Progress',
+                  );
+                },
+              ),
+            if (car.milestones.isEmpty && car.progressManual == null)
+              for (final e in areas.entries) _bar(e.key, e.value, PL.green),
+            const Divider(height: 22),
+            _head('OUTSTANDING WORK'),
+            InkWell(
+              onTap: () =>
+                  openPage(context, CarPage(carId: car.id, initialTab: 3)),
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(
+                  children: [
+                    Text('$work', style: PL.display(28, color: PL.yellow)),
+                    const SizedBox(width: 10),
+                    const Expanded(
+                      child: Text(
+                        'open wishlist items and notes marked as a task',
+                        style: TextStyle(color: PL.muted),
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right, color: PL.muted),
+                  ],
                 ),
               ),
-            for (final e in areas.entries) _bar(e.key, e.value, PL.green),
-            const SizedBox(height: 6),
-            Text('DOCUMENTATION', style: PL.heading(15)),
+            ),
+            const Divider(height: 22),
+            _head('DOCUMENTATION'),
+            for (final e in docs.entries) _bar(e.key, e.value, PL.metal),
+            const Divider(height: 22),
+            _head('MISSING OR UNVERIFIED'),
+            Wrap(
+              spacing: 18,
+              runSpacing: 8,
+              children: [
+                for (final e in missing.entries)
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('${e.value}', style: PL.display(22)),
+                      Text(
+                        e.key,
+                        style: const TextStyle(color: PL.muted, fontSize: 12),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
             const SizedBox(height: 10),
-            for (final e in docs.entries) _bar(e.key, e.value, PL.yellow),
           ],
         ),
       ),
     );
   }
+}
+
+/// A car's restoration milestones, and the % by hand when that fits better.
+class MilestonesPage extends StatefulWidget {
+  final String carId;
+  const MilestonesPage({super.key, required this.carId});
+  @override
+  State<MilestonesPage> createState() => _MilestonesPageState();
+}
+
+class _MilestonesPageState extends State<MilestonesPage> {
+  late final Car car = StoreScope.of(context).car(widget.carId)!;
+  late final list = [
+    for (final m in car.milestones)
+      (TextEditingController(text: m.name), m.done),
+  ];
+  late bool manual = car.progressManual != null;
+  late double pct = (car.progressManual ?? 0).toDouble();
+
+  void _save() {
+    final st = StoreScope.of(context);
+    st.saveCar({
+      'milestones': [
+        for (final (c, done) in list)
+          if (c.text.trim().isNotEmpty)
+            Milestone({'name': c.text.trim(), 'done': done}).toMap(),
+      ],
+      'progressManual': manual ? pct.round() : null,
+    }, id: car.id);
+    st.logChange(
+      car.id,
+      manual
+          ? 'Progress set by hand: ${pct.round()}%'
+          : 'Milestones updated (${list.length})',
+      group: 'Progress',
+    );
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Restoration progress')),
+    body: ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const Text(
+          'Milestones are the big steps, e.g. Body stripped, Paint done, '
+          'Engine running, MOT passed. Tick them as they are reached.',
+          style: TextStyle(color: PL.muted),
+        ),
+        const SizedBox(height: 10),
+        for (final (i, (c, done)) in list.indexed)
+          Row(
+            children: [
+              Checkbox(
+                value: done,
+                onChanged: (v) => setState(() => list[i] = (c, v == true)),
+              ),
+              Expanded(
+                child: TextField(
+                  controller: c,
+                  decoration: const InputDecoration(isDense: true),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Remove',
+                icon: const Icon(Icons.close),
+                onPressed: () => setState(() => list.removeAt(i)),
+              ),
+            ],
+          ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            icon: const Icon(Icons.add),
+            label: const Text('Add milestone'),
+            onPressed: () =>
+                setState(() => list.add((TextEditingController(), false))),
+          ),
+        ),
+        const Divider(height: 28),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Set the % by hand'),
+          subtitle: const Text('Overrides the milestones and planned work.'),
+          value: manual,
+          onChanged: (v) => setState(() => manual = v),
+        ),
+        if (manual)
+          Row(
+            children: [
+              Expanded(
+                child: Slider(
+                  value: pct,
+                  max: 100,
+                  divisions: 20,
+                  label: '${pct.round()}%',
+                  onChanged: (v) => setState(() => pct = v),
+                ),
+              ),
+              Text('${pct.round()}%'),
+            ],
+          ),
+        const SizedBox(height: 20),
+        FilledButton(onPressed: _save, child: const Text('Save')),
+      ],
+    ),
+  );
 }

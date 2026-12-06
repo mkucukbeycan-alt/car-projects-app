@@ -33,12 +33,11 @@ class GC {
 /// The widest the garage is drawn; wider screens get dark sides.
 const _maxWidth = 760.0;
 
-/// Open questions and open wishlist items: what is on the job board.
+/// Outstanding work per car: open wishlist items and open notes marked as
+/// a task. Questions and missing information are not counted.
 Map<String, int> openTasks(Store st) => {
   for (final c in st.cars.where((c) => c.status != CarStatus.sold))
-    c.id:
-        st.notesOf(c.id).where((n) => n.open && n.kind != 'Change').length +
-        st.wishOf(c.id).where((w) => w.status == 'Open').length,
+    c.id: openWork(st.wishOf(c.id), st.notesOf(c.id)),
 };
 
 class CarsPage extends StatelessWidget {
@@ -240,7 +239,7 @@ class WorkshopWall extends StatelessWidget {
                 ListTile(
                   leading: const Icon(Icons.assignment_outlined),
                   title: Text(car.title),
-                  subtitle: const Text('Open questions and wishlist'),
+                  subtitle: const Text('Open wishlist items and tasks'),
                   trailing: Text('${e.value} open'),
                   onTap: () {
                     Navigator.pop(c);
@@ -518,7 +517,8 @@ class SpecPlaque extends StatelessWidget {
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final brand = Logos.forCar(car.logo, car.make);
-    final prog = carProgress(
+    final prog = restorationProgress(
+      car,
       st.wishOf(car.id),
       st.budgetOf(car.id),
       st.costsOf(car.id),

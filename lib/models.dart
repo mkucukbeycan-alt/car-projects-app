@@ -74,6 +74,8 @@ class Car {
   final String importedAt;
   final List<SpecLine> spec; // factory spec against what is on the car now
   final List<SpecSheet> specSheets; // photos of the factory spec sheet
+  final List<Milestone> milestones; // restoration milestones, ticked by hand
+  final int? progressManual; // restoration % set by hand; null = automatic
 
   Car(this.id, Map<String, dynamic> m)
     : name = _s(m['name']),
@@ -114,7 +116,13 @@ class Car {
         if (m['specSheets'] is List)
           for (final x in m['specSheets'] as List)
             if (x is Map) SpecSheet(Map<String, dynamic>.from(x)),
-      ];
+      ],
+      milestones = [
+        if (m['milestones'] is List)
+          for (final x in m['milestones'] as List)
+            if (x is Map) Milestone(Map<String, dynamic>.from(x)),
+      ],
+      progressManual = (m['progressManual'] as num?)?.round().clamp(0, 100);
 
   String get title => name.isNotEmpty
       ? name
@@ -500,7 +508,20 @@ const confidences = ['Confirmed', 'Hypothesis', 'Unknown'];
 const buildPlaces = ['Fitted', 'Off the car', 'Spare'];
 
 /// Places offered in the editor.
-const buildWhere = ['Fitted', 'Off the car'];
+const buildWhere = ['Fitted', 'Off the car', 'Ordered', 'Planned'];
+
+/// Installation status, as shown: one of three independent attributes of a
+/// part (with originality and verification).
+const installStatuses = ['Installed', 'Removed', 'Spare', 'Ordered', 'Planned'];
+
+/// Originality labels for the stored maker values (values stay as stored).
+const makerLabels = {
+  'Original': 'Factory original',
+  'Genuine': 'OEM replacement',
+  'Aftermarket': 'Aftermarket',
+  'Replaced, maker unknown': 'Replaced, maker unknown',
+  'Not known': 'Not known',
+};
 
 /// What happens to a part that is off the car.
 const buildFates = [
@@ -529,12 +550,33 @@ class BuildItem {
   final num ord;
   final String system; // one of systems: picked, or guessed from unit/name
   final List<String> also; // other systems it belongs to
+  final String brand; // manufacturer, e.g. Bilstein
+  final String position; // e.g. Front left
+  final String fittedOn; // installed, YYYY-MM-DD or ''
+  final String removedOn; // removed, YYYY-MM-DD or ''
+  final String catRef; // catalogue reference: page, diagram, PET number
 
   /// True if it belongs to [sys], as its main system or as an extra one.
   bool inSystem(String sys) => system == sys || also.contains(sys);
 
   /// The subcomponent guessed from the detail and name, e.g. "Ignition".
   String get subcomponent => subcomponentOf(system, '$unit $name');
+
+  /// Taken off the car (removed or kept as a spare).
+  bool get isOff => place == 'Off the car';
+
+  /// Installed, Removed, Spare, Ordered or Planned.
+  String get installStatus => switch (place) {
+    'Fitted' => 'Installed',
+    'Ordered' || 'Planned' => place,
+    _ =>
+      fate == 'Keep as spare' || fate == 'Waiting to be fitted'
+          ? 'Spare'
+          : 'Removed',
+  };
+
+  /// "Factory original", "OEM replacement · Modified"…
+  String get originality => [makerLabels[maker] ?? maker, ...tags].join(' · ');
 
   BuildItem._(
     this.id,
@@ -556,7 +598,12 @@ class BuildItem {
        system = systemName(_s(m['system'])).isNotEmpty
            ? systemName(_s(m['system']))
            : systemOf(_s(m['unit']), _s(m['name'])),
-       also = alsoSystems(m['also'], '');
+       also = alsoSystems(m['also'], ''),
+       brand = _s(m['brand']),
+       position = _s(m['position']),
+       fittedOn = _s(m['fittedOn']),
+       removedOn = _s(m['removedOn']),
+       catRef = _s(m['catRef']);
 
   factory BuildItem(String id, Map<String, dynamic> m) {
     final old = _s(m['origin']);
@@ -579,9 +626,13 @@ class BuildItem {
             if (old == 'Original, refinished') 'Refinished',
           ];
     final p = _s(m['place']);
-    final place = p == 'Off the car' || p == 'Spare' ? 'Off the car' : 'Fitted';
+    final place = switch (p) {
+      'Off the car' || 'Spare' => 'Off the car',
+      'Ordered' || 'Planned' => p,
+      _ => 'Fitted',
+    };
     final f = _s(m['fate']);
-    final fate = place == 'Fitted'
+    final fate = place != 'Off the car'
         ? ''
         : buildFates.contains(f)
         ? f
@@ -706,9 +757,11 @@ class NoteEntry {
       system = systemName(_s(m['system'])).isNotEmpty
           ? systemName(_s(m['system']))
           : systemOf(_s(m['group']), _s(m['title'])),
-      also = alsoSystems(m['also'], '');
+      also = alsoSystems(m['also'], ''),
+      task = m['task'] == true;
 
   final String system; // one of systems: picked, or guessed from group/title
+  final bool task; // counts as outstanding work while open
   final List<String> also; // other systems it belongs to
 
   /// True if it belongs to [sys], as its main system or as an extra one.
