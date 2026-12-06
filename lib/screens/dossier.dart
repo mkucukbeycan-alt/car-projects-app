@@ -78,7 +78,7 @@ class DossierPage extends StatelessWidget {
       (
         Icons.build_outlined,
         'Work & tasks',
-        '$openJobs open · ${st.jobsOf(car.id).length} done',
+        '$openJobs open · $jobsDone done',
         () => open(3),
       ),
       (
@@ -151,7 +151,7 @@ class DossierPage extends StatelessWidget {
                   for (final (i, (n, label)) in [
                     (build.length, 'Parts'),
                     (build.length - off, 'Fitted'),
-                    (jobsDone, 'Work completed'),
+                    (jobsDone, 'Jobs done'),
                     (photos.length, 'Photos'),
                   ].indexed) ...[
                     if (i > 0) const SizedBox(width: 10),
@@ -160,7 +160,6 @@ class DossierPage extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 18),
-              const SizedBox(height: 16),
               LayoutBuilder(
                 builder: (context, box) {
                   final cols = box.maxWidth >= 640 ? 3 : 2;
@@ -211,9 +210,10 @@ class _Stat extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         FittedBox(
+          fit: BoxFit.scaleDown,
           child: Text(
             '$n',
-            style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w500),
+            style: PL.display(30),
           ),
         ),
         Text(
@@ -253,6 +253,14 @@ class IdPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final st = StoreScope.of(context);
+    final prog = restorationProgress(
+      car,
+      st.wishOf(car.id),
+      st.budgetOf(car.id),
+      st.costsOf(car.id),
+      st.money,
+    );
     final brand = Logos.forCar(car.logo, car.make);
     final model = car.model.isNotEmpty ? car.model : car.name;
     final body = _now('Body');
@@ -328,15 +336,53 @@ class IdPanel extends StatelessWidget {
           const SizedBox(height: 6),
           Text(drive.factory, style: const TextStyle(fontSize: 15)),
         ],
+        if (car.condition.isNotEmpty || car.status != CarStatus.garage) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              if (car.condition.isNotEmpty)
+                Pill(
+                  car.condition,
+                  car.condition == 'Running' ? PL.green : PL.yellow,
+                ),
+              if (car.status != CarStatus.garage)
+                Pill(car.status.label, statusColor(car.status)),
+            ],
+          ),
+        ],
         if (car.plate.isNotEmpty || car.km != null) ...[
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Text(
             [
+              if (car.km != null)
+                car.kmTarih.isEmpty
+                    ? '${nf(car.km)} km'
+                    : '${nf(car.km)} km on ${fmtD(car.kmTarih)}',
               if (car.plate.isNotEmpty) car.plate,
-              if (car.km != null) '${nf(car.km)} km',
-              if (car.status != CarStatus.garage) car.status.label,
             ].join(' · '),
             style: const TextStyle(color: PL.muted, fontSize: 13),
+          ),
+        ],
+        const SizedBox(height: 10),
+        Text(
+          progressText(prog),
+          style: TextStyle(
+            color: prog.total == 0 ? PL.muted : null,
+            fontSize: 13.5,
+          ),
+        ),
+        if (prog.total > 0) ...[
+          const SizedBox(height: 5),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(3),
+            child: LinearProgressIndicator(
+              value: prog.frac,
+              minHeight: 5,
+              color: PL.green,
+              backgroundColor: PL.border,
+            ),
           ),
         ],
       ],
@@ -383,7 +429,10 @@ class _Hero extends StatelessWidget {
     child: AspectRatio(
       aspectRatio: 16 / 9.5,
       child: car.photo.isNotEmpty
-          ? NetPhoto(imageUrl: car.photo, fit: BoxFit.cover)
+          ? GestureDetector(
+              onTap: () => showPhotoFull(context, car.photo, car.title),
+              child: NetPhoto(imageUrl: car.photo, fit: BoxFit.cover),
+            )
           : DecoratedBox(
               decoration: const BoxDecoration(
                 gradient: RadialGradient(
@@ -729,3 +778,18 @@ class _ProgressCard extends StatelessWidget {
     );
   }
 }
+
+/// A photo on a black page, pinch or scroll to zoom; never cropped.
+void showPhotoFull(BuildContext context, String url, String title) => openPage(
+  context,
+  Scaffold(
+    backgroundColor: Colors.black,
+    appBar: AppBar(backgroundColor: Colors.black, title: Text(title)),
+    body: InteractiveViewer(
+      maxScale: 8,
+      child: Center(
+        child: NetPhoto(imageUrl: url, fit: BoxFit.contain),
+      ),
+    ),
+  ),
+);
