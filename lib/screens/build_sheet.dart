@@ -21,14 +21,14 @@ Color confidenceColor(String c) => switch (c) {
   _ => PL.muted,
 };
 
-Color originColor(String o) => switch (o) {
-  'Original' => PL.blue,
-  'Original, refinished' => PL.blue,
-  'Upgrade' => PL.purple,
-  'Aftermarket' => PL.orange,
-  'Replacement' => PL.orange,
-  _ => PL.muted,
-};
+Color originColor(BuildItem b) => b.tags.contains('Upgrade')
+    ? PL.purple
+    : switch (b.maker) {
+        'Original' => PL.blue,
+        'Genuine' => PL.green,
+        'Aftermarket' || 'Replaced, maker unknown' => PL.orange,
+        _ => PL.muted,
+      };
 
 /// Picks a photo, uploads it and files it under [items] (inbox if empty).
 Future<void> addPhoto(
@@ -200,10 +200,10 @@ class _BuildTile extends StatelessWidget {
         [
           if (item.number.isNotEmpty) item.number,
           item.origin,
-          if (item.place != 'Fitted') item.place,
+          if (item.place != 'Fitted') item.where,
           if (ph.isNotEmpty) '${ph.length} photo${ph.length == 1 ? '' : 's'}',
         ].join(' · '),
-        style: TextStyle(fontSize: 12, color: originColor(item.origin)),
+        style: TextStyle(fontSize: 12, color: originColor(item)),
       ),
       trailing: Pill(item.confidence, confidenceColor(item.confidence)),
     );
@@ -227,9 +227,11 @@ class _BuildItemPageState extends State<BuildItemPage> {
   late final number = TextEditingController(text: b?.number ?? '');
   late final note = TextEditingController(text: b?.note ?? '');
   late final refs = TextEditingController(text: b?.photoRefs ?? '');
-  late String origin = b?.origin ?? 'Not known';
+  late String maker = b?.maker ?? 'Not known';
+  late final Set<String> tags = {...?b?.tags};
   late String confidence = b?.confidence ?? 'Unknown';
   late String place = b?.place ?? 'Fitted';
+  late String fate = b?.fate ?? '';
   String? id;
 
   @override
@@ -242,9 +244,15 @@ class _BuildItemPageState extends State<BuildItemPage> {
     'unit': unit.text.trim(),
     'name': name.text.trim(),
     'number': number.text.trim(),
-    'origin': origin,
+    'maker': maker,
+    'tags': [
+      for (final t in buildTags)
+        if (tags.contains(t)) t,
+    ],
+    'origin': '',
     'confidence': confidence,
     'place': place,
+    'fate': place == 'Fitted' ? '' : fate,
     'note': note.text.trim(),
     'photoRefs': refs.text.trim(),
     'src': b?.src ?? '',
@@ -305,9 +313,35 @@ class _BuildItemPageState extends State<BuildItemPage> {
           if (units.isNotEmpty)
             ChoiceRow(units, unit.text, (u) => setState(() => unit.text = u)),
           tf(number, 'Casting / part numbers', lines: 2),
-          const Text('Original or changed'),
+          const Text('Who made it'),
           const SizedBox(height: 6),
-          ChoiceRow(buildOrigins, origin, (v) => setState(() => origin = v)),
+          ChoiceRow(buildMakers, maker, (v) => setState(() => maker = v)),
+          const Padding(
+            padding: EdgeInsets.only(bottom: 12),
+            child: Text(
+              "Original: the car's own factory part. Genuine: a maker's part, "
+              'but not the one the car came with (e.g. a used Porsche motor).',
+              style: TextStyle(color: PL.muted, fontSize: 12),
+            ),
+          ),
+          const Text('What was done to it (pick any)'),
+          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final t in buildTags)
+                  FilterChip(
+                    label: Text(t),
+                    selected: tags.contains(t),
+                    onSelected: (on) =>
+                        setState(() => on ? tags.add(t) : tags.remove(t)),
+                  ),
+              ],
+            ),
+          ),
           const Text('How sure'),
           const SizedBox(height: 6),
           ChoiceRow(
@@ -326,7 +360,12 @@ class _BuildItemPageState extends State<BuildItemPage> {
             ),
           const Text('Where it is'),
           const SizedBox(height: 6),
-          ChoiceRow(buildPlaces, place, (v) => setState(() => place = v)),
+          ChoiceRow(buildWhere, place, (v) => setState(() => place = v)),
+          if (place != 'Fitted') ...[
+            const Text('What happens to it'),
+            const SizedBox(height: 6),
+            ChoiceRow(buildFates, fate, (v) => setState(() => fate = v)),
+          ],
           tf(note, 'What it is / notes', lines: 4),
           tf(
             refs,
