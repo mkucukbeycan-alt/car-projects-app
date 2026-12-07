@@ -92,11 +92,17 @@ class _ImportPageState extends State<ImportPage> {
       carId: target.isEmpty ? null : target,
       newName: name.text.trim(),
       currency: currency,
+      settings: settingsReview,
     );
     if (!mounted) return;
-    if (r.state == SyncState.failed) {
+    if (r.state == SyncState.failed && r.written == 0) {
       setState(() => busy = false);
-      return snack(context, 'The import was not saved: ${st.error}');
+      return snack(
+        context,
+        r.skipped.isNotEmpty
+            ? r.skipped.first
+            : 'The import was not saved: ${st.error}',
+      );
     }
     snack(
       context,

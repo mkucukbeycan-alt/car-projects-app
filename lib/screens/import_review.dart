@@ -96,17 +96,35 @@ List<Widget> importReview(
       if (r.status == RowStatus.same || r.status == RowStatus.matched) r.docId,
   };
 
+  // Records picked for an uncertain row: not offered to another row (one
+  // row, one record; audit BB-02).
+  final pickedBy = <String, String>{
+    for (final r in uncertain)
+      if (ch.pickOf(r) case final id?) '${r.kind.name}/$id': r.rowId,
+  };
+  bool pickedElsewhere(RowPlan r, String docId) {
+    final by = pickedBy['${r.kind.name}/$docId'];
+    return by != null && by != r.rowId;
+  }
+
   void setAll(bool? excel) {
     for (final (r, d) in choose) {
-      final k = '${r.docId}/${d.field}';
+      final k = fieldKey(r, d.field);
       excel == null ? ch.fields.remove(k) : ch.fields[k] = excel;
     }
     onChanged();
   }
 
   Widget diffTile(RowPlan r, FieldDiff d) {
-    final k = '${r.docId}/${d.field}';
+    final k = fieldKey(r, d.field);
     final v = ch.fields[k];
+    final risk = d.field == 'lines'
+        ? mergeLineLinks(
+            d.excel is List ? d.excel as List : const [],
+            d.app is List ? d.app as List : const [],
+          )
+        : null;
+    final lossy = risk != null && !risk.safe ? risk : null;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Column(
@@ -121,25 +139,20 @@ List<Widget> importReview(
             'App: ${_show(d.field, d.app)}\nExcel: ${_show(d.field, d.excel)}'
             '${d.kind == DiffKind.conflict ? '\nLast import: ${_show(d.field, d.base)}' : ''}',
           ),
-          if (d.field == 'lines')
-            if (mergeLineLinks(
-                  d.excel is List ? d.excel as List : const [],
-                  d.app is List ? d.app as List : const [],
-                )
-                case final m when !m.safe)
-              Text(
-                [
-                  'Taking Excel keeps the cost links of lines that match '
-                      'one to one.',
-                  if (m.lost.isNotEmpty)
-                    'Lines with links that Excel no longer has: '
-                        '${m.lost.join('; ')}.',
-                  if (m.ambiguous.isNotEmpty)
-                    'Not carried over because the text repeats (never '
-                        'guessed): ${m.ambiguous.join('; ')}.',
-                ].join(' '),
-                style: const TextStyle(color: PL.red, fontSize: 12),
-              ),
+          if (lossy != null)
+            Text(
+              [
+                'Taking Excel keeps the cost links of lines that match '
+                    'one to one.',
+                if (lossy.lost.isNotEmpty)
+                  'Lines with links that Excel no longer has: '
+                      '${lossy.lost.join('; ')}.',
+                if (lossy.ambiguous.isNotEmpty)
+                  'Not carried over because the text repeats (never '
+                      'guessed): ${lossy.ambiguous.join('; ')}.',
+              ].join(' '),
+              style: const TextStyle(color: PL.red, fontSize: 12),
+            ),
           const SizedBox(height: 4),
           SegmentedButton<int>(
             segments: const [
@@ -166,6 +179,25 @@ List<Widget> importReview(
               onChanged();
             },
           ),
+          // Removing cost links needs its own confirmation (audit BB-05):
+          // "Take Excel" alone leaves the lines as they are.
+          if (lossy != null && v == true)
+            CheckboxListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              value: ch.linksAck.contains(k),
+              onChanged: (on) {
+                on == true ? ch.linksAck.add(k) : ch.linksAck.remove(k);
+                onChanged();
+              },
+              title: Text(
+                'Yes, remove ${lossy.lost.length + lossy.ambiguous.length} '
+                'cost link(s) from these lines',
+              ),
+              subtitle: const Text(
+                'Without this tick the lines stay as they are in the app.',
+              ),
+            ),
         ],
       ),
     );
@@ -277,7 +309,7 @@ List<Widget> importReview(
           title: Text(rowLabel(r)),
           subtitle: Text(
             '${r.choices.length} difference(s)'
-            '${r.choices.every((d) => ch.fields.containsKey('${r.docId}/${d.field}')) ? ' · decided' : ''}',
+            '${r.choices.every((d) => ch.fields.containsKey(fieldKey(r, d.field))) ? ' · decided' : ''}',
           ),
           children: [for (final d in r.choices) diffTile(r, d)],
         ),
@@ -308,21 +340,31 @@ List<Widget> importReview(
                     ButtonSegment(value: 2, label: Text('Different: add')),
                   ],
                   selected: {
-                    ch.confirmed.contains(r.docId)
+                    ch.pickOf(r) == r.docId
                         ? 1
-                        : ch.addAsNew.contains(r.inId)
+                        : ch.isNew(r)
                         ? 2
                         : 0,
                   },
                   onSelectionChanged: (s) {
-                    ch.confirmed.remove(r.docId);
-                    ch.addAsNew.remove(r.inId);
-                    if (s.first == 1) ch.confirmed.add(r.docId);
-                    if (s.first == 2) ch.addAsNew.add(r.inId);
+                    switch (s.first) {
+                      case 1:
+                        ch.pick(r, r.docId);
+                      case 2:
+                        ch.setNew(r, true);
+                      default:
+                        ch.pick(r, null);
+                    }
                     onChanged();
                   },
                 ),
-                if (ch.confirmed.contains(r.docId))
+                if (pickedElsewhere(r, r.docId))
+                  const Text(
+                    'This record is also picked for another row: neither is '
+                    'written until only one row has it.',
+                    style: TextStyle(color: PL.red, fontSize: 12),
+                  ),
+                if (ch.pickOf(r) == r.docId)
                   for (final d in r.choices) diffTile(r, d),
               ],
             ),
@@ -346,38 +388,33 @@ List<Widget> importReview(
                   CheckboxListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
-                    value: ch.confirmed.contains(c.docId),
-                    onChanged: taken.contains(c.docId)
+                    value: ch.pickOf(r) == c.docId,
+                    onChanged:
+                        taken.contains(c.docId) || pickedElsewhere(r, c.docId)
                         ? null
                         : (on) {
-                            for (final x in r.candidates) {
-                              ch.confirmed.remove(x.docId);
-                            }
-                            ch.addAsNew.remove(r.inId);
-                            if (on == true) ch.confirmed.add(c.docId);
+                            ch.pick(r, on == true ? c.docId : null);
                             onChanged();
                           },
                     title: Text('This one: ${_recordLine(c.app)}'),
                     subtitle: taken.contains(c.docId)
                         ? const Text('Already matched to another row')
+                        : pickedElsewhere(r, c.docId)
+                        ? const Text('Picked for another row')
                         : null,
                   ),
                 CheckboxListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
-                  value: ch.addAsNew.contains(r.inId),
+                  value: ch.isNew(r),
                   onChanged: (on) {
-                    for (final x in r.candidates) {
-                      ch.confirmed.remove(x.docId);
-                    }
-                    ch.addAsNew.remove(r.inId);
-                    if (on == true) ch.addAsNew.add(r.inId);
+                    ch.setNew(r, on == true);
                     onChanged();
                   },
                   title: const Text('None of them: add it as a new record'),
                 ),
                 for (final c in r.candidates)
-                  if (ch.confirmed.contains(c.docId))
+                  if (ch.pickOf(r) == c.docId)
                     for (final d in c.choices) diffTile(c, d),
               ],
             ),

@@ -92,6 +92,7 @@ Decisions are Mehmet's, from 2026-12-07 at 07:41Z (part 1) and 07:48Z (parts 2�
 - **V-18 (Phase 4b):** see docs/audits/2026-12-07-v0.17.0-phase4b-change-report.md §5: copy the Porsche documents, Documents page unchanged, Library shows them once, undo and copy again, remove old. Updated for ARC-07/13 (v0.19.0): undo keeps copies edited, linked to another car or used as evidence (listed); a second copy never overwrites (clashes listed); Remove old keeps old records that differ from their copy (listed).
 - **V-19 (Phase 7b):** see docs/audits/2026-12-07-v0.18.0-phase7b-change-report.md §5: Mustang project from the six milestones (44 days); V6 done → 68%; Porsche shows no %.
 - **V-21 (Batch B):** see docs/audits/2026-12-07-v0.20.0-batch-b-change-report.md, "How to verify": settings kept on an unchanged workbook, links at risk asked, stale preview row left out, candidates picked.
+- **V-22 (Batch B corrections):** see docs/audits/2026-12-07-v0.20.1-batch-b-corrections-change-report.md, "How to verify": stale setting not overwritten, per-row candidate picks, app job-line link kept, offline import writes nothing, link removal needs its own tick.
 - **V-20 (Batch A):** see docs/audits/2026-12-07-v0.19.0-batch-a-change-report.md, "How to verify": combine undo after an edit, maintenance undo after adding km, partly undone copy, offline car deletion keeps files, re-import guard names what uses a row.
 
 ## 2026-12-07, v0.18.0 (commit eabde36): AI board audit, Batch A in v0.19.0
@@ -103,6 +104,9 @@ Source documents are in [2026-12-07-v0.18.0/](2026-12-07-v0.18.0/):
 4. [Batch A brief](2026-12-07-v0.18.0/04-batch-a-brief.md): Mehmet's approval of Batch A, 17:24Z.
 5. [Gemini verification of Batch A](2026-12-07-v0.18.0/05-gemini-batch-a-verification.md), 17:51Z: all nine verified by static review of v0.19.0 (`1cb8de0`) with an emulator caveat; emulator/disposable-project run and owner V-20 still to do.
 6. [Batch B brief](2026-12-07-v0.18.0/06-batch-b-brief.md) (Gemini, accepted by ChatGPT; Mehmet 17:53Z). Batch B delivered in v0.20.0: [change report](2026-12-07-v0.20.0-batch-b-change-report.md).
+7. [Gemini verification of Batch B](2026-12-07-v0.18.0/07-gemini-batch-b-verification.md) (v0.20.0).
+8. [Gemini supplementary verification of Batch B](2026-12-07-v0.18.0/08-gemini-batch-b-supplementary-verification.md): BB-01…BB-05.
+9. [Board decision on Batch B](2026-12-07-v0.18.0/09-board-decision-batch-b.md) (Mehmet, 18:08Z). Corrections in v0.20.1: [change report](2026-12-07-v0.20.1-batch-b-corrections-change-report.md).
 
 Owner decisions, 17:24Z:
 - Margin and interest on re-import: the app's value wins. Batch B.
@@ -119,13 +123,18 @@ Status columns: **Dev** = developer-fixed; **Indep.** = independently verified (
 | ARC-06 | ChatGPT, Gemini | Maintenance exclusion in progress not central | Partly: ADR wording | Batch C proposal | — | — | — | | |
 | ARC-07 | ChatGPT, Gemini | Copy undo ignores later changes | Confirmed | Batch A approved | **v0.19.0** | verified (static); conditionally accepted, see BA-V1…V6 | open | lib/store.dart, lib/screens/data_checks.dart | batch_a (3), V-12, V-18 |
 | ARC-08 | ChatGPT, Gemini | Multi-batch runs; `done` written while pending | Confirmed | Batch A approved | **v0.19.0** | verified (static); conditionally accepted, see BA-V1…V6 | open | lib/store.dart, lib/integrity.dart, lib/screens/data_checks.dart | batch_a (4) |
-| ARC-09 | ChatGPT, Gemini | Re-import overwrites margin/interest; job lines all-or-nothing | Confirmed | App wins (17:24Z); Batch B approved 17:53Z (three-way for faiz/margin/stopaj, owner confirms) | **v0.20.0** | open | open | lib/reimport.dart, lib/store.dart, lib/screens/import_review.dart | test/batch_b_test.dart (8), V-21 |
+| ARC-09 | ChatGPT, Gemini | Re-import overwrites margin/interest; job lines all-or-nothing | Confirmed | App wins (17:24Z); Batch B approved 17:53Z (three-way for faiz/margin/stopaj, owner confirms) | **v0.20.0**, corrected v0.20.1 | verified (static); conditionally accepted, see BB-01…05 | open | lib/reimport.dart, lib/store.dart, lib/screens/import_review.dart | test/batch_b_test.dart (8), V-21 |
+| BB-01 | Gemini (supplementary), board 18:08Z | Settings applied from a plan worked out again at apply time, not the one reviewed | Confirmed | Fix approved | **v0.20.1** | open | open | lib/reimport.dart, lib/store.dart, lib/screens/import_page.dart | test/batch_b_corrections_test.dart (4), V-22 |
+| BB-02 | Gemini (supplementary), board 18:08Z | Candidate picks by record id, not by row; no one-to-one rule | Confirmed | Fix approved | **v0.20.1** | open | open | lib/reimport.dart, lib/screens/import_review.dart | batch_b_corrections (6), V-22 |
+| BB-03 | ChatGPT; Gemini "not a defect"; board 18:08Z | App-kept job-line link redirected by an ambiguous-row pick | **Confirmed by the requested test** (failed on v0.20.0) | Test required; fixed because it failed | **v0.20.1** | open | open | lib/reimport.dart | batch_b_corrections (2), V-22 |
+| BB-04 | Gemini (supplementary), board 18:08Z | Apply-time checks on the device copy; no protection between check and write | Confirmed | Fix approved | **v0.20.1** | open | open | lib/store.dart | batch_b_corrections (5), V-22 |
+| BB-05 | Gemini (supplementary), board 18:08Z | Link removal accepted with "Take Excel" alone | Partly confirmed | Separate acknowledgment, no per-link module | **v0.20.1** | open | open | lib/reimport.dart, lib/screens/import_review.dart | batch_b_corrections (3), V-22 |
 | ARC-10 | ChatGPT, Gemini | Maintenance quick log date precision, km prefill | Confirmed | Batch C proposal | — | — | — | | |
 | ARC-11 | ChatGPT, Gemini | Re-import deletion guard misses newer links | Confirmed | Batch A approved | **v0.19.0** | verified (static); conditionally accepted, see BA-V1…V6 | open | lib/reimport.dart, lib/store.dart, lib/screens/import_review.dart | batch_a (2), V-20 |
 | ARC-12 | ChatGPT, Gemini | Shared-file protection uses loaded records | Partly | Batch A approved | **v0.19.0** | verified (static); conditionally accepted, see BA-V1…V6 | open | lib/store.dart | batch_a (ARC-05 group) |
 | ARC-13 | ChatGPT, Gemini | Stale copy preview can overwrite; Remove old unchecked | Partly | Batch A approved | **v0.19.0** | verified (static); conditionally accepted, see BA-V1…V6 | open | lib/store.dart, lib/screens/data_checks.dart | batch_a (3), V-18 |
 | ARC-14 | ChatGPT, Gemini | Combine moves one budget/job; hierarchy depth | Partly | Batch C proposal | — | — | — | | |
-| ARC-15 | ChatGPT, Gemini | Ambiguous source match; stale import plan | Confirmed | Batch B approved 17:53Z (skip blocks dependents, unrelated rows proceed) | **v0.20.0** | open | open | lib/reimport.dart, lib/store.dart, lib/screens/import_page.dart, lib/screens/import_review.dart | test/batch_b_test.dart (6), V-21 |
+| ARC-15 | ChatGPT, Gemini | Ambiguous source match; stale import plan | Confirmed | Batch B approved 17:53Z (skip blocks dependents, unrelated rows proceed) | **v0.20.0**, corrected v0.20.1 | verified (static); conditionally accepted, see BB-01…05 | open | lib/reimport.dart, lib/store.dart, lib/screens/import_page.dart, lib/screens/import_review.dart | test/batch_b_test.dart (6), V-21 |
 | AUD-18-01 | Gemini | jobTotal currency ternary | Not live (cars are USD/EUR) | Batch A approved | **v0.19.0** | verified (static); conditionally accepted, see BA-V1…V6 | open | packages/garage_money, lib/screens/jobs.dart | batch_a (1) |
 | AUD-18-02 | Gemini | Spec editor keeps a stale change date | Confirmed, minor | Batch C proposal | — | — | — | | |
 | AUD-18-03 | Gemini | Multi-system note listed under each system | Confirmed | Batch C proposal | — | — | — | | |
@@ -144,5 +153,14 @@ Status columns: **Dev** = developer-fixed; **Indep.** = independently verified (
 | BA-V4 | ARC-11: concurrent creation of a reference while a deletion is applied | open |
 | BA-V5 | Full cross-application isolation (car app vs diecast app collections) | open |
 | BA-V6 | Owner acceptance checks V-20 | open |
+
+**Board decision on Batch B (Mehmet, 18:08Z):** Batch B stays conditionally accepted pending BB-01…BB-05 (delivered in v0.20.1, held for independent review). These Batch B integration checks stay **open**, together with BA-V1…V6:
+
+| Open item | Covers | Status |
+|---|---|---|
+| BB-V1 | Firestore emulator or disposable-project run of the Batch B and v0.20.1 import scenarios (transactions with real isolation) | open |
+| BB-V2 | New row whose source key is created between the server read and the write (queries cannot run in a transaction) | open |
+| BB-V3 | Link created between the server read and a chosen delete (with BA-V4) | open |
+| BB-V4 | Owner acceptance checks V-21 and V-22 | open |
 
 Earlier findings (DEF-01, RSK-01/02/04 and the UAT items) stay "Fixed" by the developer. As ChatGPT §4 asks, they are not independently closed until Gemini verifies them against v0.19.0.
