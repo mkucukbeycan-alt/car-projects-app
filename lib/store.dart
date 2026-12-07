@@ -1215,10 +1215,22 @@ class Store extends ChangeNotifier {
   }) async {
     final id = carId ?? carsRef.doc().id;
     final old = car(id);
-    final (writes, deletes) = reimportWrites(
+    // Checked now against the records as they are (audit ARC-15): rows
+    // changed since the preview, undecided rows and the rows that depend
+    // on them are left out and listed; the rest goes ahead.
+    final ImportApply a = importApply(
       plan,
       choices,
       newId: () => carsRef.doc().id,
+      current: (k, docId) => _xlRecord(id, k, docId),
+      keyTaken: (k, key) =>
+          _xlRecords(id, k).any((d) => '${d['srcKey'] ?? ''}' == key),
+    );
+    final writes = a.writes, deletes = a.deletes;
+    // Car settings: three-way, the app's edits win (audit ARC-09).
+    final (settings, settingsBase) = settingsWrites(
+      settingsPlanFor(p, old),
+      choices,
     );
     // Checked again now, not only in the preview: something may have been
     // linked since (audit ARC-11).
@@ -1242,9 +1254,13 @@ class Store extends ChangeNotifier {
           'status': CarStatus.garage.key,
           'ord': cars.fold<num>(0, (m, c) => c.ord > m ? c.ord : m) + 1,
         },
-        'faiz': ?p.faiz,
-        'margin': ?p.margin,
-        'stopaj': p.stopaj,
+        if (old == null) ...{
+          'faiz': ?p.faiz,
+          'margin': ?p.margin,
+          'stopaj': p.stopaj,
+        } else
+          ...settings,
+        if (settingsBase.isNotEmpty) 'xlSettings': settingsBase,
         'projects': {...?old?.projects, ...p.projects}.toList(),
         'importFile': p.fileName,
         'importedAt': todayStr(),
@@ -1267,7 +1283,11 @@ class Store extends ChangeNotifier {
         'Excel import from ${p.fileName}: $added added, $changed checked or '
         'updated${del.isEmpty ? '' : ', ${del.length} deleted (your choice)'}'
         '${keptLinked == 0 ? '' : ', $keptLinked kept because something '
-                  'links to them now'}',
+                  'links to them now'}'
+        '${a.skipped.isEmpty ? '' : ', ${a.skipped.length} left out (see '
+                  'the import result)'}'
+        '${settings.isEmpty ? '' : ', settings taken from Excel: '
+                  '${settings.keys.join(', ')}'}',
       );
     }
     return ImportOutcome.withKept(
@@ -1277,8 +1297,38 @@ class Store extends ChangeNotifier {
       rates,
       state,
       keptLinked: keptLinked,
+      skipped: a.skipped,
     );
   }
+
+  /// The car settings part of an import preview (audit ARC-09). The
+  /// workbook holds no withholding rate, so withholding never changes on an
+  /// existing car.
+  List<SettingPlan> settingsPlanFor(ImportPlan p, Car? old) => settingsPlan(
+    old?.data,
+    {'faiz': p.faiz, 'margin': p.margin, 'stopaj': null},
+  );
+
+  Iterable<Map<String, dynamic>> _xlRecords(String car, XlKind k) =>
+      switch (k) {
+        XlKind.cost => costsOf(car).map((x) => x.data),
+        XlKind.budget => budgetOf(car).map((x) => x.data),
+        XlKind.maint => maintOf(car).map((x) => x.data),
+        XlKind.job => jobsOf(car).map((x) => x.data),
+      };
+
+  Map<String, dynamic>? _xlRecord(
+    String car,
+    XlKind k,
+    String docId,
+  ) => switch (k) {
+    XlKind.cost => costsOf(car).where((x) => x.id == docId).firstOrNull?.data,
+    XlKind.budget => budgetOf(
+      car,
+    ).where((x) => x.id == docId).firstOrNull?.data,
+    XlKind.maint => maintOf(car).where((x) => x.id == docId).firstOrNull?.data,
+    XlKind.job => jobsOf(car).where((x) => x.id == docId).firstOrNull?.data,
+  };
 
   CollectionReference<Map<String, dynamic>> _xlRef(String car, XlKind k) =>
       switch (k) {
@@ -1968,13 +2018,17 @@ class ImportOutcome {
   /// Deletions you chose that were skipped because something linked to
   /// the record by the time of the import (audit ARC-11).
   final int keptLinked;
+
+  /// Rows left out at apply time, "row: reason" (audit ARC-15).
+  final List<String> skipped;
   const ImportOutcome(
     this.carId,
     this.costs,
     this.removed,
     this.rates, [
     this.state = SyncState.confirmed,
-  ]) : keptLinked = 0;
+  ]) : keptLinked = 0,
+       skipped = const [];
   const ImportOutcome.withKept(
     this.carId,
     this.costs,
@@ -1982,6 +2036,7 @@ class ImportOutcome {
     this.rates,
     this.state, {
     required this.keptLinked,
+    this.skipped = const [],
   });
 }
 

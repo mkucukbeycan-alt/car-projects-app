@@ -92,6 +92,8 @@ RecRow _classify(RowPlan r) {
                   DiffKind.noBaseline => ' (no import baseline yet)',
                   DiffKind.fromExcel => ' (Excel changed since the import)',
                   DiffKind.conflict => ' (changed on both sides)',
+                  DiffKind.linksAtRisk => ' (Excel changed the lines; some cost links need a '
+                      'decision)',
                 }}',
           ...edited,
         ]);

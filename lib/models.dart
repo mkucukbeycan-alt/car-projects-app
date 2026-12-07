@@ -42,6 +42,7 @@ List<String> _l(Object? v) => [
 
 class Car {
   final String id;
+  final Map<String, dynamic> data; // as stored
   final String name;
   final String make;
   final String model;
@@ -76,7 +77,8 @@ class Car {
   final List<SpecSheet> specSheets; // photos of the factory spec sheet
 
   Car(this.id, Map<String, dynamic> m)
-    : name = _s(m['name']),
+    : data = m,
+      name = _s(m['name']),
       make = _s(m['make']),
       model = _s(m['model']),
       year = (m['year'] as num?)?.toInt(),
