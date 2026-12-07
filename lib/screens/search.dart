@@ -9,6 +9,7 @@ import '../widgets.dart';
 import 'build_sheet.dart';
 import 'car_page.dart';
 import 'jobs.dart';
+import 'library.dart';
 import 'notebook.dart' show NoteEditor, WishEditor;
 import 'workshop.dart';
 
@@ -37,6 +38,7 @@ const searchKinds = {
   'Jobs': ['Jobs'],
   'Wishlist': ['Wishlist'],
   'Spares & shelf': ['Spare parts', 'Tools and supplies'],
+  'Library': ['Library'],
 };
 
 bool _has(String q, List<String> fields) {
@@ -187,6 +189,20 @@ List<Hit> _search(Store st, String q) {
           [p.partNo, p.status, p.place].where((x) => x.isNotEmpty).join(' · '),
           () => PartEditor(part: p),
           p.carId,
+        ),
+      );
+    }
+  }
+  for (final l in st.library) {
+    if (_has(q, [l.title, l.kind, l.note, l.system])) {
+      out.add(
+        Hit(
+          'Library',
+          libraryIcon(l),
+          l.name,
+          librarySub(st, l, withKind: true),
+          () => LibraryEditor(item: l),
+          l.cars.firstOrNull ?? '',
         ),
       );
     }

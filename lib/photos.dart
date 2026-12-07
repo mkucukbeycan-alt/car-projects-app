@@ -140,12 +140,25 @@ Future<(String, String)> uploadCarDoc(
   String carId,
   Uint8List bytes, {
   required bool pdf,
+}) => _uploadPaper('users/$uid/cars/$carId/docs', bytes, pdf: pdf);
+
+/// Stores a library file (manual, catalogue) in the garage library.
+Future<(String, String)> uploadLibraryFile(
+  String uid,
+  Uint8List bytes, {
+  required bool pdf,
+}) => _uploadPaper('users/$uid/library', bytes, pdf: pdf);
+
+Future<(String, String)> _uploadPaper(
+  String path,
+  Uint8List bytes, {
+  required bool pdf,
 }) async {
   if (!pdf) {
     final page = await compute(_docPicture, bytes);
     final (_, thumb) = await compute(_resize, bytes);
     final id = 'd${DateTime.now().millisecondsSinceEpoch}';
-    final dir = FirebaseStorage.instance.ref('users/$uid/cars/$carId/docs');
+    final dir = FirebaseStorage.instance.ref(path);
     final meta = SettableMetadata(contentType: 'image/jpeg');
     final a = dir.child('$id.jpg'), b = dir.child('${id}_t.jpg');
     await a.putData(page, meta).timeout(const Duration(minutes: 2));
@@ -153,7 +166,7 @@ Future<(String, String)> uploadCarDoc(
     return (await a.getDownloadURL(), await b.getDownloadURL());
   }
   final id = 'd${DateTime.now().millisecondsSinceEpoch}';
-  final a = FirebaseStorage.instance.ref('users/$uid/cars/$carId/docs/$id.pdf');
+  final a = FirebaseStorage.instance.ref('$path/$id.pdf');
   await a
       .putData(bytes, SettableMetadata(contentType: 'application/pdf'))
       .timeout(const Duration(minutes: 3));
