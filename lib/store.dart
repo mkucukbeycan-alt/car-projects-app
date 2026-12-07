@@ -1290,6 +1290,7 @@ class Store extends ChangeNotifier {
     // 3. The car, its settings checked again in the transaction (BB-01).
     var stale = <String>[];
     var taken = <String, dynamic>{};
+    var tags = <String>[];
     final carRef = carsRef.doc(id);
     final carTx = db.runTransaction((t) async {
       await onImportTx?.call(-1);
@@ -1308,11 +1309,18 @@ class Store extends ChangeNotifier {
           'importFile': p.fileName,
           'importedAt': todayStr(),
         });
-        return (<String, dynamic>{}, <String>[]);
+        return (<String, dynamic>{}, <String>[], <String>[]);
       }
       if (!snap.exists) throw StateError('the car is not on the server');
       final now = snap.data()!;
       final (w, base, st) = settingsApply(reviewed, now, choices);
+      final had = {
+        for (final x in (now['projects'] as List?) ?? const []) '$x',
+      };
+      final newTags = [
+        for (final x in p.projects)
+          if (!had.contains(x)) x,
+      ];
       // update, with one path per baseline field: only what changes is
       // touched (the other baselines and fields stay).
       t.update(carRef, {
@@ -1326,11 +1334,11 @@ class Store extends ChangeNotifier {
         'importFile': p.fileName,
         'importedAt': todayStr(),
       });
-      return (w, st);
+      return (w, st, newTags);
     });
     final (carState, carErr) = await settle(
       carTx.then((r) {
-        (taken, stale) = r;
+        (taken, stale, tags) = r;
       }),
       wait: syncWait * 3,
       onLateError: (e) => _onError(SyncError('Excel import', e)),
@@ -1369,6 +1377,14 @@ class Store extends ChangeNotifier {
         ],
       );
     }
+    // The car's part is now confirmed by the server (audit BC-03): a new
+    // car exists, settings taken from Excel are saved. Whatever happens to
+    // the records, the result says so.
+    final carSaved = [
+      if (old == null && carId == null) 'the new car "$newName"',
+      if (taken.isNotEmpty) 'car settings ${taken.keys.join(', ')}',
+      if (tags.isNotEmpty) 'project tags ${tags.join(', ')}',
+    ];
     for (final f in stale) {
       skipped.add(
         'Car setting $f: changed since the preview, not updated; run the '
@@ -1521,9 +1537,12 @@ class Store extends ChangeNotifier {
       keptLinked: keptLinked,
       skipped: skipped,
       written: written,
+      saved: carSaved,
       run: switch (state) {
         SyncState.confirmed => ImportRun.confirmed,
-        _ when written + deleted > 0 => ImportRun.partial,
+        // Something is confirmed: records, or the car's own part (BC-03).
+        _ when written + deleted > 0 || carSaved.isNotEmpty =>
+          ImportRun.partial,
         SyncState.pending => ImportRun.pending,
         SyncState.failed => ImportRun.failed,
       },
@@ -2279,6 +2298,10 @@ class ImportOutcome {
 
   /// How the run ended (audit BB-06).
   final ImportRun run;
+
+  /// What of the car itself the server confirmed: the new car, settings
+  /// taken from Excel (audit BC-03). Empty when nothing of it changed.
+  final List<String> saved;
   const ImportOutcome(
     this.carId,
     this.costs,
@@ -2288,6 +2311,7 @@ class ImportOutcome {
   ]) : keptLinked = 0,
        skipped = const [],
        written = 0,
+       saved = const [],
        run = state == SyncState.confirmed
            ? ImportRun.confirmed
            : state == SyncState.pending
@@ -2302,6 +2326,7 @@ class ImportOutcome {
     required this.keptLinked,
     this.skipped = const [],
     this.written = 0,
+    this.saved = const [],
     ImportRun? run,
   }) : run =
            run ??

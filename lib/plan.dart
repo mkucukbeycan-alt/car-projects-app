@@ -73,6 +73,11 @@ class Due {
   final int? km; // odometer reading it is next due at, when known
   final String last; // last done, as precise as it is known
   final bool plannedThisYear; // a green cell for this year, not done yet
+
+  /// Work done records linked to the item whose date is not known (audit
+  /// BC-01). They are not used for [year] (no date is invented), but the
+  /// item may have been done more recently than [last].
+  final int undated;
   const Due(
     this.item,
     this.state,
@@ -80,8 +85,17 @@ class Due {
     this.km,
     this.last = '',
     this.plannedThisYear = false,
+    this.undated = 0,
   ]);
 }
+
+/// Work done records linked to [m] whose date is not known (audit BC-01).
+List<Job> undatedDone(MaintItem m, Iterable<Job> jobs) => [
+  for (final j in jobs)
+    if (j.maint.contains(m.id) &&
+        (j.tarih.trim().isEmpty || !isHistDate(j.tarih)))
+      j,
+];
 
 int _year(String d) => int.parse(d.substring(0, 4));
 
@@ -113,7 +127,9 @@ Due dueOf(
   }
   final planned =
       m.planned.contains(now) && !h.any((e) => e.date.startsWith('$now'));
-  Due due(DueState s, int? y, [int? k]) => Due(m, s, y, k, last ?? '', planned);
+  final undated = undatedDone(m, jobs).length;
+  Due due(DueState s, int? y, [int? k]) =>
+      Due(m, s, y, k, last ?? '', planned, undated);
   if (m.condition) return due(DueState.condition, null);
   // By km, when the car's odometer and the km at the last job are known.
   final kmDue = m.km != null && lastKm != null ? lastKm + m.km! : null;
