@@ -1,0 +1,733 @@
+// Physical inventory (ADR-1, Phase 3): one record per physical part, in
+// the workshop or on a car, linked to the purchase it came from. Moving,
+// fitting and selling change the record's fields, never its id.
+import 'package:garage_money/garage_money.dart' show todayStr;
+import 'package:material_ui/material_ui.dart';
+
+import '../format.dart';
+import '../inventory.dart';
+import '../models.dart';
+import '../store.dart';
+import '../sync.dart';
+import '../theme.dart';
+import '../widgets.dart';
+
+String _where(Store st, Item i) {
+  final car = st.car(i.carId)?.title ?? 'Workshop';
+  if (i.fitted && i.slot.isNotEmpty) {
+    final slot = st.buildOf(i.carId).where((b) => b.id == i.slot).firstOrNull;
+    return '$car · ${slot?.name ?? 'fitted'}';
+  }
+  return [car, if (i.location.isNotEmpty) i.location].join(' · ');
+}
+
+/// The purchase an item came from, if it still exists.
+Cost? purchaseOf(Store st, Item i) => i.cost.isEmpty
+    ? null
+    : st.costsOf(i.costCar).where((c) => c.id == i.cost).firstOrNull;
+
+/// The Parts tab of the workshop: every physical item, by state.
+class InventoryTab extends StatelessWidget {
+  const InventoryTab({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final st = StoreScope.of(context);
+    final old = sparesNotCopied(st.parts, st.items);
+    final unlinked = unlinkedPurchases(st.costs, st.items).length;
+    return Searchable(
+      hint: 'Search parts: name, part number, place, car',
+      chips: [...itemStates, 'Workshop', for (final c in st.cars) c.title],
+      builder: (q, chip) {
+        final byState = <String, List<Item>>{};
+        for (final i in st.items) {
+          final carName = st.car(i.carId)?.title ?? 'Workshop';
+          if (chip.isNotEmpty && chip != i.state && chip != carName) continue;
+          if (!matchesQuery(q, [
+            i.name,
+            i.partNo,
+            i.brand,
+            i.location,
+            i.note,
+            carName,
+          ])) {
+            continue;
+          }
+          byState.putIfAbsent(i.state, () => []).add(i);
+        }
+        return ListView(
+          padding: const EdgeInsets.only(bottom: 96),
+          children: [
+            if (old.isNotEmpty)
+              Card(
+                margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                child: ListTile(
+                  leading: const Icon(Icons.move_down, color: PL.yellow),
+                  title: Text(
+                    '${old.length} spare part(s) from the old list are not '
+                    'in the inventory yet',
+                  ),
+                  subtitle: const Text(
+                    'Review and copy them, keeping their ids',
+                  ),
+                  onTap: () => openPage(context, const SpareCopyPage()),
+                ),
+              ),
+            Card(
+              margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+              child: ListTile(
+                leading: const Icon(Icons.receipt_long_outlined),
+                title: Text('Purchases not linked to a part ($unlinked)'),
+                subtitle: const Text(
+                  'Make parts from a purchase, link it, or mark it as not a '
+                  'part (labour, shipping)',
+                ),
+                onTap: () => openPage(context, const UnlinkedPurchasesPage()),
+              ),
+            ),
+            for (final s in itemStates)
+              if (byState[s] != null) ...[
+                SectionTitle('$s (${byState[s]!.length})'),
+                for (final i in byState[s]!) ItemTile(i),
+              ],
+            if (st.items.isEmpty)
+              const Empty(
+                'Each physical part you own, once: in the workshop or on a '
+                'car, with the purchase it came from.',
+              )
+            else if (byState.isEmpty)
+              const Empty('Nothing matches.'),
+            if (old.isNotEmpty) ...[
+              SectionTitle('Old spare parts list (${old.length})'),
+              for (final p in old)
+                ListTile(
+                  dense: true,
+                  title: Text(p.name),
+                  subtitle: Text(
+                    [
+                      p.status,
+                      st.car(p.carId)?.title ?? 'Garage',
+                      if (p.place.isNotEmpty) p.place,
+                    ].join(' · '),
+                  ),
+                ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+class ItemTile extends StatelessWidget {
+  final Item item;
+  const ItemTile(this.item, {super.key});
+  @override
+  Widget build(BuildContext context) {
+    final st = StoreScope.of(context);
+    final i = item;
+    return ListTile(
+      title: Text(i.name),
+      subtitle: Text(
+        [
+          if (i.partNo.isNotEmpty) i.partNo,
+          _where(st, i),
+          if (i.cost.isNotEmpty) 'from a purchase',
+        ].join(' · '),
+      ),
+      onTap: () => openPage(context, ItemPage(item: i)),
+    );
+  }
+}
+
+/// One physical part: what it is, where it is, where it came from.
+class ItemPage extends StatefulWidget {
+  final Item? item;
+  final String carId;
+  const ItemPage({super.key, this.item, this.carId = ''});
+  @override
+  State<ItemPage> createState() => _ItemPageState();
+}
+
+class _ItemPageState extends State<ItemPage> {
+  late final x = widget.item;
+  late final name = TextEditingController(text: x?.name);
+  late final partNo = TextEditingController(text: x?.partNo);
+  late final brand = TextEditingController(text: x?.brand);
+  late final location = TextEditingController(text: x?.location);
+  late final note = TextEditingController(text: x?.note);
+  late String state = x?.state ?? 'In stock';
+  late String carId = x?.carId ?? widget.carId;
+
+  @override
+  void dispose() {
+    name.dispose();
+    partNo.dispose();
+    brand.dispose();
+    location.dispose();
+    note.dispose();
+    super.dispose();
+  }
+
+  void _save(Store st) {
+    if (name.text.trim().isEmpty) return snack(context, 'Name the part.');
+    final i = x == null ? null : st.item(x!.id) ?? x;
+    st.saveItem({
+      ...?i?.toMap(),
+      'name': name.text.trim(),
+      'partNo': partNo.text.trim(),
+      'brand': brand.text.trim(),
+      'location': location.text.trim(),
+      'note': note.text.trim(),
+      'state': state,
+      'carId': carId,
+      // Leaving "Fitted" or changing car frees its position.
+      if (i != null && (state != 'Fitted' || carId != i.carId)) 'slot': '',
+      if (i == null) 'createdAt': todayStr(),
+    }, id: i?.id);
+    if (i != null &&
+        i.slot.isNotEmpty &&
+        (state != 'Fitted' || carId != i.carId)) {
+      st.unfitItem(i, state: state, toWorkshop: carId.isEmpty);
+    }
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final st = StoreScope.of(context);
+    final i = x == null ? null : st.item(x!.id) ?? x;
+    final buy = i == null ? null : purchaseOf(st, i);
+    final slot = i == null || !i.fitted
+        ? null
+        : st.buildOf(i.carId).where((b) => b.id == i.slot).firstOrNull;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(i == null ? 'New part' : 'Part'),
+        actions: [
+          if (i != null)
+            IconButton(
+              tooltip: 'Delete',
+              icon: const Icon(Icons.delete_outline),
+              onPressed: () async {
+                if (!await confirm(
+                  context,
+                  'Delete ${i.name}?',
+                  'Only this record goes. Its purchase stays in the costs. '
+                      'If it was sold or lost, set that state instead and '
+                      'keep its history.',
+                )) {
+                  return;
+                }
+                if (i.slot.isNotEmpty) await st.unfitItem(i);
+                st.deleteDoc(st.itemsRef, i.id);
+                if (context.mounted) Navigator.pop(context);
+              },
+            ),
+          TextButton(onPressed: () => _save(st), child: const Text('Save')),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          tf(name, 'Part', autofocus: i == null),
+          tf(partNo, 'Part number'),
+          tf(brand, 'Manufacturer (optional)'),
+          const Text('State'),
+          const SizedBox(height: 6),
+          ChoiceRow(itemStates, state, (v) => setState(() => state = v)),
+          DropdownButtonFormField<String>(
+            initialValue: st.car(carId) == null ? '' : carId,
+            decoration: const InputDecoration(labelText: 'Where'),
+            items: [
+              const DropdownMenuItem(value: '', child: Text('The workshop')),
+              for (final c in st.cars)
+                DropdownMenuItem(value: c.id, child: Text(c.title)),
+            ],
+            onChanged: (v) => setState(() => carId = v ?? ''),
+          ),
+          const SizedBox(height: 12),
+          tf(location, 'Where it is kept', help: 'e.g. Workshop shelf B'),
+          tf(note, 'Note', lines: 3),
+          if (i != null) ...[
+            const SectionTitle('Fitted'),
+            if (slot != null)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.build_circle_outlined),
+                title: Text('${st.car(i.carId)?.title}: ${slot.name}'),
+                subtitle: Text(slot.unit),
+                trailing: TextButton(
+                  onPressed: () async {
+                    await st.unfitItem(i);
+                    if (context.mounted) Navigator.pop(context);
+                  },
+                  child: const Text('Take off'),
+                ),
+              )
+            else
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.build_circle_outlined),
+                  label: const Text('Fit to a car position…'),
+                  onPressed: () async {
+                    final car = await pickCar(context, st);
+                    if (car == null || !context.mounted) return;
+                    final pos = await pickBuildPosition(context, st, car);
+                    if (pos == null || !context.mounted) return;
+                    final s = await st.fitItem(i, car.id, pos);
+                    if (context.mounted && s != SyncState.failed) {
+                      Navigator.pop(context);
+                    }
+                  },
+                ),
+              ),
+            const SectionTitle('Purchase'),
+            if (buy != null)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.receipt_long_outlined),
+                title: Text(buy.item),
+                subtitle: Text(
+                  [
+                    st.car(i.costCar)?.title ?? '',
+                    fmtD(buy.tarih),
+                    amt(buy.tutar, buy.pb),
+                    if (i.unitCost != null)
+                      'this part: ${amt(i.unitCost, i.pb)} (a share, not '
+                          'added to totals)',
+                  ].where((s) => s.isNotEmpty).join(' · '),
+                ),
+                trailing: TextButton(
+                  onPressed: () => st.linkItemToCost(i, '', ''),
+                  child: const Text('Unlink'),
+                ),
+              )
+            else ...[
+              if (i.cost.isNotEmpty)
+                const Text(
+                  'Linked to a purchase that is no longer in the costs.',
+                  style: TextStyle(color: PL.orange),
+                ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.link),
+                  label: const Text('Link a purchase…'),
+                  onPressed: () async {
+                    final p = await pickPurchase(context, st, near: i.name);
+                    if (p == null) return;
+                    final (car, c) = p;
+                    final n =
+                        (st.items
+                            .where((x) => x.costCar == car && x.cost == c.id)
+                            .length +
+                        1);
+                    st.linkItemToCost(
+                      i,
+                      car,
+                      c.id,
+                      unitCost: c.tutar == null
+                          ? null
+                          : (c.tutar! / n * 100).round() / 100,
+                      pb: c.pb,
+                    );
+                  },
+                ),
+              ),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Picks a build sheet position of [car] (physical parts only).
+Future<BuildItem?> pickBuildPosition(BuildContext context, Store st, Car car) {
+  final list = st.buildOf(car.id).where((b) => b.isPart).toList()
+    ..sort(
+      (a, b) => '${a.system}${a.unit}${a.name}'.compareTo(
+        '${b.system}${b.unit}${b.name}',
+      ),
+    );
+  return showDialog<BuildItem>(
+    context: context,
+    builder: (d) => _SearchPick<BuildItem>(
+      title: 'Which position on ${car.title}?',
+      items: list,
+      text: (b) => [b.name, b.unit, b.system, b.number],
+      tile: (b) => ListTile(
+        dense: true,
+        title: Text(b.name),
+        subtitle: Text(
+          [b.system, b.unit].where((s) => s.isNotEmpty).join(' · '),
+        ),
+        onTap: () => Navigator.pop(d, b),
+      ),
+    ),
+  );
+}
+
+/// Picks a purchase from any car's costs, newest first.
+Future<(String, Cost)?> pickPurchase(
+  BuildContext context,
+  Store st, {
+  String near = '',
+}) {
+  final list = [
+    for (final c in st.cars)
+      for (final x in st.costsOf(c.id))
+        if (x.type != CostType.purchase && x.inv != 'none') (c.id, x),
+  ]..sort((a, b) => b.$2.tarih.compareTo(a.$2.tarih));
+  return showDialog<(String, Cost)>(
+    context: context,
+    builder: (d) => _SearchPick<(String, Cost)>(
+      title: 'Which purchase?',
+      initial: nameWithoutQty(near).split(' ').first,
+      items: list,
+      text: (p) => [p.$2.item, p.$2.tarih, st.car(p.$1)?.title ?? ''],
+      tile: (p) => ListTile(
+        dense: true,
+        title: Text(p.$2.item),
+        subtitle: Text(
+          '${st.car(p.$1)?.title ?? ''} · ${fmtD(p.$2.tarih)} · '
+          '${amt(p.$2.tutar, p.$2.pb)}',
+        ),
+        onTap: () => Navigator.pop(d, p),
+      ),
+    ),
+  );
+}
+
+class _SearchPick<T> extends StatefulWidget {
+  final String title;
+  final String initial;
+  final List<T> items;
+  final List<String> Function(T) text;
+  final Widget Function(T) tile;
+  const _SearchPick({
+    required this.title,
+    required this.items,
+    required this.text,
+    required this.tile,
+    this.initial = '',
+  });
+  @override
+  State<_SearchPick<T>> createState() => _SearchPickState<T>();
+}
+
+class _SearchPickState<T> extends State<_SearchPick<T>> {
+  late final q = TextEditingController(text: widget.initial);
+  @override
+  void dispose() {
+    q.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = [
+      for (final x in widget.items)
+        if (matchesQuery(q.text, widget.text(x))) x,
+    ];
+    return AlertDialog(
+      title: Text(widget.title),
+      content: SizedBox(
+        width: 480,
+        height: 420,
+        child: Column(
+          children: [
+            TextField(
+              controller: q,
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search),
+                hintText: 'Search',
+              ),
+              onChanged: (_) => setState(() {}),
+            ),
+            Expanded(
+              child: shown.isEmpty
+                  ? const Center(child: Text('Nothing matches.'))
+                  : ListView(
+                      children: [
+                        for (final x in shown.take(200)) widget.tile(x),
+                      ],
+                    ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Asks how many parts a purchase was and where they go, then creates
+/// them. Returns true when created.
+Future<bool> createPartsFromPurchase(
+  BuildContext context,
+  String costCar,
+  Cost c,
+) async {
+  final st = StoreScope.of(context);
+  final qty = TextEditingController(text: '${qtyFromText(c.item)}');
+  final name = TextEditingController(text: nameWithoutQty(c.item));
+  var carId = '';
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (d) => StatefulBuilder(
+      builder: (d, set) {
+        final n = int.tryParse(qty.text.trim()) ?? 0;
+        return AlertDialog(
+          title: const Text('Make parts from this purchase'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('${c.item} · ${fmtD(c.tarih)} · ${amt(c.tutar, c.pb)}'),
+                const SizedBox(height: 8),
+                tf(name, 'Part name'),
+                TextField(
+                  controller: qty,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'How many'),
+                  onChanged: (_) => set(() {}),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: carId,
+                  decoration: const InputDecoration(labelText: 'Where'),
+                  items: [
+                    const DropdownMenuItem(
+                      value: '',
+                      child: Text('The workshop'),
+                    ),
+                    for (final x in st.cars)
+                      DropdownMenuItem(value: x.id, child: Text(x.title)),
+                  ],
+                  onChanged: (v) => set(() => carId = v ?? ''),
+                ),
+                const SizedBox(height: 8),
+                if (n >= 1 && c.tutar != null)
+                  Text(
+                    '$n part(s), each with a share of '
+                    '${amt((c.tutar! / n * 100).round() / 100, c.pb)}. The '
+                    'cost total does not change.',
+                    style: const TextStyle(color: PL.muted, fontSize: 12),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(d, false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: n < 1 || n > 100 || name.text.trim().isEmpty
+                  ? null
+                  : () => Navigator.pop(d, true),
+              child: Text('Make $n'),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+  final n = int.tryParse(qty.text.trim()) ?? 0;
+  final nm = name.text.trim();
+  qty.dispose();
+  name.dispose();
+  if (ok != true) return false;
+  final rows = itemsFromPurchase(
+    c,
+    costCar,
+    n,
+    name: nm,
+    carId: carId,
+    today: todayStr(),
+  );
+  await st.addItems(
+    rows,
+    log: 'Parts: $n × $nm made from the purchase "${c.item}"',
+  );
+  return true;
+}
+
+/// Purchases not linked to any part and not marked "not a part".
+class UnlinkedPurchasesPage extends StatelessWidget {
+  const UnlinkedPurchasesPage({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final st = StoreScope.of(context);
+    final all = unlinkedPurchases(st.costs, st.items)
+      ..sort((a, b) => b.$2.tarih.compareTo(a.$2.tarih));
+    return Scaffold(
+      appBar: AppBar(title: Text('Purchases not linked (${all.length})')),
+      body: Searchable(
+        hint: 'Search purchases',
+        chips: [for (final c in st.cars) c.title],
+        builder: (q, chip) {
+          final shown = [
+            for (final (car, c) in all)
+              if ((chip.isEmpty || st.car(car)?.title == chip) &&
+                  matchesQuery(q, [c.item, c.tarih, c.note]))
+                (car, c),
+          ];
+          return ListView(
+            padding: const EdgeInsets.only(bottom: 40),
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
+                child: Text(
+                  'Nothing is changed until you choose. Making parts or '
+                  'marking "not a part" never changes the amounts or totals.',
+                  style: TextStyle(color: PL.muted, fontSize: 12),
+                ),
+              ),
+              for (final (car, c) in shown)
+                ListTile(
+                  title: Text(c.item),
+                  subtitle: Text(
+                    '${st.car(car)?.title ?? ''} · ${fmtD(c.tarih)} · '
+                    '${amt(c.tutar, c.pb)}',
+                  ),
+                  trailing: PopupMenuButton<String>(
+                    onSelected: (v) async {
+                      switch (v) {
+                        case 'make':
+                          await createPartsFromPurchase(context, car, c);
+                        case 'none':
+                          st.setCostInv(car, c.id, 'none');
+                        case 'link':
+                          final i = await _pickItem(context, st, c.item);
+                          if (i == null) return;
+                          final n =
+                              st.items
+                                  .where(
+                                    (x) => x.costCar == car && x.cost == c.id,
+                                  )
+                                  .length +
+                              1;
+                          st.linkItemToCost(
+                            i,
+                            car,
+                            c.id,
+                            unitCost: c.tutar == null
+                                ? null
+                                : (c.tutar! / n * 100).round() / 100,
+                            pb: c.pb,
+                          );
+                      }
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(value: 'make', child: Text('Make parts…')),
+                      PopupMenuItem(
+                        value: 'link',
+                        child: Text('Link to a part I have…'),
+                      ),
+                      PopupMenuItem(
+                        value: 'none',
+                        child: Text('Not a part (labour, shipping…)'),
+                      ),
+                    ],
+                  ),
+                ),
+              if (shown.isEmpty) const Empty('Nothing left to sort.'),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+Future<Item?> _pickItem(BuildContext context, Store st, String near) =>
+    showDialog<Item>(
+      context: context,
+      builder: (d) => _SearchPick<Item>(
+        title: 'Which part?',
+        initial: nameWithoutQty(near).split(' ').first,
+        items: st.items,
+        text: (i) => [i.name, i.partNo, i.brand],
+        tile: (i) => ListTile(
+          dense: true,
+          title: Text(i.name),
+          subtitle: Text(_where(st, i)),
+          onTap: () => Navigator.pop(d, i),
+        ),
+      ),
+    );
+
+/// Preview of copying the old spare parts into the inventory. Nothing is
+/// written until you press Copy; it can be undone in Data checks.
+class SpareCopyPage extends StatefulWidget {
+  const SpareCopyPage({super.key});
+  @override
+  State<SpareCopyPage> createState() => _SpareCopyPageState();
+}
+
+class _SpareCopyPageState extends State<SpareCopyPage> {
+  bool busy = false;
+  @override
+  Widget build(BuildContext context) {
+    final st = StoreScope.of(context);
+    final list = sparesNotCopied(st.parts, st.items);
+    final today = todayStr();
+    return Scaffold(
+      appBar: AppBar(title: const Text('Copy spare parts')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text(
+            'Each spare part of the old list becomes one inventory part with '
+            'the same id. The old records are not changed or deleted; they '
+            'stay as they are until you decide to clean them up. The copy is '
+            'logged and can be undone in Settings › Data checks.',
+            style: TextStyle(color: PL.muted),
+          ),
+          const SizedBox(height: 12),
+          for (final p in list)
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: Text(p.name),
+              subtitle: Text(() {
+                final m = spareToItem(p, today);
+                return '${p.status} → ${m['state']} · '
+                    '${st.car(p.carId)?.title ?? 'Workshop'}'
+                    '${p.place.isEmpty ? '' : ' · ${p.place}'}';
+              }()),
+            ),
+          if (list.isEmpty)
+            const Empty('Every spare part is in the inventory.'),
+          const SizedBox(height: 16),
+          FilledButton(
+            onPressed: busy || list.isEmpty
+                ? null
+                : () async {
+                    setState(() => busy = true);
+                    final s = await st.copySpareParts(list);
+                    if (!context.mounted) return;
+                    snack(
+                      context,
+                      s == SyncState.failed
+                          ? 'Not copied: ${st.error}'
+                          : 'Copied ${list.length} part(s).',
+                    );
+                    Navigator.pop(context);
+                  },
+            child: Text('Copy ${list.length} part(s)'),
+          ),
+        ],
+      ),
+    );
+  }
+}

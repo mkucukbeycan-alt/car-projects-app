@@ -55,6 +55,28 @@ List<BrokenLink> brokenLinks(Store st) {
       }
     }
   }
+  final itemIds = {for (final i in st.items) i.id};
+  for (final c in st.cars) {
+    for (final b in st.buildOf(c.id)) {
+      for (final i in b.items) {
+        if (!itemIds.contains(i)) {
+          out.add(BrokenLink(c.id, 'Part position: ${b.name}', 'item $i'));
+        }
+      }
+    }
+  }
+  for (final i in st.items) {
+    if (i.carId.isNotEmpty && !carIds.contains(i.carId)) {
+      out.add(BrokenLink('', 'Part: ${i.name}', 'car ${i.carId}'));
+    }
+    if (i.slot.isNotEmpty && !st.buildOf(i.carId).any((b) => b.id == i.slot)) {
+      out.add(BrokenLink(i.carId, 'Part: ${i.name}', 'position ${i.slot}'));
+    }
+    if (i.cost.isNotEmpty &&
+        !st.costsOf(i.costCar).any((c) => c.id == i.cost)) {
+      out.add(BrokenLink(i.costCar, 'Part: ${i.name}', 'purchase ${i.cost}'));
+    }
+  }
   for (final p in st.parts) {
     if (p.carId.isNotEmpty && !carIds.contains(p.carId)) {
       out.add(BrokenLink('', 'Spare part: ${p.name}', 'car ${p.carId}'));

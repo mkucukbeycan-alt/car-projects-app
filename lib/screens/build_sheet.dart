@@ -17,6 +17,7 @@ import '../systems.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'notebook.dart' show PasteRecordPage;
+import 'inventory.dart' show ItemTile;
 import 'part_record.dart';
 
 Color confidenceColor(String c) => switch (c) {
@@ -633,6 +634,7 @@ Map<String, dynamic> buildData(BuildItem b) => {
   'fittedOn': b.fittedOn,
   'removedOn': b.removedOn,
   'catRef': b.catRef,
+  'items': b.items,
 };
 
 /// Long press on a part: move it on or off the car without opening it.
@@ -805,6 +807,15 @@ class _BuildItemPageState extends State<BuildItemPage> {
     'fittedOn': fittedOn,
     'removedOn': removedOn,
     'catRef': catRef.text.trim(),
+    // Read fresh: parts may have been fitted while this page was open.
+    'items':
+        StoreScope.of(context)
+            .buildOf(widget.car.id)
+            .where((x) => x.id == id)
+            .firstOrNull
+            ?.items ??
+        b?.items ??
+        const <String>[],
   };
 
   /// Saves and returns the id (new items get one on first save). A
@@ -1040,6 +1051,7 @@ class _BuildItemPageState extends State<BuildItemPage> {
             help: 'File names on your computer, e.g. V6/20250521_120630.jpg',
             lines: 2,
           ),
+          if (id != null) ..._fitted(context, st, car, id!),
           SectionTitle('Photos (${ph.length})'),
           Wrap(
             spacing: 8,
@@ -1119,6 +1131,58 @@ class _BuildItemPageState extends State<BuildItemPage> {
       ),
     );
   }
+}
+
+/// The physical parts fitted in build sheet position [id] (ADR-1): the
+/// position says what the car has; the item is the object in it.
+List<Widget> _fitted(BuildContext context, Store st, Car car, String id) {
+  final pos = st.buildOf(car.id).where((b) => b.id == id).firstOrNull;
+  if (pos == null || !pos.isPart) return const [];
+  final here = [
+    for (final i in st.items)
+      if (pos.items.contains(i.id) || (i.fitted && i.slot == id)) i,
+  ];
+  return [
+    SectionTitle('Physical part (${here.length})'),
+    for (final i in here) ItemTile(i),
+    Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        icon: const Icon(Icons.build_circle_outlined),
+        label: const Text('Fit a part I have…'),
+        onPressed: () async {
+          final stock = [
+            for (final i in st.items)
+              if (i.inStock && (i.carId.isEmpty || i.carId == car.id)) i,
+          ];
+          if (stock.isEmpty) {
+            return snack(
+              context,
+              'No part in stock for this car or the workshop. Make parts '
+              'from a purchase first, or add one in Garage › Parts.',
+            );
+          }
+          final i = await showDialog<Item>(
+            context: context,
+            builder: (d) => SimpleDialog(
+              title: const Text('Which part?'),
+              children: [
+                for (final i in stock)
+                  SimpleDialogOption(
+                    onPressed: () => Navigator.pop(d, i),
+                    child: Text(
+                      '${i.name}${i.partNo.isEmpty ? '' : ' · ${i.partNo}'} · '
+                      '${st.car(i.carId)?.title ?? 'Workshop'}',
+                    ),
+                  ),
+              ],
+            ),
+          );
+          if (i != null) await st.fitItem(i, car.id, pos);
+        },
+      ),
+    ),
+  ];
 }
 
 Future<String?> _askRole(BuildContext context) => showDialog<String>(

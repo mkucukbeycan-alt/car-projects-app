@@ -4,6 +4,8 @@ import 'package:garage_money/garage_money.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../edit.dart';
+import '../inventory.dart' show sparesNotCopied;
+import 'inventory.dart';
 import '../format.dart';
 import '../models.dart';
 import '../plan.dart';
@@ -42,7 +44,10 @@ class _WorkshopPageState extends State<WorkshopPage>
           controller: tabs,
           tabs: [
             Tab(text: 'Shelf (${st.shelf.length})'),
-            Tab(text: 'Spare parts (${st.parts.length})'),
+            Tab(
+              text:
+                  'Parts (${st.items.length + sparesNotCopied(st.parts, st.items).length})',
+            ),
             const Tab(text: 'Running costs'),
           ],
         ),
@@ -56,13 +61,13 @@ class _WorkshopPageState extends State<WorkshopPage>
         }),
         onPressed: () => openPage(context, switch (tabs.index) {
           0 => const ShelfEditor(),
-          1 => const PartEditor(),
+          1 => const ItemPage(),
           _ => const GarageCostEditor(),
         }),
       ),
       body: TabBarView(
         controller: tabs,
-        children: const [_ShelfTab(), _PartsTab(), _CostsTab()],
+        children: const [_ShelfTab(), InventoryTab(), _CostsTab()],
       ),
     );
   }
@@ -231,57 +236,6 @@ class _ShelfEditorState extends State<ShelfEditor> {
 }
 
 // ---------------- spare parts ----------------
-
-class _PartsTab extends StatelessWidget {
-  const _PartsTab();
-  @override
-  Widget build(BuildContext context) {
-    final st = StoreScope.of(context);
-    return Searchable(
-      hint: 'Search spare parts: name, part number, place',
-      chips: [...partStatuses, for (final c in st.cars) c.title],
-      builder: (q, chip) {
-        final byStatus = <String, List<SparePart>>{};
-        for (final p in st.parts) {
-          final carName = st.car(p.carId)?.title ?? 'Garage';
-          if (chip.isNotEmpty && chip != p.status && chip != carName) continue;
-          if (!matchesQuery(q, [p.name, p.partNo, p.place, p.note, carName])) {
-            continue;
-          }
-          byStatus.putIfAbsent(p.status, () => []).add(p);
-        }
-        return ListView(
-          padding: const EdgeInsets.only(bottom: 96),
-          children: [
-            for (final s in partStatuses)
-              if (byStatus[s] != null) ...[
-                SectionTitle(s),
-                for (final p in byStatus[s]!)
-                  ListTile(
-                    title: Text(p.name),
-                    subtitle: Text(
-                      [
-                        if (p.partNo.isNotEmpty) p.partNo,
-                        st.car(p.carId)?.title ?? 'Garage',
-                        if (p.place.isNotEmpty) p.place,
-                      ].join(' · '),
-                    ),
-                    onTap: () => openPage(context, PartEditor(part: p)),
-                  ),
-              ],
-            if (st.parts.isEmpty)
-              const Empty(
-                'Parts bought but not on a car: in stock, set aside for a car or '
-                'project, or for sale.',
-              )
-            else if (byStatus.isEmpty)
-              const Empty('Nothing matches.'),
-          ],
-        );
-      },
-    );
-  }
-}
 
 class PartEditor extends StatefulWidget {
   final SparePart? part;

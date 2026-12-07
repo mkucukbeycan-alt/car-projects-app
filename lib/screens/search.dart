@@ -18,6 +18,7 @@ import 'library.dart';
 import 'maint.dart' show MaintEditor;
 import 'notebook.dart' show NoteEditor, WishEditor;
 import 'spec.dart' show FactoryVsNowPage;
+import 'inventory.dart' show ItemPage;
 import 'workshop.dart';
 
 class Hit {
@@ -304,7 +305,28 @@ List<Hit> _search(Store st, String q) {
       );
     }
   }
+  for (final i in st.items) {
+    if (_has(q, [i.name, i.partNo, i.brand, i.note, i.location])) {
+      out.add(
+        Hit(
+          'Spare parts',
+          Icons.inventory_2_outlined,
+          i.name,
+          [
+            i.partNo,
+            i.state,
+            st.car(i.carId)?.title ?? 'Workshop',
+            i.location,
+          ].where((x) => x.isNotEmpty).join(' · '),
+          () => ItemPage(item: i),
+          i.carId,
+        ),
+      );
+    }
+  }
+  final copied = {for (final i in st.items) i.id};
   for (final p in st.parts) {
+    if (copied.contains(p.id)) continue; // shown as its inventory copy
     if (_has(q, [p.name, p.partNo, p.note, p.place])) {
       out.add(
         Hit(

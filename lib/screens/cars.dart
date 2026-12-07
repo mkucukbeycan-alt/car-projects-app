@@ -20,6 +20,7 @@ import 'car_editor.dart';
 import 'car_page.dart';
 import 'dossier.dart';
 import 'library.dart';
+import '../inventory.dart' show sparesNotCopied;
 import 'workshop.dart';
 
 /// Garage colours from the design sheet.
@@ -180,7 +181,8 @@ class WorkshopWall extends StatelessWidget {
                     asset: 'shelf_parts',
                     icon: Icons.inventory_2_outlined,
                     label: 'Parts',
-                    counter: '${st.parts.length} spare',
+                    counter:
+                        '${st.items.where((i) => i.inStock).length + sparesNotCopied(st.parts, st.items).length} spare',
                     onTap: () =>
                         openPage(context, const WorkshopPage(initialTab: 1)),
                   ),

@@ -3,6 +3,7 @@
 import 'package:garage_money/garage_money.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../edit.dart' show carryOver;
 import '../format.dart';
 import '../models.dart';
 import '../plan.dart';
@@ -290,17 +291,21 @@ class _MaintEditorState extends State<MaintEditor> {
   void _save() {
     if (item.text.trim().isEmpty) return snack(context, 'Name the job.');
     final st = StoreScope.of(context);
-    st.saveDoc(st.maintRef(widget.car.id), {
-      'item': item.text,
-      'group': group.text,
-      'every': every.text,
-      'years': int.tryParse(years.text.trim()),
-      'km': int.tryParse(km.text.replaceAll(RegExp(r'[.,\s]'), '')),
-      'done': done..sort(),
-      'note': note.text,
-      'src': m?.src,
-      'ord': m?.ord ?? DateTime.now().millisecondsSinceEpoch,
-    }, id: m?.id);
+    st.saveDoc(
+      st.maintRef(widget.car.id),
+      carryOver(m?.data, {
+        'item': item.text,
+        'group': group.text,
+        'every': every.text,
+        'years': int.tryParse(years.text.trim()),
+        'km': int.tryParse(km.text.replaceAll(RegExp(r'[.,\s]'), '')),
+        'done': done..sort(),
+        'note': note.text,
+        'src': m?.src,
+        'ord': m?.ord ?? DateTime.now().millisecondsSinceEpoch,
+      }),
+      id: m?.id,
+    );
     Navigator.pop(context);
   }
 

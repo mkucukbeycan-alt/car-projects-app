@@ -205,6 +205,7 @@ class Cost {
   final String src; // "xlsx" when it came from an Excel import
   final int? no; // the No column of the sheet
   final int? row; // sheet row it came from
+  final String inv; // 'none': not a part (labour, shipping); '' otherwise
 
   Cost(this.id, Map<String, dynamic> m)
     : data = m,
@@ -219,7 +220,8 @@ class Cost {
       note = _s(m['note']),
       src = _s(m['src']),
       no = (m['no'] as num?)?.toInt(),
-      row = (m['row'] as num?)?.toInt();
+      row = (m['row'] as num?)?.toInt(),
+      inv = _s(m['inv']);
 }
 
 /// A planned job and the money set aside for it (the Bütçe sheet).
@@ -442,6 +444,80 @@ class SparePart {
       note = _s(m['note']);
 }
 
+/// Where a physical item is in its life (ADR-1). One state at a time, so
+/// an item is never counted both as fitted and as stock.
+const itemStates = [
+  'Ordered',
+  'In stock',
+  'Fitted',
+  'Removed',
+  'For sale',
+  'Sold',
+  'Scrapped',
+  'Lost',
+];
+
+/// States in which the item is still yours and not on a car.
+const itemStockStates = ['In stock', 'Removed', 'For sale'];
+
+/// One physical object you own: a fuse, a caliper, an engine (ADR-1). It
+/// is one record for its whole life: moving it to a car, fitting it,
+/// taking it off or selling it changes its fields, never its id, so its
+/// purchase, photos and history stay linked. users/{uid}/items.
+class Item {
+  final String id;
+  final String name;
+  final String partNo;
+  final String brand;
+  final String carId; // '' = the workshop, no car
+  final String state; // one of itemStates
+  final String location; // e.g. "Workshop shelf B"
+  final String slot; // build sheet record it is fitted in, while fitted
+  final String costCar; // car whose costs hold the purchase
+  final String cost; // the purchase (cost id), '' when not known
+  final double? unitCost; // share of the purchase; never added to totals
+  final String pb; // currency of unitCost
+  final String note;
+  final String src; // 'purchase', 'spare part', or '' (added by hand)
+  final String createdAt;
+
+  Item(this.id, Map<String, dynamic> m)
+    : name = _s(m['name']),
+      partNo = _s(m['partNo']),
+      brand = _s(m['brand']),
+      carId = _s(m['carId']),
+      state = itemStates.contains(_s(m['state'])) ? _s(m['state']) : 'In stock',
+      location = _s(m['location']),
+      slot = _s(m['slot']),
+      costCar = _s(m['costCar']),
+      cost = _s(m['cost']),
+      unitCost = _d(m['unitCost']),
+      pb = _s(m['pb']),
+      note = _s(m['note']),
+      src = _s(m['src']),
+      createdAt = _s(m['createdAt']);
+
+  bool get inStock => itemStockStates.contains(state);
+  bool get fitted => state == 'Fitted';
+
+  Map<String, dynamic> toMap() => {
+    'name': name,
+    'partNo': partNo,
+    'brand': brand,
+    'carId': carId,
+    'state': state,
+    'location': location,
+    'slot': slot,
+    'costCar': costCar,
+    'cost': cost,
+    'unitCost': unitCost,
+    'pb': pb,
+    'note': note,
+    'src': src,
+    'createdAt': createdAt,
+  };
+}
+
 const garageCostKinds = [
   'Rent',
   'Utilities',
@@ -568,6 +644,7 @@ class BuildItem {
   final String fittedOn; // installed, YYYY-MM-DD or ''
   final String removedOn; // removed, YYYY-MM-DD or ''
   final String catRef; // catalogue reference: page, diagram, PET number
+  final List<String> items; // physical items fitted here (ADR-1)
 
   /// True if it belongs to [sys], as its main system or as an extra one.
   bool inSystem(String sys) => system == sys || also.contains(sys);
@@ -624,7 +701,8 @@ class BuildItem {
        position = _s(m['position']),
        fittedOn = _s(m['fittedOn']),
        removedOn = _s(m['removedOn']),
-       catRef = _s(m['catRef']);
+       catRef = _s(m['catRef']),
+       items = _l(m['items']);
 
   factory BuildItem(String id, Map<String, dynamic> m) {
     final old = _s(m['origin']);
