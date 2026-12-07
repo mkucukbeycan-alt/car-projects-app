@@ -26,11 +26,13 @@ class DataChecksPage extends StatefulWidget {
 class _DataChecksPageState extends State<DataChecksPage> {
   bool busy = false;
   Future<List<MigrationLog>>? logs;
+  Future<DiecastCleanup>? diecast;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     logs ??= StoreScope.of(context).migrations();
+    diecast ??= StoreScope.of(context).scanDiecast();
   }
 
   void _done(SyncState s, String what) {
@@ -42,6 +44,7 @@ class _DataChecksPageState extends State<DataChecksPage> {
     setState(() {
       busy = false;
       logs = StoreScope.of(context).migrations();
+      diecast = StoreScope.of(context).scanDiecast();
     });
   }
 
@@ -88,6 +91,67 @@ class _DataChecksPageState extends State<DataChecksPage> {
                 subtitle: Text('${carName(b.carId)} · missing ${b.link}'),
               ),
           ],
+          const SectionTitle('Diecast collection'),
+          FutureBuilder<DiecastCleanup>(
+            future: diecast,
+            builder: (context, snap) {
+              final c = snap.data;
+              if (snap.hasError) {
+                return Text('Could not read it: ${snap.error}');
+              }
+              if (c == null) return const LinearProgressIndicator();
+              if (c.isEmpty) {
+                return const ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.check_circle, color: PL.green),
+                  title: Text('Nothing from this app is in your diecast list.'),
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Versions 0.11.0 to 0.12.0 kept car parts in the same '
+                    'place as your diecast models. These records were '
+                    'written there by this app:',
+                    style: TextStyle(color: PL.orange),
+                  ),
+                  if (c.carParts.isNotEmpty)
+                    Text(
+                      '• ${c.carParts.length} car part(s): '
+                      '${c.carParts.values.map((m) => m['name'] ?? '?').join(', ')}. '
+                      'They move to the car parts list, same ids.',
+                    ),
+                  if (c.touched.isNotEmpty)
+                    Text(
+                      '• ${c.touched.length} diecast model(s) got car fields '
+                      '(${{for (final l in c.touched.values) ...l}.join(', ')}). '
+                      'Only those fields come off; diecast fields stay.',
+                    ),
+                  const SizedBox(height: 8),
+                  FilledButton(
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            if (!await confirm(
+                              context,
+                              'Clean up the diecast list?',
+                              'Moves the car parts and removes only the car '
+                                  'fields listed. Logged.',
+                              ok: 'Clean up',
+                            )) {
+                              return;
+                            }
+                            setState(() => busy = true);
+                            final s = await st.runDiecastCleanup(c);
+                            if (mounted) _done(s, 'Diecast cleanup');
+                          },
+                    child: const Text('Clean up'),
+                  ),
+                ],
+              );
+            },
+          ),
           const SectionTitle('Excel re-import protection'),
           const Text(
             'Gives each record imported from Excel a source key (its sheet '

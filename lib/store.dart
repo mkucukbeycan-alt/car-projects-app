@@ -32,7 +32,8 @@ import 'build.dart' show forSaving;
 import 'record.dart';
 import 'reimport.dart';
 import 'inventory.dart';
-import 'integrity.dart' show KeyStep, MigrationLog, parseStepPath;
+import 'integrity.dart'
+    show DiecastCleanup, KeyStep, MigrationLog, diecastCleanup, parseStepPath;
 
 class Store extends ChangeNotifier {
   final String uid;
@@ -70,7 +71,14 @@ class Store extends ChangeNotifier {
       root.collection('gcosts');
   CollectionReference<Map<String, dynamic>> get libraryRef =>
       root.collection('library');
+
+  /// Physical parts (Phase 3). Its own collection: users/{uid}/items
+  /// belongs to the diecast app, which shares this Firebase project.
   CollectionReference<Map<String, dynamic>> get itemsRef =>
+      root.collection('inventory');
+
+  /// The diecast app's models. Read only, by the cleanup check.
+  CollectionReference<Map<String, dynamic>> get diecastRef =>
       root.collection('items');
   CollectionReference<Map<String, dynamic>> get migrationsRef =>
       root.collection('migrations');
@@ -949,7 +957,7 @@ class Store extends ChangeNotifier {
         'kind': 'spare-copy',
         'at': DateTime.now().toIso8601String(),
         'status': 'running',
-        'paths': [for (final p in list) 'items/${p.id}'],
+        'paths': [for (final p in list) 'inventory/${p.id}'],
         'skipped': 0,
       }),
     ], what: 'Migration log');
@@ -969,8 +977,8 @@ class Store extends ChangeNotifier {
   Future<SyncState> undoSpareCopy(MigrationLog m) async {
     final state = await _commit([
       for (final p in m.paths)
-        if (p.startsWith('items/'))
-          (b) => b.delete(itemsRef.doc(p.substring(6))),
+        if (p.startsWith('inventory/') || p.startsWith('items/'))
+          (b) => b.delete(itemsRef.doc(p.split('/').last)),
     ], what: 'Undo spare part copy');
     if (state != SyncState.failed) {
       migrationsRef.doc(m.id).update({'status': 'undone'}).catchError(_onError);
@@ -1033,6 +1041,47 @@ class Store extends ChangeNotifier {
   /// seconds and then reports [SyncState.pending] instead of hanging. A
   /// rejection that arrives later is still reported through [error], named
   /// by [what], so it is never lost.
+  /// Reads the diecast collection once and finds what this app wrote there
+  /// before 0.12.1 (see [diecastCleanup]).
+  Future<DiecastCleanup> scanDiecast() async {
+    final q = await diecastRef.get();
+    return diecastCleanup({for (final d in q.docs) d.id: d.data()});
+  }
+
+  /// Moves this app's parts out of the diecast collection into its own,
+  /// same ids, and takes the car-only fields off diecast models. Diecast
+  /// fields are never changed. Logged in migrations.
+  Future<SyncState> runDiecastCleanup(DiecastCleanup c) async {
+    final log = migrationsRef.doc();
+    final logged = await _commit([
+      (b) => b.set(log, {
+        'kind': 'diecast-cleanup',
+        'at': DateTime.now().toIso8601String(),
+        'status': 'running',
+        'paths': [
+          for (final id in c.carParts.keys) 'inventory/$id',
+          for (final id in c.touched.keys) 'items/$id',
+        ],
+        'skipped': 0,
+      }),
+    ], what: 'Migration log');
+    if (logged == SyncState.failed) return logged;
+    final state = await _commit([
+      for (final MapEntry(:key, :value) in c.carParts.entries) ...[
+        (b) => b.set(itemsRef.doc(key), value),
+        (b) => b.delete(diecastRef.doc(key)),
+      ],
+      for (final MapEntry(:key, :value) in c.touched.entries)
+        (b) => b.update(diecastRef.doc(key), {
+          for (final f in value) f: FieldValue.delete(),
+        }),
+    ], what: 'Diecast collection cleanup');
+    if (state != SyncState.failed) {
+      log.update({'status': 'done'}).catchError(_onError);
+    }
+    return state;
+  }
+
   Future<SyncState> _commit(
     List<void Function(WriteBatch)> ops, {
     String what = 'Saving',
