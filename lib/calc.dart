@@ -48,6 +48,13 @@ class CarTotals {
   double budgetLeft = 0; // still to spend on open lines, today's rate
   int openBudgets = 0;
   int undated = 0; // costs without a date or rate, left out of the sums
+  /// Costs whose date is written but is not a valid YYYY-MM-DD date. They
+  /// are left out of the sums and listed so they can be fixed (DEF-02).
+  final badDates = <Cost>[];
+
+  /// The car is sold but its sale date is missing or invalid, so deposit
+  /// interest runs to today.
+  bool badSaleDate = false;
 
   /// What [s] adds up to in the car's currency.
   double of(Sum? s) => s == null ? 0 : s.inCur(currency);
@@ -60,7 +67,12 @@ class CarTotals {
 
 CarTotals carTotals(Car car, List<Cost> costs, List<Budget> budgets, Money m) {
   final t = CarTotals(car.currency);
+  t.badSaleDate = car.isSold && !isDay(car.saleTarih);
   for (final c in costs) {
+    if (c.tutar != null && c.tarih.isNotEmpty && !isDay(c.tarih)) {
+      t.badDates.add(c);
+      continue;
+    }
     final v = valueOf(c, car, m);
     if (v == null) {
       t.undated++;

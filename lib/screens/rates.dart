@@ -1,6 +1,7 @@
 // Exchange rates (shared with the diecast app): add a day by hand, import a
 // TCMB XML or EVDS .xlsx file, fetch from TCMB, delete the last row.
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:garage_money/garage_money.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
@@ -146,6 +147,15 @@ class RateActions {
     if (context.mounted) _snack(context, 'Imported: $add new, $chg updated.');
   }
 
+  /// Days read at the same time when fetching from TCMB.
+  static const parallel = 4;
+
+  /// Shown when the browser cannot reach TCMB.
+  static const webBlockedMessage =
+      'The browser version cannot read rates from TCMB directly (the '
+      'bank\'s site does not allow it). Use Import rates with a TCMB XML or '
+      'EVDS file, or Fetch from TCMB in the phone app: rates are shared.';
+
   /// TCMB daily file for [day] (YYYY-MM-DD), or today's latest.
   static Uri tcmbUrl(String? day) {
     if (day == null) {
@@ -175,14 +185,20 @@ class RateActions {
 
   /// Fetches TCMB efektif alış rates for the days since the latest saved one.
   /// Only adds new days; never changes rates you already have.
+  ///
+  /// Audit RSK-03: reads up to [parallel] days at once, can be cancelled,
+  /// and in the browser checks first whether TCMB can be reached at all
+  /// (the bank's site may refuse browser requests), pointing to Import
+  /// rates or the phone app instead of trying every day.
   static Future<void> fetch(BuildContext context, Store st) async {
     final last = st.rates.isEmpty ? null : st.rates.last.date;
     final days = missingDays(last, todayStr());
     final progress = ValueNotifier<String>('Contacting TCMB…');
+    var cancelled = false;
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (_) => AlertDialog(
+      builder: (d) => AlertDialog(
         content: Row(
           children: [
             const SizedBox(
@@ -199,45 +215,70 @@ class RateActions {
             ),
           ],
         ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              cancelled = true;
+              progress.value = 'Stopping…';
+            },
+            child: const Text('Cancel'),
+          ),
+        ],
       ),
     );
     final got = <String, (double, double)>{};
     var failed = 0;
     var offline = false;
-    Future<void> one(Uri u) async {
+    Future<bool> one(Uri u) async {
       try {
         final r = await http
             .get(u, headers: {'User-Agent': 'Mozilla/5.0 (Linux; Android 14)'})
             .timeout(const Duration(seconds: 20));
-        if (r.statusCode == 404) return; // holiday, or not published yet
+        if (r.statusCode == 404) return true; // holiday, or not published yet
         if (r.statusCode != 200) {
           failed++;
-          return;
+          return false;
         }
         for (final (d, us, eu) in parseRateFile('x.xml', r.bodyBytes)) {
           got[d] = (us, eu);
         }
+        return true;
       } catch (e) {
         if ('$e'.contains('host lookup') || '$e'.contains('SocketException')) {
           offline = true;
         }
         failed++;
+        return false;
       }
     }
 
-    for (var i = 0; i < days.length && !offline; i++) {
-      progress.value = 'Reading ${fmtD(days[i])} (${i + 1}/${days.length})…';
-      await one(tcmbUrl(days[i]));
-    }
-    if (!offline) {
-      progress.value = 'Reading today\'s rates…';
-      await one(tcmbUrl(null));
+    // In the browser, one request tells whether TCMB answers at all.
+    var reachable = true;
+    if (kIsWeb) reachable = await one(tcmbUrl(null));
+    if (reachable) {
+      for (
+        var i = 0;
+        i < days.length && !offline && !cancelled;
+        i += parallel
+      ) {
+        final chunk = days.skip(i).take(parallel).toList();
+        progress.value =
+            'Reading ${fmtD(chunk.first)}… (${i + chunk.length}/${days.length})';
+        await Future.wait([for (final d in chunk) one(tcmbUrl(d))]);
+      }
+      if (!offline && !cancelled && !kIsWeb) {
+        progress.value = 'Reading today\'s rates…';
+        await one(tcmbUrl(null));
+      }
     }
     if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
     if (!context.mounted) return;
     final have = {for (final r in st.rates) r.date: r};
     final fresh = got.entries.where((e) => !have.containsKey(e.key)).toList()
       ..sort((a, b) => a.key.compareTo(b.key));
+    if (!reachable) {
+      return _snack(context, webBlockedMessage);
+    }
     if (offline && got.isEmpty) {
       return _snack(context, 'No internet connection. Try again later.');
     }
@@ -256,7 +297,7 @@ class RateActions {
     final l = fresh.last;
     _snack(
       context,
-      'Added ${fresh.length} day${fresh.length == 1 ? '' : 's'}. Latest ${fmtD(l.key)}: USD ${nf(l.value.$1, 4)}, EUR ${nf(l.value.$2, 4)}.',
+      '${cancelled ? 'Stopped. ' : ''}Added ${fresh.length} day${fresh.length == 1 ? '' : 's'}. Latest ${fmtD(l.key)}: USD ${nf(l.value.$1, 4)}, EUR ${nf(l.value.$2, 4)}.',
     );
   }
 

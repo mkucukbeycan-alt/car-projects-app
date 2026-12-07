@@ -789,6 +789,19 @@ class _BuildItemPageState extends State<BuildItemPage> {
   String _save(Store st) => id = st.saveBuild(widget.car.id, _data, id: id);
 
   @override
+  void dispose() {
+    unit.dispose();
+    name.dispose();
+    number.dispose();
+    note.dispose();
+    refs.dispose();
+    brand.dispose();
+    position.dispose();
+    catRef.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final car = widget.car;
@@ -1178,6 +1191,14 @@ class _PhotoPageState extends State<PhotoPage> {
   }
 
   @override
+  void dispose() {
+    caption.dispose();
+    partNo.dispose();
+    note.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final p = widget.photo;
@@ -1284,6 +1305,13 @@ class _PasteBuildPageState extends State<PasteBuildPage> {
   final text = TextEditingController();
   final unit = TextEditingController();
   bool busy = false;
+
+  @override
+  void dispose() {
+    text.dispose();
+    unit.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {

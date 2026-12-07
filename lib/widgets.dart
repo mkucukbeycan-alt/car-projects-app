@@ -345,3 +345,13 @@ List<String> alsoToSave(Set<String> also, String main) => [
   for (final s in systems)
     if (s != main && also.contains(s)) s,
 ];
+
+/// Shown by any car screen whose car no longer exists (audit S2-U2).
+class DeletedCarPage extends StatelessWidget {
+  const DeletedCarPage({super.key});
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(),
+    body: const Center(child: Text('This car was deleted.')),
+  );
+}

@@ -158,6 +158,11 @@ class _LineCtl {
     pb = l.pb;
     costIds = [...l.costIds];
   }
+
+  void dispose() {
+    item.dispose();
+    amount.dispose();
+  }
 }
 
 class JobEditor extends StatefulWidget {
@@ -211,6 +216,16 @@ class _JobEditorState extends State<JobEditor> {
       'ord': j?.ord ?? DateTime.now().millisecondsSinceEpoch,
     }, id: j?.id);
     Navigator.pop(context);
+  }
+
+  @override
+  void dispose() {
+    title.dispose();
+    note.dispose();
+    for (final x in lines) {
+      x.dispose();
+    }
+    super.dispose();
   }
 
   @override

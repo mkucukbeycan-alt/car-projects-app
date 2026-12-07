@@ -4,6 +4,7 @@ import 'package:garage_money/garage_money.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../bay_picture.dart';
+import '../car_files.dart';
 import '../edit.dart';
 import '../silhouettes.dart';
 import '../logos.dart';
@@ -49,6 +50,7 @@ class _CarEditorState extends State<CarEditor> {
   late String logo = c?.logo ?? '';
   late String bay = c?.bay ?? '';
   late int? paint = c?.paint;
+  bool deleting = false;
   bool bayUploading = false;
   String? _newId;
   bool uploading = false;
@@ -146,21 +148,66 @@ class _CarEditorState extends State<CarEditor> {
 
   Future<void> _delete() async {
     final st = StoreScope.of(context);
-    final n = st.costsOf(c!.id).length;
+    final id = c!.id;
+    final n = st.costsOf(id).length;
     if (!await confirm(
       context,
       'Delete ${c!.title}?',
-      'This deletes the car with its $n cost(s) and budget lines. '
-          'It cannot be undone.',
+      'This deletes the car with its $n cost(s), budget, build sheet, '
+          'photos, notebook, wishlist and papers, and their files. Spare '
+          'parts and library items stay in the garage. It cannot be undone.',
     )) {
       return;
     }
-    await st.deleteCar(c!.id);
-    if (mounted) {
-      Navigator.of(context)
-        ..pop()
-        ..pop();
+    setState(() => deleting = true);
+    final r = await st.deleteCar(id);
+    if (!mounted) return;
+    setState(() => deleting = false);
+    final messenger = ScaffoldMessenger.of(context);
+    if (r.records == SyncState.failed) {
+      snack(context, 'The car was not deleted: ${r.error}');
+      return;
     }
+    Navigator.of(context)
+      ..pop()
+      ..pop();
+    final offline = r.records == SyncState.pending
+        ? ' Saved on this device; it syncs when online.'
+        : '';
+    if (r.filesLeft.isEmpty) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Deleted: ${r.recordCount} records, ${r.filesRemoved} files.$offline',
+          ),
+        ),
+      );
+      return;
+    }
+    messenger.showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 12),
+        content: Text(
+          'Car deleted.$offline Some of its files could not be removed '
+          '(no signal?). They stay in storage until you retry.',
+        ),
+        action: SnackBarAction(
+          label: 'Retry',
+          onPressed: () async {
+            final (done, left) = await st.cleanupCarFiles(id);
+            messenger.showSnackBar(
+              SnackBar(
+                content: Text(
+                  left.isEmpty
+                      ? 'Removed $done files.'
+                      : 'Removed $done files; ${left.length} still left.',
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
   }
 
   Future<void> _pickBay() async {
@@ -341,6 +388,25 @@ class _CarEditorState extends State<CarEditor> {
   }
 
   @override
+  void dispose() {
+    name.dispose();
+    make.dispose();
+    model.dispose();
+    year.dispose();
+    plate.dispose();
+    vin.dispose();
+    color.dispose();
+    notes.dispose();
+    km.dispose();
+    projects.dispose();
+    faiz.dispose();
+    stopaj.dispose();
+    salePrice.dispose();
+    generation.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     Widget field(
       TextEditingController ctl,
@@ -372,7 +438,7 @@ class _CarEditorState extends State<CarEditor> {
             IconButton(
               tooltip: 'Delete car',
               icon: const Icon(Icons.delete_outline),
-              onPressed: _delete,
+              onPressed: deleting ? null : _delete,
             ),
           TextButton(onPressed: _save, child: const Text('Save')),
         ],

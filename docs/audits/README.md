@@ -1,0 +1,75 @@
+# MK's Garage audit register
+
+This is the permanent record of independent audits, reviews and decisions. Each finding keeps the ID its author gave it.
+
+**Roles**
+- Gemini: independent audit and QA.
+- ChatGPT: functional and architectural review.
+- Claude: lead developer, who verifies each finding and implements it.
+- Mehmet: product owner, who decides.
+
+**Status values**
+- **Fixed**: implemented and tested.
+- **Approved**: approved, not yet implemented.
+- **Proposal**: verified, waiting for a decision.
+- **Not a defect**: verified as working as intended; regression test added where useful.
+- **Deferred**: accepted; to be done only if a measurable problem appears.
+- **Keep**: deliberately unchanged.
+
+## 2026-12-07, v0.9.7 (commit 24206c7), fixes in v0.9.8
+
+Source documents are in [2026-12-07-v0.9.7/](2026-12-07-v0.9.7/):
+1. [Gemini audit, part 1](2026-12-07-v0.9.7/01-gemini-audit-part1.md): stages 1–5 and 7, models, persistence, money.
+2. [Claude review of part 1](2026-12-07-v0.9.7/02-claude-review-part1.md)
+3. [Gemini audit, parts 2–3](2026-12-07-v0.9.7/03-gemini-audit-parts2-3.md): core helpers and screens. Gemini gave no IDs; Claude numbered them S2-*.
+4. [Claude review of parts 2–3](2026-12-07-v0.9.7/04-claude-review-parts2-3.md)
+5. [ChatGPT findings and verification](2026-12-07-v0.9.7/05-chatgpt-findings-and-verification.md): ARC-01, ARC-02.
+
+Decisions are Mehmet's, from 2026-12-07 at 07:41Z (part 1) and 07:48Z (parts 2–3 and ARC).
+
+| ID | Source | Finding | Claude verdict | Decision | Status | Files | Tests / verification |
+|---|---|---|---|---|---|---|---|
+| DEF-01 | Gemini 1 | `deleteCar` left the `docs` records behind | Confirmed | Approved, together with RSK-04 | **Fixed** | lib/store.dart, lib/car_files.dart, lib/screens/car_editor.dart | Records are now read from Firestore, not only from what is loaded, and all 9 sub-collections are deleted together with the car. Storage tests are in test/audit_fixes_test.dart. Firestore deletion has no unit test (there is no Firestore fake in the project); manual check: V-1 below. |
+| DEF-02 | Gemini 1 | Malformed dates threw in the money maths | Confirmed, unlikely in practice | Approved | **Fixed** | packages/garage_money, lib/calc.dart, lib/plan.dart, car_page, import_page, workshop | `isDay` is strict. Invalid dates are left out of the totals **and listed in red** (car Money tab, import preview, garage running costs). Valid values are unchanged, and Excel-parity tests still pass. Partial dates in notes, jobs and records are untouched. 6 tests. |
+| DEF-03 | Gemini 1 | `parseDate(no)!` could crash the Yapılanlar import | Not a defect | Test and document only | **Not a defect** | lib/importer.dart (comment documenting the assumption) | 2 regression tests: `parseDate` never returns null for a number, and a job number over 20000 does not crash the import. |
+| DEF-04 | Gemini 1 | Over-budget lines don't count as done in progress | Confirmed; product decision | Further assessment; formula unchanged | **Proposal** | — | See the architecture review. |
+| RSK-01 | Gemini 1 | Re-importing Excel overwrites app edits on imported rows | Confirmed | Proposal first | **Proposal** | — | See the architecture review. |
+| RSK-02 | Gemini 1 | 4-second commit cap hides late errors | Partly confirmed | Error reporting approved | **Fixed** | lib/sync.dart, lib/store.dart, import_page | Each save reports *confirmed*, *pending* (saved on this device, syncs later) or *failed*. A rejection after 4 s is still reported. 3 tests. |
+| RSK-03 | Gemini 1 | TCMB fetch: sequential, no cancel, blocked in the browser | Confirmed | Approved | **Fixed** | lib/screens/rates.dart | Fetches 4 days at a time, has a Cancel button, and the browser version checks once first and then points to Import rates or the phone app. Not testable offline; manual check V-3. |
+| RSK-04 | Gemini 1 | Deleting a car left its Storage files | Confirmed | Approved | **Fixed** | lib/car_files.dart, lib/store.dart | Deletes only files in the car's own folder that no other record uses. Library and external links are never touched. Failures are listed and can be retried (Retry button). 5 tests. |
+| IMP-01 | Gemini 1 | TL value computed as (TL ÷ rate) × rate | Keep (Excel parity) | Keep unchanged | **Keep** | — | Money tests unchanged. |
+| IMP-02 | Gemini 1 | Epistemic fields ready for phase 2 | Agree | No early schema change | **Keep** | — | — |
+| S2-H1 | Gemini 2 | Numeric tab navigation | Confirmed: Money › Costs opened Log › Maintenance | Approved | **Fixed** | lib/screens/car_page.dart (`CarSection`), lib/screens/overview.dart | Every overview link now names its destination. "Open questions" opens Notebook and "To do" opens Plan. Manual check V-2. |
+| S2-H2 | Gemini 2 | Selected system row colour | Not a defect | Accepted | **Not a defect** | — | — |
+| S2-H3 | Gemini 2 | Replace part closes the old page | Minor; same flow as ARC-02 | Folded into ARC-02 | **Proposal** | — | — |
+| S2-M1 | Gemini 2 | Text controllers not disposed | Confirmed | Approved | **Fixed** | 10 editor screens | Every editor state, and the line/step helpers, now disposes its controllers. |
+| S2-M2 | Gemini 2 | Paste screens re-parse on rebuild | Confirmed, low | Deferred | **Deferred** | — | — |
+| S2-M3 | Gemini 2 | Redundant null check | Cosmetic | Deferred | **Deferred** | — | — |
+| S2-M4 | Gemini 2 | Maintenance log swallowed errors | Confirmed | Approved, with RSK-02 | **Fixed** | lib/screens/maint.dart | No "Logged" on a rejected save. Offline it says "Logged on this device (syncs when online)", and a late rejection is reported. |
+| S2-M5a | Gemini 2 | `parseAmt` formula check | Not a defect | Accepted, with tests | **Not a defect** | — | Regression test (plain, negative, subtraction, decimal comma, malformed). |
+| S2-M5b | Gemini 2 | TCMB XML `Unit` | Not a defect | Accepted, with tests | **Not a defect** | — | Regression test with a TCMB-format file that includes JPY Unit 100. |
+| S2-U1 | Gemini 2 | TL vs TRY labels | Confirmed | Standardise on TL | **Fixed** | lib/screens/workshop.dart | — |
+| S2-U2 | Gemini 2 | Blank page for a deleted car | Confirmed | Approved | **Fixed** | lib/widgets.dart (`DeletedCarPage`), car_page, dossier (+ timeline), spec, docs, showcase | All car screens now say "This car was deleted." |
+| S2-U3 | Gemini 2 | Eager long lists | Confirmed, low | Deferred | **Deferred** | — | — |
+| ARC-01 | ChatGPT | Build-sheet paste ignores "Not fitted" (and "Ordered") | Confirmed, wider than reported | Proposal first | **Proposal** | — | See document 05. |
+| ARC-02 | ChatGPT | Replace part saves the removal before the new part, so a cancel leaves it removed | Confirmed | Proposal first | **Proposal** | — | See document 05. |
+| UAT-T1 | Mehmet (UAT) | Gallery thumbnails show the wrong photo after a bulk upload | Confirmed; display only, stored files are correct | Fix after finding the cause | **Fixed** | lib/net_photo.dart | Cause reproduced in a browser build: a grid spot reused for another photo kept its old `<img>`. Fix: images keyed by URL. Before/after screenshots: designs/thumb-defect-*.png. Widget test added. |
+
+### Manual verification steps for Gemini and ChatGPT
+
+- **V-1 (DEF-01, RSK-04):** Create a test car. Add a cost, a document, a photo, a note and a spec sheet picture to it. Delete the car. Expected:
+  - In Firebase, `users/{uid}/garage/{car}` has no sub-collections left.
+  - `users/{uid}/cars/{car}/` in Storage is empty.
+  - Library files are still there.
+  - Offline, the message says the files were left and offers Retry.
+- **V-2 (S2-H1):** On a car's Overview, tap each link and check where it lands:
+  - Money › Costs opens Money › Costs.
+  - Latest jobs › All opens Log › Jobs.
+  - Maintenance › All opens Log › Maintenance.
+  - To do opens Log › Plan.
+  - Open questions opens Log › Notebook.
+- **V-3 (RSK-03):**
+  - In the browser, Settings › Fetch from TCMB gives the Import rates guidance at once.
+  - On the phone, the fetch reads 4 days at a time, and Cancel stops it.
+- **V-4 (DEF-02):** Change a cost's stored date to `2025-05` in Firestore. Expected: the Money tab lists it in red as an invalid date, and the totals exclude it.
+- **V-5 (UAT-T1):** Upload 6 or more photos at once. Expected: each thumbnail matches the photo it opens, during the upload and after it.

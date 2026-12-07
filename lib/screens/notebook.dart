@@ -400,6 +400,17 @@ class _NoteEditorState extends State<NoteEditor> {
   }
 
   @override
+  void dispose() {
+    title.dispose();
+    group.dispose();
+    why.dispose();
+    alt.dispose();
+    outcome.dispose();
+    from.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     return Scaffold(
@@ -668,6 +679,15 @@ class _WishEditorState extends State<WishEditor> {
   }
 
   @override
+  void dispose() {
+    title.dispose();
+    why.dispose();
+    parts.dispose();
+    note.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final budgets = st
@@ -765,6 +785,12 @@ class _PasteRecordPageState extends State<PasteRecordPage> {
   bool busy = false;
   String _parsedFor = '';
   RecordImport? _raw;
+
+  @override
+  void dispose() {
+    text.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {

@@ -16,18 +16,19 @@ import '../widgets.dart';
 import 'jobs.dart';
 import 'build_sheet.dart' show PhotoTile, PhotoPage;
 import 'car_editor.dart';
+import 'car_page.dart' show CarSection;
 import 'maint.dart';
 import 'spec.dart';
 
 class CarOverview extends StatefulWidget {
   final Car car;
   final CarTotals totals;
-  final ValueChanged<int> onOpenTab;
+  final ValueChanged<CarSection> onOpen;
   const CarOverview({
     super.key,
     required this.car,
     required this.totals,
-    required this.onOpenTab,
+    required this.onOpen,
   });
   @override
   State<CarOverview> createState() => _CarOverviewState();
@@ -125,7 +126,7 @@ class _CarOverviewState extends State<CarOverview> {
           SectionTitle(
             'Progress',
             trailing: TextButton(
-              onPressed: () => widget.onOpenTab(3),
+              onPressed: () => widget.onOpen(CarSection.plan),
               child: const Text('To do'),
             ),
           ),
@@ -160,11 +161,11 @@ class _CarOverviewState extends State<CarOverview> {
             runSpacing: 12,
             children: [
               InkWell(
-                onTap: () => widget.onOpenTab(1),
+                onTap: () => widget.onOpen(CarSection.parts),
                 child: Stat('${parts.length}', 'Parts catalogued'),
               ),
               InkWell(
-                onTap: () => widget.onOpenTab(1),
+                onTap: () => widget.onOpen(CarSection.parts),
                 child: Stat(
                   '${parts.where((b) => b.changed).length}',
                   'Not original',
@@ -172,11 +173,11 @@ class _CarOverviewState extends State<CarOverview> {
                 ),
               ),
               InkWell(
-                onTap: () => widget.onOpenTab(2),
+                onTap: () => widget.onOpen(CarSection.photos),
                 child: Stat('${photos.length}', 'Photos'),
               ),
               InkWell(
-                onTap: () => widget.onOpenTab(3),
+                onTap: () => widget.onOpen(CarSection.notebook),
                 child: Stat(
                   '${st.notesOf(car.id).where((n) => n.open).length}',
                   'Open questions',
@@ -190,7 +191,7 @@ class _CarOverviewState extends State<CarOverview> {
           SectionTitle(
             'Latest photos',
             trailing: TextButton(
-              onPressed: () => widget.onOpenTab(2),
+              onPressed: () => widget.onOpen(CarSection.photos),
               child: const Text('All'),
             ),
           ),
@@ -257,7 +258,7 @@ class _CarOverviewState extends State<CarOverview> {
         SectionTitle(
           'Maintenance due',
           trailing: TextButton(
-            onPressed: () => widget.onOpenTab(4),
+            onPressed: () => widget.onOpen(CarSection.maintenance),
             child: const Text('All'),
           ),
         ),
@@ -290,7 +291,7 @@ class _CarOverviewState extends State<CarOverview> {
         SectionTitle(
           'Latest jobs',
           trailing: TextButton(
-            onPressed: () => widget.onOpenTab(5),
+            onPressed: () => widget.onOpen(CarSection.jobs),
             child: const Text('All'),
           ),
         ),
@@ -321,7 +322,7 @@ class _CarOverviewState extends State<CarOverview> {
         SectionTitle(
           'Money',
           trailing: TextButton(
-            onPressed: () => widget.onOpenTab(4),
+            onPressed: () => widget.onOpen(CarSection.costs),
             child: const Text('Costs'),
           ),
         ),

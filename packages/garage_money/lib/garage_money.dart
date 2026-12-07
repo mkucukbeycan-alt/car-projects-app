@@ -23,8 +23,19 @@ String todayStr([DateTime? now]) {
   return '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 }
 
-/// Days from [from] to [to] (both YYYY-MM-DD), never negative.
+/// True for a full, real calendar date written YYYY-MM-DD, the only form
+/// the money maths uses. Partial dates ("2025", "2025-05") are fine in
+/// notes and records but cannot be valued (audit DEF-02).
+bool isDay(String s) {
+  if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(s)) return false;
+  final d = DateTime.tryParse(s);
+  return d != null && todayStr(d) == s; // rejects e.g. 2025-02-30
+}
+
+/// Days from [from] to [to] (both YYYY-MM-DD), never negative; 0 when
+/// either is not a valid date.
 int daysBetween(String from, String to) {
+  if (!isDay(from) || !isDay(to)) return 0;
   final n = DateTime.parse(to).difference(DateTime.parse(from)).inDays;
   return n < 0 ? 0 : n;
 }
@@ -98,7 +109,9 @@ class Money {
   }
 
   /// Values a payment made on [date]. Interest runs until [until] (a sale
-  /// date) or today. Null when there is no date or no rate yet.
+  /// date) or today; an [until] that is not a valid date counts as today.
+  /// Null when there is no valid date or no rate yet: callers count those
+  /// apart (see [isDay]) so they never vanish from view.
   Value? value(
     String date,
     double amount,
@@ -106,12 +119,13 @@ class Money {
     MoneySettings s, {
     String? until,
   }) {
-    if (date.isEmpty) return null;
+    if (!isDay(date)) return null;
     final r = rateAt(date);
     if (r == null) return null;
     final usd = toUsd(amount, pb, r);
     final tl = usd * r.usd; // Excel: H*F, also for TL rows
-    final days = daysBetween(date, until ?? today);
+    final end = until != null && isDay(until) ? until : today;
+    final days = daysBetween(date, end);
     final base = tl > 0 ? tl : 0.0;
     final interest = base * s.faiz / 365 * days * (1 - s.stopaj);
     return Value(usd, toEur(amount, pb, r), tl, days, interest);

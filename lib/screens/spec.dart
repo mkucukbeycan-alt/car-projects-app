@@ -202,6 +202,12 @@ class _LineCtl {
     'tarih': now.text.trim().isEmpty ? '' : tarih,
     'note': note.text.trim(),
   };
+
+  void dispose() {
+    for (final c in [key, factory, now, note]) {
+      c.dispose();
+    }
+  }
 }
 
 /// Edit the spec: one line per item, factory and now.
@@ -307,6 +313,14 @@ class _SpecEditorState extends State<SpecEditor> {
         snack(context, 'Upload failed: $e');
       }
     }
+  }
+
+  @override
+  void dispose() {
+    for (final x in lines) {
+      x.dispose();
+    }
+    super.dispose();
   }
 
   @override
@@ -482,10 +496,7 @@ class FactoryVsNowPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final car = StoreScope.of(context).car(carId);
     if (car == null) {
-      return Scaffold(
-        appBar: AppBar(),
-        body: const Center(child: Text('This car was deleted.')),
-      );
+      return const DeletedCarPage();
     }
     final lines = car.spec
         .where((l) => l.factory.isNotEmpty || l.now.isNotEmpty)
