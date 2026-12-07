@@ -126,15 +126,20 @@ Source documents are in [2026-12-07-v0.18.0/](2026-12-07-v0.18.0/):
 24. [ChatGPT approval of the integration verification plan](2026-12-07-v0.18.0/24-chatgpt-integration-plan-approval.md) (19:42Z), with clarifications for BA-V2/3/4/5, BB-V2/3/5, owner UAT and reconciliation; [Gemini's review of the plan](2026-12-07-v0.18.0/25-gemini-integration-plan-review.md). Owner started Track T 19:37Z.
 25. **Track T run** (Claude, Dev only, 20:15Z): [evidence](verification/v0.22.1/README.md) on the Firestore emulator with two independent clients, `lib/` unchanged. Five defects documented before any fix: [IV-01…IV-05](verification/v0.22.1/defects.md). [Owner checklist](owner-uat-checklist-v0.22.1.md). Product direction update from the owner (not an authorisation): [PRODUCT_VISION_2026-12-07](../PRODUCT_VISION_2026-12-07.md).
 
+26. [Gemini's independent audit of Track T](2026-12-07-v0.18.0/26-gemini-track-t-verification.md): IV-01…IV-05 confirmed; copy interruption a gap.
+27. [ChatGPT board decision on Track T](2026-12-07-v0.18.0/27-chatgpt-track-t-decision.md) (20:19Z): correct all five in one release v0.22.2, subject to the owner; `xlkeys` recommended as a freeze exception; BA-V5 partly verified (diecast execution and real Storage outstanding); technical and usability acceptance tracked separately. Proposal: [v0.22.2-corrective-proposal.md](v0.22.2-corrective-proposal.md), awaiting board review and owner authorisation.
+
+**RSK-KUR-01** (recorded separately, 20:19Z): restoring an older diecast backup replaces the shared `meta/kur` rate table, removing rate days added since; the car app then uses the latest earlier rate for those days. Status: open, owner decision with D3.
+
 **Integration defects (found 20:15Z, not fixed; development freeze holds):**
 
 | ID | Item | Defect | Severity | Proposed correction | Status |
 |---|---|---|---|---|---|
-| IV-01 | BA-V4 / BB-V3 | Re-import deletes a purchase linked on another device after the server check | Medium | two-step delete with `deleting` mark; link actions refuse marked targets | awaiting decision |
-| IV-02 | BB-V2 | Same new row imported on two devices at once becomes two records | Medium | per-key claim document in the write transaction | awaiting decision |
-| IV-03 | BA-V3 | Interrupted car deletion reported "not deleted" though partly deleted; no run log | Low | log first, per-batch status, "stopped part way" message | awaiting decision |
-| IV-04 | BA-V1 (ARC-04) | Offline maintenance undo deletes a Work done record edited on another device | Medium | undo in a server-reading transaction; refuse offline | awaiting decision |
-| IV-05 | BA-V2 (ARC-07) | Offline copy undo deletes a library copy set as evidence on another device | Low–Medium | server read at start + per-copy transaction; refuse offline | awaiting decision |
+| IV-01 | BA-V4 / BB-V3 | Re-import deletes a purchase linked on another device after the server check | Medium | two-step delete with `deleting` mark; link actions refuse marked targets | confirmed (Gemini 26); correction proposed for v0.22.2 |
+| IV-02 | BB-V2 | Same new row imported on two devices at once becomes two records | Medium | per-key claim document in the write transaction | confirmed (Gemini 26); correction proposed for v0.22.2 |
+| IV-03 | BA-V3 | Interrupted car deletion reported "not deleted" though partly deleted; no run log | Low | log first, per-batch status, "stopped part way" message | confirmed (Gemini 26); correction proposed for v0.22.2 |
+| IV-04 | BA-V1 (ARC-04) | Offline maintenance undo deletes a Work done record edited on another device | Medium | undo in a server-reading transaction; refuse offline | confirmed (Gemini 26); correction proposed for v0.22.2 |
+| IV-05 | BA-V2 (ARC-07) | Offline copy undo deletes a library copy set as evidence on another device | Low–Medium | server read at start + per-copy transaction; refuse offline | confirmed (Gemini 26); correction proposed for v0.22.2 |
 
 Owner decisions, 17:24Z:
 - Margin and interest on re-import: the app's value wins. Batch B.
