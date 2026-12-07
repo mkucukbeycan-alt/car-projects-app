@@ -3,6 +3,7 @@
 // first, costs last. Plus the car's own timeline.
 import 'package:material_ui/material_ui.dart';
 
+import '../brand.dart';
 import '../bay_picture.dart';
 import '../format.dart';
 import '../logos.dart';
@@ -120,7 +121,13 @@ class DossierPage extends StatelessWidget {
     ];
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Vehicle dossier'),
+        title: const Row(
+          children: [
+            BrandIcon(size: 28),
+            SizedBox(width: 10),
+            Flexible(child: Text('Vehicle dossier')),
+          ],
+        ),
         actions: [
           IconButton(
             tooltip: 'Present (no costs, no notes)',

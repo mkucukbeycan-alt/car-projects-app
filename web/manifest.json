@@ -3,8 +3,8 @@
     "short_name": "MK's Garage",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#101217",
-    "theme_color": "#101217",
+    "background_color": "#17191C",
+    "theme_color": "#17191C",
     "description": "Car projects: restoration and running costs",
     "prefer_related_applications": false,
     "icons": [
