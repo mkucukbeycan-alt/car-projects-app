@@ -123,6 +123,75 @@ A "Review imported records" queue lists candidates. **Every change is your choic
 
 Source text and provenance (`from`, `src`, original row) stay on every record.
 
+### ADR-9: One document store; car Documents are a filtered view (UAT-DOC-01, 7 Dec 2026)
+
+**Finding (verified in code, v0.15.1).** Documents live in two places:
+- `garage/{car}/docs` (CarDoc): papers uploaded under a car's Documents. One car each. Kinds: Registration, Insurance, Inspection, Spec sheet, Invoice, Manual, Other.
+- `users/{uid}/library` (LibraryItem): manuals, catalogues, diagrams. Linked to many cars or to none (whole garage). Linked items already show in the car's Documents › Technical.
+- Legacy `Car.specSheets` (photos of the spec sheet, before Phase 6).
+
+The garage Library station counted `library` only. So Mehmet's 15 Porsche uploads (10+ manuals) showed as 0. Search already covers both stores. Evidence references use `doc:` and `lib:` prefixes.
+
+v0.15.2 (PR 42) is an interim fix with no data change. The Library lists car Manual and Spec sheet documents where they are, and counts them.
+
+**Decision (proposed):**
+- `users/{uid}/library` becomes the **one** document store. It is the existing collection, so no new system is added.
+- A document has a permanent id and the existing file fields (url, thumb, mime, link). It also has:
+  - `kind`: the union of both kind lists. Existing values are kept as stored, never reclassified.
+  - `tarih`, `due`
+  - associations: `cars[]` (empty = general / whole garage), `parts[]` (build sheet and inventory ids), `jobs[]` (work done and planned work), `spec[]` (Factory vs now line keys), `tools[]` (shelf ids).
+- A car's Documents page is the library filtered by `cars` contains that car. The garage Library shows everything, with kind and car chips.
+- Counts are unique ids, never associations.
+- Uploads from any module (car Documents, spec upload, Library, evidence picker) write to this store.
+- Presentation mode keeps hiding private kinds (registration, insurance, invoices).
+- Photos stay in the gallery (ADR-1, Phase 4); a photo is evidence, not a document.
+
+**Migration (approved run only, per car, logged in `users/{uid}/migrations`, undoable):**
+- Copy each `garage/{car}/docs/{id}` to `users/{uid}/library/{id}`, keeping the **same id**. All metadata and the same Storage url/thumb are kept, and no file is moved. Add `cars: [car]` and `legacy: 'garage/{car}/docs/{id}'`.
+- Existing `doc:{id}` evidence references keep resolving, because the id is the same. No reference rewrite.
+- If an id already exists in the library, report it and skip it.
+- Readers hide a car doc once its library copy exists. The old car docs are deleted only after a second, separate approval.
+- Undo deletes only the copies that the run created.
+
+**Open question:** when a car is deleted (DEF-01), what happens to a document linked to that car only? Recommended: keep it as a general document, and ask in the delete dialog.
+
+### ADR-10: Planned work, work packages and budget lines (UAT-JOB-01, 7 Dec 2026)
+
+**Finding (verified in code, v0.15.1):**
+- **To do** = planned-work items (`garage/{car}/wish`) with `must` and an active status. Budget lines (`garage/{car}/budget`) never appear in To do by themselves.
+- A planned-work item has **one** optional `budget` id. Any number of items may point at the same budget line.
+- The money stays only on the budget line and on the costs that point at it (`Cost.budget`). Linking more items therefore never duplicates an amount.
+- Completion is already independent of budget use (DEF-04, Phase 7): progress counts planned-work statuses only.
+- **The duplicates came from the app, not from the data model.** Phase 7's "Priced work not in planned work" could only *add a new* item for an unlinked budget line. It created "AOS Yenileme" and "Coolant System Yenileme" next to the AI-record items ("Replace AOS", water pump / thermostat / hoses). Linking the budget line to "Replace AOS" afterwards left two items for one piece of work.
+- There is no parent/child relation, and no way to combine two items without deleting one (deleting loses notes, provenance and links).
+
+v0.15.2 (PR 42), interim:
+- "Link to an existing item…" is now the first choice for an unlinked budget line.
+- Budget lines that more than one active item points at are listed (read-only) in the reconciliation and the review counts.
+- Nothing is merged or deleted.
+
+**Decision (proposed):**
+1. **Budget lines stay as they are.** Several items may reference one line, and the amount counts once. Unlinked priced lines go to the review list as now. The review offers "link to an existing item" first and "add new" second.
+2. **Work packages:** one level only. An item may have `parent` (the id of another planned-work item).
+   - To do shows the parent with its children, expandable and collapsible (collapsed by default).
+   - A child keeps its own status, Work done link, notes and evidence.
+   - The parent's status is the owner's; the app only *suggests* Done when every child is Done or Dropped.
+   - A budget line may sit on the parent, on a child, or on both, and its amount still counts once.
+3. **Progress (Phase 7 rule, refined):** a parent that has children is a container and is not counted itself; its children are. An item with no children counts as now. *Needs Mehmet's confirmation.*
+4. **Combining duplicates (reviewed, one pair at a time).** The owner picks two items and chooses one action:
+   - **Same work: combine.** The owner picks which item survives and its title. The other item is **kept**, with status `Merged` (terminal, hidden from To do and progress like Dropped) and `mergedInto: id`. The survivor gains:
+     - notes appended with their source ("From *AOS Yenileme* (Budget, 7 Dec): …")
+     - the budget link, if it has none
+     - Work done, photo and document links as a union
+     - `also[]` provenance: from, src, srcKey of the merged item
+   - **Part of it: make child.**
+   - **Different work: keep both.** Recorded as reviewed, so it is not suggested again.
+   - Undo restores both items exactly.
+   - Re-import (ADR-3) still matches the merged item by its own srcKey, so it is never recreated.
+5. **No automatic merging.** Suggestions come only from structure (two active items on one budget line, or an item created from a budget line that another item already links), never from similar wording or translation (e.g. "Yenileme" vs "Replace").
+
+**Open question:** progress counting for work packages (point 3).
+
 ---
 
 ## Part B: phased plan
@@ -284,9 +353,56 @@ Each phase is reviewed (ChatGPT and Gemini) and merged before the next starts.
 **Acceptance**
 - Mehmet, ChatGPT and Gemini sign off the reconciliation report against the live data.
 
+### Phase 4b: one document store (UAT-DOC-01, ADR-9) (approval needed)
+
+**Scope**
+- LibraryItem gains `tarih`, `due`, `parts`, `jobs`, `spec`, `tools` and the car document kinds.
+- Car Documents become a filter of the library. Every upload path writes there.
+- The Library count is unique documents.
+- Phase 6 link: Factory vs now evidence and spec uploads use library ids; a spec line can list the documents that prove it.
+- Data checks gets "Move car documents into the library" (per car, preview, undo).
+
+**Migration:** the ADR-9 copy with the same ids. Old car docs are deleted only on a second approval.
+
+**Regression tests**
+- A copied document keeps its id, url, thumb, dates and note.
+- `doc:` evidence still opens.
+- One document linked to two cars counts once and shows in both cars.
+- A general document (no car) shows in the Library only.
+- Presentation mode hides private kinds.
+- Undo removes only the copies the run created.
+
+**Acceptance**
+- The Library shows Mehmet's 15 Porsche documents once each.
+- The Porsche Documents page looks as before.
+- Search finds them.
+
+### Phase 5b: work packages and duplicate review (UAT-JOB-01, ADR-10) (approval needed)
+
+**Scope**
+- `parent` on planned work; expandable To do; the "all children done" suggestion.
+- The combine / make child / keep both review with `Merged` and `mergedInto`, `also[]` provenance, undo.
+- Phase 7 link: progress counts children rather than containers. The reconciliation lists budget lines on several items, and the items created from budget lines next to an earlier item on the same line.
+
+**Migration:** none. New fields only; existing items stay top-level.
+
+**Regression tests**
+- One budget line on three items counts its amount once.
+- A merged item keeps its notes and srcKey, and re-import does not recreate it.
+- Undo restores both items.
+- A parent with children is not counted in progress.
+- Different-language titles are never suggested as duplicates unless they share a budget line.
+
+**Acceptance**
+- On the Porsche, "Replace AOS" / "AOS Yenileme" reviewed as one item.
+- "Coolant System Yenileme" shown as a package with the water pump, thermostat and hose tasks under it.
+- Nothing is lost.
+
 ---
 
 ## Open questions
 
 1. **Yellow cells in Bakım_Planı:** answered 7 Dec 2026. They have no meaning (a visual aid for the current and past years) and are ignored.
 2. **Phase 2 onwards:** approve the plan as a whole, or phase by phase?
+3. **Work packages and progress (ADR-10):** count the children of a package instead of the package itself? Recommended: yes.
+4. **Deleting a car (ADR-9):** keep documents linked only to that car as general documents? Recommended: yes, asked in the delete dialog.
