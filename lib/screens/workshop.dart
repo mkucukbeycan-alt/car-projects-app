@@ -147,13 +147,20 @@ class _ShelfTabState extends State<_ShelfTab> {
 
 class ShelfEditor extends StatefulWidget {
   final ShelfItem? item;
-  const ShelfEditor({super.key, this.item});
+
+  /// A new shelf item made from a purchase: its fields, including the
+  /// purchase link (costCar, cost). Saving marks the purchase 'shelf'.
+  final Map<String, dynamic>? preset;
+  const ShelfEditor({super.key, this.item, this.preset});
   @override
   State<ShelfEditor> createState() => _ShelfEditorState();
 }
 
 class _ShelfEditorState extends State<ShelfEditor> {
-  late final x = widget.item;
+  late final x =
+      widget.item ??
+      (widget.preset == null ? null : ShelfItem('', widget.preset!));
+  late final isNew = widget.item == null;
   late final name = TextEditingController(text: x?.name);
   late final brand = TextEditingController(text: x?.brand);
   late final qty = TextEditingController(text: x?.qty);
@@ -178,9 +185,9 @@ class _ShelfEditorState extends State<ShelfEditor> {
     final st = StoreScope.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: Text(x == null ? 'Add to shelf' : 'Shelf item'),
+        title: Text(isNew ? 'Add to shelf' : 'Shelf item'),
         actions: [
-          if (x != null)
+          if (!isNew)
             IconButton(
               icon: const Icon(Icons.delete_outline),
               onPressed: () async {
@@ -200,6 +207,7 @@ class _ShelfEditorState extends State<ShelfEditor> {
             onPressed: () {
               if (name.text.trim().isEmpty) return snack(context, 'Name it.');
               st.saveDoc(st.shelfRef, {
+                ...?x?.data, // keeps the purchase link
                 'name': name.text,
                 'brand': brand.text,
                 'kind': kind,
@@ -207,7 +215,11 @@ class _ShelfEditorState extends State<ShelfEditor> {
                 'place': place.text,
                 'usedOn': usedOn.text,
                 'note': note.text,
-              }, id: x?.id);
+              }, id: isNew ? null : x?.id);
+              final p = widget.preset;
+              if (isNew && p != null && '${p['cost'] ?? ''}'.isNotEmpty) {
+                st.setCostInv('${p['costCar']}', '${p['cost']}', 'shelf');
+              }
               Navigator.pop(context);
             },
             child: const Text('Save'),
@@ -218,12 +230,7 @@ class _ShelfEditorState extends State<ShelfEditor> {
         padding: const EdgeInsets.all(16),
         children: [
           ChoiceRow(shelfKinds, kind, (v) => setState(() => kind = v)),
-          tf(
-            name,
-            'Name',
-            autofocus: x == null,
-            help: 'e.g. Leather Dye Black',
-          ),
+          tf(name, 'Name', autofocus: isNew, help: 'e.g. Leather Dye Black'),
           tf(brand, 'Brand', help: 'e.g. Colourlock'),
           tf(qty, 'How much is left', help: 'e.g. 1 can, 0,5 L, half'),
           tf(place, 'Where it is kept'),

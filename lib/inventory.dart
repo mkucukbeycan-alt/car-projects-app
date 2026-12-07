@@ -79,6 +79,32 @@ Map<String, List<Item>> itemsByPurchase(Iterable<Item> items) {
   return out;
 }
 
+/// What the shelf kind of a purchase probably is: "Quik Wax" → Cleaner.
+String shelfKindOf(String item) {
+  final t = item.toLowerCase();
+  if (RegExp(r'wax|cila|polish|clean|temizl|shampoo|şampuan|cleaner|dressing')
+      .hasMatch(t)) {
+    return 'Cleaner';
+  }
+  if (RegExp(r'primer|astar').hasMatch(t)) return 'Primer';
+  if (RegExp(r'paint|boya|lacquer|vernik|clear coat').hasMatch(t)) {
+    return 'Paint';
+  }
+  if (RegExp(r'glue|yapıştırıcı|adhesive|silicone|silikon|sealant')
+      .hasMatch(t)) {
+    return 'Adhesive';
+  }
+  if (RegExp(r'oil|yağ|fluid|antifreeze|antifriz|coolant|brake fluid|hidrolik')
+      .hasMatch(t)) {
+    return 'Fluid';
+  }
+  if (RegExp(r'tool|wrench|anahtar|socket|lokma|pense|pliers|jack|kriko')
+      .hasMatch(t)) {
+    return 'Tool';
+  }
+  return 'Consumable';
+}
+
 /// Purchases with no item linked and not marked as "not a part": what is
 /// left to sort. The car purchase itself never counts.
 List<(String, Cost)> unlinkedPurchases(
@@ -90,7 +116,7 @@ List<(String, Cost)> unlinkedPurchases(
     for (final MapEntry(key: car, value: costs) in costsByCar.entries)
       for (final c in costs)
         if (c.type != CostType.purchase &&
-            c.inv != 'none' &&
+            c.inv.isEmpty && // 'none' = not a part, 'shelf' = shelf item
             c.tutar != null &&
             !linked.containsKey(purchaseKey(car, c.id)))
           (car, c),

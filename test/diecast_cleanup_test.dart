@@ -1,4 +1,6 @@
 import 'package:carprojects/integrity.dart';
+import 'package:carprojects/inventory.dart';
+import 'package:carprojects/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -27,5 +29,22 @@ void main() {
       }).isEmpty,
       isTrue,
     );
+  });
+
+  test('a wax goes on the shelf and leaves the unlinked purchases', () {
+    expect(shelfKindOf("Meguiar's Ultimate Quik Wax"), 'Cleaner');
+    expect(shelfKindOf('Motul 8100 5W-40 yağ'), 'Fluid');
+    Cost c(String id, String inv) => Cost(id, {
+      'item': 'x',
+      'tarih': '2026-10-01',
+      'tutar': 10,
+      'pb': 'USD',
+      'type': 'maintenance',
+      'inv': inv,
+    });
+    final left = unlinkedPurchases({
+      'car': [c('a', ''), c('b', 'shelf'), c('d', 'none')],
+    }, const []);
+    expect([for (final (_, x) in left) x.id], ['a']);
   });
 }
