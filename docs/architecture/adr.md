@@ -389,7 +389,7 @@ Each phase is reviewed (ChatGPT and Gemini) and merged before the next starts.
 **Acceptance**
 - Mehmet, ChatGPT and Gemini sign off the reconciliation report against the live data.
 
-### Phase 4b: one document store (UAT-DOC-01, ADR-9) (approval needed)
+### Phase 4b: one document store (UAT-DOC-01, ADR-9) (approved 16:02Z, built in v0.17.0)
 
 **Scope**
 - LibraryItem gains `tarih`, `due`, `parts`, `jobs`, `spec`, `tools` and the car document kinds.

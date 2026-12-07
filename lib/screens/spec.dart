@@ -302,9 +302,11 @@ class _SpecEditorState extends State<SpecEditor> {
         bytes,
         pdf: pdf,
       );
-      // Stored once, as a Document of kind "Spec sheet" (ADR-6): it shows
-      // in Documents › Technical and under Factory papers.
-      st.saveDoc(st.docsRef(widget.car.id), {
+      // Stored once, in the garage library as a "Spec sheet" linked to this
+      // car (ADR-6, ADR-9): it shows in Documents › Technical, under
+      // Factory papers and in the Library.
+      st.saveDoc(st.libraryRef, {
+        'cars': [widget.car.id],
         'kind': 'Spec sheet',
         'title': 'Factory spec sheet',
         'url': url,

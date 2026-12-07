@@ -3,6 +3,7 @@
 // one runs out so nothing lapses unseen.
 import 'dart:typed_data';
 
+import 'package:cloud_firestore/cloud_firestore.dart' show FieldValue;
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -15,7 +16,6 @@ import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'spec.dart' show FactoryVsNowPage;
-import 'library.dart';
 
 const docIcons = <String, IconData>{
   'Registration': Icons.badge_outlined,
@@ -24,6 +24,11 @@ const docIcons = <String, IconData>{
   'Spec sheet': Icons.list_alt,
   'Invoice': Icons.receipt_long_outlined,
   'Manual': Icons.menu_book_outlined,
+  "Owner's manual": Icons.menu_book_outlined,
+  'Workshop manual': Icons.build_outlined,
+  'Parts catalogue': Icons.view_list_outlined,
+  'Wiring diagram': Icons.electrical_services_outlined,
+  'Technical bulletin': Icons.campaign_outlined,
   'Other': Icons.description_outlined,
 };
 
@@ -78,7 +83,18 @@ Future<void> openDoc(BuildContext context, CarDoc d) async {
 /// documents (spec sheets, manuals). Display only; kinds are unchanged.
 const docGroups = [
   ('Vehicle papers', ['Registration', 'Insurance', 'Inspection', 'Invoice']),
-  ('Technical', ['Spec sheet', 'Manual']),
+  (
+    'Technical',
+    [
+      'Spec sheet',
+      'Manual',
+      "Owner's manual",
+      'Workshop manual',
+      'Parts catalogue',
+      'Wiring diagram',
+      'Technical bulletin',
+    ],
+  ),
   ('Other', ['Other']),
 ];
 
@@ -94,7 +110,6 @@ class DocsPage extends StatelessWidget {
     final all = st.docsOf(car.id);
     final today = DateTime.now();
     final soon = dueSoon(all, today);
-    final lib = st.libraryOf(car.id);
     return Scaffold(
       appBar: AppBar(title: Text('Documents · ${car.title}')),
       floatingActionButton: FloatingActionButton.extended(
@@ -105,7 +120,7 @@ class DocsPage extends StatelessWidget {
       body: Searchable(
         hint: 'Find a document',
         chips: [
-          for (final k in docKinds)
+          for (final k in allDocKinds)
             if (all.any((d) => d.kind == k)) k,
         ],
         builder: (q, chip) {
@@ -145,7 +160,7 @@ class DocsPage extends StatelessWidget {
               for (final (group, kinds) in docGroups)
                 if (shown.any((d) => kinds.contains(d.kind)) ||
                     (group == 'Technical' &&
-                        (car.specSheets.isNotEmpty || lib.isNotEmpty) &&
+                        car.specSheets.isNotEmpty &&
                         chip.isEmpty)) ...[
                   SectionTitle(group),
                   if (group == 'Technical' &&
@@ -164,10 +179,6 @@ class DocsPage extends StatelessWidget {
                   for (final k in kinds)
                     for (final d in shown.where((d) => d.kind == k))
                       _DocTile(car: car, d: d),
-                  if (group == 'Technical' && chip.isEmpty)
-                    for (final l in lib)
-                      if (matchesQuery(q, [l.title, l.kind, l.note]))
-                        LibraryTile(l, withCars: false),
                 ],
             ],
           );
@@ -236,6 +247,11 @@ class DocEditor extends StatefulWidget {
 
 class _DocEditorState extends State<DocEditor> {
   late String kind = widget.doc?.kind ?? 'Registration';
+  // Linked cars of a library document; a new document starts with this car.
+  late final Set<String> cars = {
+    ...?widget.doc?.cars,
+    if (widget.doc == null || widget.doc!.fromLib) widget.car.id,
+  };
   late final title = TextEditingController(text: widget.doc?.title ?? '');
   late final note = TextEditingController(text: widget.doc?.note ?? '');
   late String tarih = widget.doc?.tarih ?? ''; // historical: may be unknown
@@ -281,7 +297,8 @@ class _DocEditorState extends State<DocEditor> {
     final st = StoreScope.of(context);
     final d = widget.doc;
     final name = title.text.trim().isEmpty ? kind : title.text.trim();
-    st.saveDoc(st.docsRef(widget.car.id), {
+    final data = {
+      ...?d?.data,
       'kind': kind,
       'title': title.text.trim(),
       'url': url,
@@ -290,7 +307,14 @@ class _DocEditorState extends State<DocEditor> {
       'tarih': tarih,
       'due': due,
       'note': note.text.trim(),
-    }, id: d?.id);
+    };
+    if (d != null && !d.fromLib) {
+      // An older document not yet copied: saved where it is.
+      st.saveDoc(st.docsRef(widget.car.id), data, id: d.id);
+    } else {
+      // ADR-9: every new document goes to the garage library.
+      st.saveDoc(st.libraryRef, {...data, 'cars': cars.toList()}, id: d?.id);
+    }
     st.logChange(
       widget.car.id,
       d == null
@@ -329,8 +353,36 @@ class _DocEditorState extends State<DocEditor> {
               tooltip: 'Delete',
               icon: const Icon(Icons.delete_outline),
               onPressed: () async {
+                final others = d.cars.where((c) => c != widget.car.id);
+                if (d.fromLib && others.isNotEmpty) {
+                  // Linked to other cars too: only this car's link goes.
+                  if (!await confirm(
+                    context,
+                    'Remove from ${widget.car.title}?',
+                    'It stays in the library and with '
+                        '${others.map((c) => st.car(c)?.title ?? c).join(', ')}.',
+                    ok: 'Remove',
+                  )) {
+                    return;
+                  }
+                  st.libraryRef.doc(d.id).update({
+                    'cars': FieldValue.arrayRemove([widget.car.id]),
+                  });
+                  st.logChange(
+                    widget.car.id,
+                    'Documents: ${d.title.isEmpty ? d.kind : d.title} '
+                    'unlinked from this car',
+                    group: 'Documents',
+                  );
+                  if (context.mounted) Navigator.pop(context);
+                  return;
+                }
+                if (!context.mounted) return;
                 if (await confirm(context, 'Delete this document?', '')) {
-                  st.deleteDoc(st.docsRef(widget.car.id), d.id);
+                  st.deleteDoc(
+                    d.fromLib ? st.libraryRef : st.docsRef(widget.car.id),
+                    d.id,
+                  );
                   st.logChange(
                     widget.car.id,
                     'Documents: removed ${d.title.isEmpty ? d.kind : d.title}',
@@ -345,7 +397,7 @@ class _DocEditorState extends State<DocEditor> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          ChoiceRow(docKinds, kind, (v) => setState(() => kind = v)),
+          ChoiceRow(allDocKinds, kind, (v) => setState(() => kind = v)),
           tf(
             title,
             'Name (optional)',

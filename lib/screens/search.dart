@@ -252,7 +252,8 @@ List<Hit> _search(Store st, String q) {
         );
       }
     }
-    for (final d in st.docsOf(c.id)) {
+    // Library documents are found below, once (ADR-9).
+    for (final d in st.docsOf(c.id).where((d) => !d.fromLib)) {
       if (_has(q, [d.title, d.kind, d.note])) {
         out.add(
           Hit(

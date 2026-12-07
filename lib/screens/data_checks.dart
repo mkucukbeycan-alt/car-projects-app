@@ -167,6 +167,80 @@ class _DataChecksPageState extends State<DataChecksPage> {
               );
             },
           ),
+          const SectionTitle('Documents into the library'),
+          const Text(
+            'Copies each car\'s own documents into the garage library, so '
+            'every document is kept once and shows in the Library, the car\'s '
+            'Documents and Search. Same ids, same files, every field kept. '
+            'Logged and can be undone below. The old records are removed '
+            'only when you tap the second button.',
+            style: TextStyle(color: PL.muted),
+          ),
+          for (final c in st.cars)
+            if (docCopyPlan(c.id, st.carDocsOf(c.id), st.library) case final p
+                when st.carDocsOf(c.id).isNotEmpty)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(c.title),
+                subtitle: Text(
+                  [
+                    '${p.toCopy.length} to copy',
+                    '${p.copied.length} copied',
+                    if (p.clashes.isNotEmpty)
+                      '${p.clashes.length} left out (id already used: '
+                          '${p.clashes.join(', ')})',
+                  ].join(' · '),
+                ),
+                trailing: Wrap(
+                  spacing: 4,
+                  children: [
+                    if (!p.isEmpty)
+                      FilledButton(
+                        onPressed: busy
+                            ? null
+                            : () async {
+                                if (!await confirm(
+                                  context,
+                                  'Copy ${p.toCopy.length} documents of '
+                                      '${c.title} into the library?',
+                                  'Nothing is deleted. The car\'s Documents '
+                                      'page looks the same afterwards.',
+                                  ok: 'Copy',
+                                )) {
+                                  return;
+                                }
+                                setState(() => busy = true);
+                                final s = await st.runDocCopy(p);
+                                if (mounted) _done(s, 'Document copy');
+                              },
+                        child: const Text('Copy'),
+                      ),
+                    if (p.isEmpty && st.copiedCarDocs(c.id).isNotEmpty)
+                      OutlinedButton(
+                        onPressed: busy
+                            ? null
+                            : () async {
+                                final n = st.copiedCarDocs(c.id).length;
+                                if (!await confirm(
+                                  context,
+                                  'Remove $n old document records?',
+                                  'Only the old records of documents that are '
+                                      'already in the library. Files and the '
+                                      'library copies stay. This cannot be '
+                                      'undone from here.',
+                                  ok: 'Remove',
+                                )) {
+                                  return;
+                                }
+                                setState(() => busy = true);
+                                final s = await st.removeCopiedCarDocs(c.id);
+                                if (mounted) _done(s, 'Old records');
+                              },
+                        child: const Text('Remove old'),
+                      ),
+                  ],
+                ),
+              ),
           const SectionTitle('Excel re-import protection'),
           const Text(
             'Gives each record imported from Excel a source key (its sheet '
@@ -245,7 +319,8 @@ class _DataChecksPageState extends State<DataChecksPage> {
                       trailing:
                           m.status == 'done' &&
                               (m.kind == 'source-keys' ||
-                                  m.kind == 'spare-copy')
+                                  m.kind == 'spare-copy' ||
+                                  m.kind == 'docs-to-library')
                           ? TextButton(
                               onPressed: busy
                                   ? null
@@ -253,7 +328,12 @@ class _DataChecksPageState extends State<DataChecksPage> {
                                       if (!await confirm(
                                         context,
                                         'Undo this run?',
-                                        m.kind == 'spare-copy'
+                                        m.kind == 'docs-to-library'
+                                            ? 'Deletes the library copies it '
+                                                  'made (with any edits made '
+                                                  'to them since). The car\'s '
+                                                  'own documents show again.'
+                                            : m.kind == 'spare-copy'
                                             ? 'Deletes the ${m.paths.length} '
                                                   'inventory copies it made, '
                                                   'with any changes made to '
@@ -267,7 +347,9 @@ class _DataChecksPageState extends State<DataChecksPage> {
                                         return;
                                       }
                                       setState(() => busy = true);
-                                      final s = m.kind == 'spare-copy'
+                                      final s = m.kind == 'docs-to-library'
+                                          ? await st.undoDocCopy(m)
+                                          : m.kind == 'spare-copy'
                                           ? await st.undoSpareCopy(m)
                                           : await st.undoSourceKeys(m);
                                       if (mounted) _done(s, 'Undo');

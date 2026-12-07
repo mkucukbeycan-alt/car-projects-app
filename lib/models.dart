@@ -1034,28 +1034,55 @@ const docKinds = [
   'Other',
 ];
 
-/// A paper of the car: registration (ruhsat), insurance, inspection,
-/// invoices, manuals. A PDF or a picture, with the dates that matter.
+/// Every document kind, car papers and library references together
+/// (ADR-9: one store). Stored values are kept as they are.
+const allDocKinds = [
+  'Registration',
+  'Insurance',
+  'Inspection',
+  'Invoice',
+  'Spec sheet',
+  'Manual',
+  "Owner's manual",
+  'Workshop manual',
+  'Parts catalogue',
+  'Wiring diagram',
+  'Technical bulletin',
+  'Other',
+];
+
+/// A document as a car sees it: registration (ruhsat), insurance,
+/// inspection, invoices, manuals. A PDF or a picture (or a web link), with
+/// the dates that matter. Since ADR-9 it normally lives in the garage
+/// library ([fromLib]) and is linked to this car; older ones still sit in
+/// the car's own documents until they are copied across.
 class CarDoc {
   final String id;
-  final String kind; // one of docKinds
+  final Map<String, dynamic> data; // as stored
+  final String kind; // one of allDocKinds
   final String title;
   final String url;
   final String thumb; // pictures only
   final String mime; // application/pdf, image/jpeg
+  final String link; // web address (library items)
   final String tarih; // issued, YYYY-MM-DD or ''
   final String due; // valid until / next due, YYYY-MM-DD or ''
   final String note;
+  final List<String> cars; // library: linked cars
+  final bool fromLib; // stored in the garage library
 
-  CarDoc(this.id, Map<String, dynamic> m)
-    : kind = docKinds.contains(_s(m['kind'])) ? _s(m['kind']) : 'Other',
+  CarDoc(this.id, Map<String, dynamic> m, {this.fromLib = false})
+    : data = m,
+      kind = allDocKinds.contains(_s(m['kind'])) ? _s(m['kind']) : 'Other',
       title = _s(m['title']),
       url = _s(m['url']),
       thumb = _s(m['thumb']),
       mime = _s(m['mime']),
+      link = _s(m['link']),
       tarih = _s(m['tarih']),
       due = _s(m['due']),
-      note = _s(m['note']);
+      note = _s(m['note']),
+      cars = _l(m['cars']);
 
   bool get isPdf => mime == 'application/pdf';
 
@@ -1082,7 +1109,8 @@ const libraryKinds = [
 /// linked to cars and a system; with no car it belongs to the garage.
 class LibraryItem {
   final String id;
-  final String kind; // one of libraryKinds
+  final Map<String, dynamic> data; // as stored
+  final String kind; // one of allDocKinds
   final String title;
   final String url; // stored file
   final String thumb; // pictures only
@@ -1091,9 +1119,26 @@ class LibraryItem {
   final List<String> cars; // car ids; empty = whole garage
   final String system; // one of systems, or ''
   final String note;
+  final String tarih; // issued, YYYY-MM-DD or ''
+  final String due; // valid until, YYYY-MM-DD or ''
+
+  /// Links (ADR-9): build sheet / inventory parts, Work done or planned
+  /// work, Factory vs now lines, shelf tools.
+  final List<String> parts, jobs, spec, tools;
+
+  /// Where it was copied from: 'garage/{car}/docs/{id}', or ''.
+  final String legacy;
 
   LibraryItem(this.id, Map<String, dynamic> m)
-    : kind = libraryKinds.contains(_s(m['kind'])) ? _s(m['kind']) : 'Other',
+    : data = m,
+      tarih = _s(m['tarih']),
+      due = _s(m['due']),
+      parts = _l(m['parts']),
+      jobs = _l(m['jobs']),
+      spec = _l(m['spec']),
+      tools = _l(m['tools']),
+      legacy = _s(m['legacy']),
+      kind = allDocKinds.contains(_s(m['kind'])) ? _s(m['kind']) : 'Other',
       title = _s(m['title']),
       url = _s(m['url']),
       thumb = _s(m['thumb']),

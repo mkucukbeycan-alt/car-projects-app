@@ -1,5 +1,6 @@
 // Data integrity (ADR plan, Phase 2): a reference checker, and the first
 // previewed, logged and undoable migration (source keys on imported rows).
+import 'models.dart';
 import 'reimport.dart';
 import 'store.dart';
 
@@ -276,4 +277,54 @@ bool evidenceExists(Store st, String carId, String ref) {
     'lib' => st.library.any((x) => x.id == id),
     _ => false,
   };
+}
+
+// ---------------- documents into the library (ADR-9, Phase 4b) ----------------
+
+/// The copy of one car's own documents into the garage library.
+class DocCopyPlan {
+  final String carId;
+
+  /// Library id (= the car document's id) → what will be stored.
+  final Map<String, Map<String, dynamic>> toCopy;
+
+  /// Car documents already copied (a library item points back to them).
+  final List<String> copied;
+
+  /// Ids already used by another library item: left out, listed.
+  final List<String> clashes;
+
+  const DocCopyPlan(this.carId, this.toCopy, this.copied, this.clashes);
+  bool get isEmpty => toCopy.isEmpty;
+}
+
+String legacyDocPath(String car, String id) => 'garage/$car/docs/$id';
+
+/// Plans the copy of [carDocs] (the car's own documents) into [library],
+/// keeping each id, every field and the same file. Adds the car link and
+/// where it came from.
+DocCopyPlan docCopyPlan(
+  String car,
+  List<CarDoc> carDocs,
+  List<LibraryItem> library,
+) {
+  final lib = {for (final l in library) l.id: l};
+  final toCopy = <String, Map<String, dynamic>>{};
+  final copied = <String>[], clashes = <String>[];
+  for (final d in carDocs) {
+    final path = legacyDocPath(car, d.id);
+    final have = lib[d.id];
+    if (have == null) {
+      toCopy[d.id] = {
+        ...d.data,
+        'cars': [car],
+        'legacy': path,
+      };
+    } else if (have.legacy == path) {
+      copied.add(d.id);
+    } else {
+      clashes.add(d.id);
+    }
+  }
+  return DocCopyPlan(car, toCopy, copied, clashes);
 }
