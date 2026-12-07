@@ -20,6 +20,7 @@ import 'docs.dart';
 import 'jobs.dart';
 import 'maint.dart';
 import 'notebook.dart' show NoteEditor;
+import 'part_record.dart';
 import 'photos_tab.dart';
 import 'showcase.dart';
 import 'spec.dart';
@@ -42,7 +43,9 @@ class DossierPage extends StatelessWidget {
     final photos = st.photosOf(car.id);
     final off = build.where((b) => b.place == 'Off the car').length;
     final openJobs = openWork(st.wishOf(car.id), st.notesOf(car.id));
-    final changed = car.spec.where((l) => l.changed).length;
+    final changed = car.spec
+        .where((l) => l.changed && l.factory.isNotEmpty)
+        .length;
     final docs = st.docsOf(car.id);
     final today = DateTime.now();
     final soon = dueSoon(docs, today);
@@ -78,7 +81,7 @@ class DossierPage extends StatelessWidget {
       (
         Icons.build_outlined,
         'Work & tasks',
-        '$openJobs open · ${st.jobsOf(car.id).length} done',
+        '$openJobs open · $jobsDone done',
         () => open(3),
       ),
       (
@@ -99,7 +102,7 @@ class DossierPage extends StatelessWidget {
         Icons.alt_route,
         'Factory vs now',
         changed == 0 ? 'No changes recorded' : '$changed modified',
-        () => openPage(context, SpecEditor(car: car)),
+        () => openPage(context, FactoryVsNowPage(carId: car.id)),
       ),
       (
         Icons.compare,
@@ -151,7 +154,7 @@ class DossierPage extends StatelessWidget {
                   for (final (i, (n, label)) in [
                     (build.length, 'Parts'),
                     (build.length - off, 'Fitted'),
-                    (jobsDone, 'Work completed'),
+                    (jobsDone, 'Jobs done'),
                     (photos.length, 'Photos'),
                   ].indexed) ...[
                     if (i > 0) const SizedBox(width: 10),
@@ -160,7 +163,6 @@ class DossierPage extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 18),
-              const SizedBox(height: 16),
               LayoutBuilder(
                 builder: (context, box) {
                   final cols = box.maxWidth >= 640 ? 3 : 2;
@@ -211,10 +213,8 @@ class _Stat extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         FittedBox(
-          child: Text(
-            '$n',
-            style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w500),
-          ),
+          fit: BoxFit.scaleDown,
+          child: Text('$n', style: PL.display(30)),
         ),
         Text(
           label,
@@ -253,6 +253,14 @@ class IdPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final st = StoreScope.of(context);
+    final prog = restorationProgress(
+      car,
+      st.wishOf(car.id),
+      st.budgetOf(car.id),
+      st.costsOf(car.id),
+      st.money,
+    );
     final brand = Logos.forCar(car.logo, car.make);
     final model = car.model.isNotEmpty ? car.model : car.name;
     final body = _now('Body');
@@ -270,7 +278,9 @@ class IdPanel extends StatelessWidget {
     final drive = car.spec.where((l) => l.key == 'Drive').firstOrNull;
     final changedMech = [
       for (final l in car.spec)
-        if (l.changed && const ['Engine', 'Gearbox', 'Drive'].contains(l.key))
+        if (l.changed &&
+            l.factory.isNotEmpty &&
+            const ['Engine', 'Gearbox', 'Drive'].contains(l.key))
           l,
     ];
     final info = Column(
@@ -328,15 +338,53 @@ class IdPanel extends StatelessWidget {
           const SizedBox(height: 6),
           Text(drive.factory, style: const TextStyle(fontSize: 15)),
         ],
+        if (car.condition.isNotEmpty || car.status != CarStatus.garage) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              if (car.condition.isNotEmpty)
+                Pill(
+                  car.condition,
+                  car.condition == 'Running' ? PL.green : PL.yellow,
+                ),
+              if (car.status != CarStatus.garage)
+                Pill(car.status.label, statusColor(car.status)),
+            ],
+          ),
+        ],
         if (car.plate.isNotEmpty || car.km != null) ...[
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Text(
             [
+              if (car.km != null)
+                car.kmTarih.isEmpty
+                    ? '${nf(car.km)} km'
+                    : '${nf(car.km)} km on ${fmtD(car.kmTarih)}',
               if (car.plate.isNotEmpty) car.plate,
-              if (car.km != null) '${nf(car.km)} km',
-              if (car.status != CarStatus.garage) car.status.label,
             ].join(' · '),
             style: const TextStyle(color: PL.muted, fontSize: 13),
+          ),
+        ],
+        const SizedBox(height: 10),
+        Text(
+          progressText(prog),
+          style: TextStyle(
+            color: prog.total == 0 ? PL.muted : null,
+            fontSize: 13.5,
+          ),
+        ),
+        if (prog.total > 0) ...[
+          const SizedBox(height: 5),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(3),
+            child: LinearProgressIndicator(
+              value: prog.frac,
+              minHeight: 5,
+              color: PL.green,
+              backgroundColor: PL.border,
+            ),
           ),
         ],
       ],
@@ -383,7 +431,10 @@ class _Hero extends StatelessWidget {
     child: AspectRatio(
       aspectRatio: 16 / 9.5,
       child: car.photo.isNotEmpty
-          ? NetPhoto(imageUrl: car.photo, fit: BoxFit.cover)
+          ? GestureDetector(
+              onTap: () => showPhotoFull(context, car.photo, car.title),
+              child: NetPhoto(imageUrl: car.photo, fit: BoxFit.cover),
+            )
           : DecoratedBox(
               decoration: const BoxDecoration(
                 gradient: RadialGradient(
@@ -502,6 +553,36 @@ List<TimelineEntry> timelineOf(Store st, Car car) {
           Icons.check_circle_outline,
           page: () => MaintEditor(car: car, item: m),
         ),
+    for (final b in st.buildOf(car.id)) ...[
+      if (b.fittedOn.isNotEmpty)
+        TimelineEntry(
+          b.fittedOn,
+          'Work',
+          b.name,
+          ['Installed', if (b.number.isNotEmpty) b.number].join(' · '),
+          Icons.settings_outlined,
+          page: () => PartRecordPage(car: car, itemId: b.id),
+        ),
+      if (b.removedOn.isNotEmpty)
+        TimelineEntry(
+          b.removedOn,
+          'Work',
+          b.name,
+          ['Removed', if (b.number.isNotEmpty) b.number].join(' · '),
+          Icons.settings_outlined,
+          page: () => PartRecordPage(car: car, itemId: b.id),
+        ),
+    ],
+    for (final d in st.docsOf(car.id))
+      if (d.tarih.isNotEmpty)
+        TimelineEntry(
+          d.tarih,
+          'Documents',
+          d.title.isEmpty ? d.kind : d.title,
+          d.kind,
+          Icons.description_outlined,
+          page: () => DocsPage(carId: car.id),
+        ),
     for (final p in st.photosOf(car.id))
       TimelineEntry(
         p.tarih,
@@ -531,7 +612,7 @@ class TimelinePage extends StatelessWidget {
       appBar: AppBar(title: Text('Timeline · ${car.title}')),
       body: Searchable(
         hint: 'Search this car\'s history',
-        chips: const ['Work', 'Photos', 'Notes', 'Changes'],
+        chips: const ['Work', 'Photos', 'Notes', 'Documents', 'Changes'],
         builder: (q, chip) {
           final list = [
             for (final e in all)
@@ -581,9 +662,10 @@ class TimelinePage extends StatelessWidget {
               ),
             );
           }
-          return ListView(
+          return ListView.builder(
             padding: const EdgeInsets.only(bottom: 40),
-            children: rows,
+            itemCount: rows.length,
+            itemBuilder: (_, i) => rows[i],
           );
         },
       ),

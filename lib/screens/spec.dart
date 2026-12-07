@@ -469,3 +469,151 @@ class _SpecEditorState extends State<SpecEditor> {
     ),
   );
 }
+
+/// Factory vs now: what the factory built beside what is on the car,
+/// modified values in gold. The factory value is never overwritten, and
+/// a missing factory value is shown as not recorded, never as original.
+class FactoryVsNowPage extends StatelessWidget {
+  final String carId;
+  const FactoryVsNowPage({super.key, required this.carId});
+
+  @override
+  Widget build(BuildContext context) {
+    final car = StoreScope.of(context).car(carId);
+    if (car == null) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: const Center(child: Text('This car was deleted.')),
+      );
+    }
+    final lines = car.spec
+        .where((l) => l.factory.isNotEmpty || l.now.isNotEmpty)
+        .toList();
+    const head = TextStyle(
+      color: PL.muted,
+      fontSize: 12,
+      fontWeight: FontWeight.w600,
+      letterSpacing: 1,
+    );
+    Widget cell(Widget w) =>
+        Padding(padding: const EdgeInsets.fromLTRB(10, 10, 10, 10), child: w);
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Factory vs now'),
+        actions: [
+          IconButton(
+            tooltip: 'Edit',
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () => openPage(context, SpecEditor(car: car)),
+          ),
+        ],
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 900),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 40),
+            children: [
+              if (lines.isEmpty)
+                const Empty(
+                  'Nothing written down yet. Tap the pencil and add what the '
+                  'factory built; mark what is different now.',
+                )
+              else
+                Container(
+                  decoration: BoxDecoration(
+                    color: PL.surface,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Table(
+                    columnWidths: const {
+                      0: FlexColumnWidth(.8),
+                      1: FlexColumnWidth(1),
+                      2: FlexColumnWidth(1.2),
+                    },
+                    border: const TableBorder(
+                      horizontalInside: BorderSide(color: PL.border),
+                    ),
+                    children: [
+                      TableRow(
+                        decoration: const BoxDecoration(color: PL.bg),
+                        children: [
+                          cell(const Text('ITEM', style: head)),
+                          cell(const Text('FACTORY', style: head)),
+                          cell(const Text('NOW', style: head)),
+                        ],
+                      ),
+                      for (final l in lines)
+                        TableRow(
+                          children: [
+                            cell(
+                              Text(
+                                l.key,
+                                style: const TextStyle(color: PL.muted),
+                              ),
+                            ),
+                            cell(
+                              l.factory.isEmpty
+                                  ? const Text(
+                                      'Not recorded',
+                                      style: TextStyle(
+                                        color: PL.muted,
+                                        fontStyle: FontStyle.italic,
+                                      ),
+                                    )
+                                  : Text(l.factory),
+                            ),
+                            cell(_now(l)),
+                          ],
+                        ),
+                    ],
+                  ),
+                ),
+              if (car.specSheets.isNotEmpty) ...[
+                const SectionTitle('Factory papers'),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final s in car.specSheets)
+                      InkWell(
+                        onTap: () => openSheet(context, s),
+                        child: SheetThumb(s, size: 88),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _now(SpecLine l) {
+    final extra = [
+      if (l.tarih.isNotEmpty) 'Changed ${fmtD(l.tarih)}',
+      l.note,
+    ].where((x) => x.isNotEmpty).join(' · ');
+    final modified = l.changed && l.factory.isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          l.now.isEmpty ? l.factory : l.now,
+          style: modified
+              ? const TextStyle(color: PL.yellow, fontWeight: FontWeight.w700)
+              : null,
+        ),
+        if (modified)
+          const Text(
+            'Modified',
+            style: TextStyle(color: PL.yellow, fontSize: 11),
+          ),
+        if (extra.isNotEmpty)
+          Text(extra, style: const TextStyle(color: PL.muted, fontSize: 11.5)),
+      ],
+    );
+  }
+}

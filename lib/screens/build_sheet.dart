@@ -248,14 +248,7 @@ class _BuildTabState extends State<BuildTab> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 FittedBox(
-                  child: Text(
-                    '$v',
-                    style: TextStyle(
-                      fontSize: 30,
-                      fontWeight: FontWeight.w500,
-                      color: colour,
-                    ),
-                  ),
+                  child: Text('$v', style: PL.display(30, color: colour)),
                 ),
                 Text(
                   label,
@@ -274,9 +267,9 @@ class _BuildTabState extends State<BuildTab> {
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
         child: Row(
           children: [
-            stat(items.length, 'Total parts', PL.text, _View.all),
+            stat(items.length, 'Parts', PL.text, _View.all),
             const SizedBox(width: 8),
-            stat(n((b) => b.changed), 'Non-original', PL.orange, _View.changed),
+            stat(n((b) => b.changed), 'Not original', PL.orange, _View.changed),
             const SizedBox(width: 8),
             stat(
               n((b) => b.confidence == 'Confirmed'),
@@ -300,7 +293,7 @@ class _BuildTabState extends State<BuildTab> {
                 ? null
                 : InputChip(
                     label: Text(switch (view) {
-                      _View.changed => 'Non-original',
+                      _View.changed => 'Not original',
                       _View.confirmed => 'Confirmed',
                       _View.off => 'Off the car',
                       _View.all => '',
@@ -1184,9 +1177,15 @@ class _PhotoPageState extends State<PhotoPage> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          InteractiveViewer(
-            maxScale: 6,
-            child: NetPhoto(imageUrl: p.url, fit: BoxFit.contain),
+          Tooltip(
+            message: 'Full screen',
+            child: GestureDetector(
+              onTap: () => showPhotoFull(context, p.url, fmtD(p.tarih)),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 520),
+                child: NetPhoto(imageUrl: p.url, fit: BoxFit.contain),
+              ),
+            ),
           ),
           const SizedBox(height: 12),
           const Text('Purpose'),

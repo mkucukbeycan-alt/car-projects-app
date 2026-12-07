@@ -16,6 +16,7 @@ import '../photos.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'spec.dart' show FactoryVsNowPage;
 
 const docIcons = <String, IconData>{
   'Registration': Icons.badge_outlined,
@@ -73,6 +74,14 @@ Future<void> openDoc(BuildContext context, CarDoc d) async {
   );
   if (!ok && context.mounted) snack(context, 'Could not open the PDF.');
 }
+
+/// Vehicle papers (ownership, insurance, receipts) apart from technical
+/// documents (spec sheets, manuals). Display only; kinds are unchanged.
+const docGroups = [
+  ('Vehicle papers', ['Registration', 'Insurance', 'Inspection', 'Invoice']),
+  ('Technical', ['Spec sheet', 'Manual']),
+  ('Other', ['Other']),
+];
 
 class DocsPage extends StatelessWidget {
   final String carId;
@@ -133,11 +142,28 @@ class DocsPage extends StatelessWidget {
                 )
               else if (shown.isEmpty)
                 const Empty('Nothing matches.'),
-              for (final k in docKinds)
-                if (shown.any((d) => d.kind == k)) ...[
-                  SectionTitle(k),
-                  for (final d in shown.where((d) => d.kind == k))
-                    _DocTile(car: car, d: d),
+              for (final (group, kinds) in docGroups)
+                if (shown.any((d) => kinds.contains(d.kind)) ||
+                    (group == 'Technical' &&
+                        car.specSheets.isNotEmpty &&
+                        chip.isEmpty)) ...[
+                  SectionTitle(group),
+                  if (group == 'Technical' &&
+                      car.specSheets.isNotEmpty &&
+                      chip.isEmpty)
+                    ListTile(
+                      leading: const Icon(Icons.alt_route),
+                      title: const Text('Factory spec sheets'),
+                      subtitle: Text(
+                        '${car.specSheets.length} on Factory vs now',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () =>
+                          openPage(context, FactoryVsNowPage(carId: car.id)),
+                    ),
+                  for (final k in kinds)
+                    for (final d in shown.where((d) => d.kind == k))
+                      _DocTile(car: car, d: d),
                 ],
             ],
           );

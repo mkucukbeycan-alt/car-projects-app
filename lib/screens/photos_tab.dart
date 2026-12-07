@@ -252,81 +252,94 @@ class _PhotosTabState extends State<PhotosTab> {
             onSelected: (_) => tap(),
           ),
         );
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 96),
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-          child: TextField(
-            decoration: const InputDecoration(
-              prefixIcon: Icon(Icons.search),
-              hintText: 'Find photos: part, number, caption',
-              isDense: true,
-            ),
-            onChanged: (v) => setState(() => q = v),
-          ),
-        ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-          child: Row(
-            children: [
-              chip('All ${all.length}', role.isEmpty, () {
-                setState(() => role = '');
-              }),
-              for (final r in [...photoRoles, 'Inbox'])
-                if (count(r) > 0)
-                  chip(
-                    '${r == 'Inbox' ? 'Not described' : r} ${count(r)}',
-                    role == r,
-                    () => setState(() => role = role == r ? '' : r),
-                  ),
-            ],
-          ),
-        ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-          child: Row(
-            children: [
-              for (final s in systems)
-                if (all.any((p) => photoSystem(p, parts) == s))
-                  chip(
-                    s,
-                    sys == s,
-                    () => setState(() => sys = sys == s ? '' : s),
-                    icon: systemIcons[s],
-                  ),
-            ],
-          ),
-        ),
-        for (final e in byMonth.entries) ...[
-          SectionTitle('${e.key} (${e.value.length})'),
+    Widget box(Widget w) => SliverToBoxAdapter(child: w);
+    return CustomScrollView(
+      slivers: [
+        box(
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 6,
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+            child: TextField(
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search),
+                hintText: 'Find photos: part, number, caption',
+                isDense: true,
+              ),
+              onChanged: (v) => setState(() => q = v),
+            ),
+          ),
+        ),
+        box(
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: Row(
               children: [
-                for (final p in e.value)
-                  PhotoTile(
-                    p,
-                    size: 108,
-                    onTap: () =>
-                        openPage(context, PhotoPage(car: car, photo: p)),
-                  ),
+                chip('All ${all.length}', role.isEmpty, () {
+                  setState(() => role = '');
+                }),
+                for (final r in [...photoRoles, 'Inbox'])
+                  if (count(r) > 0)
+                    chip(
+                      '${r == 'Inbox' ? 'Not described' : r} ${count(r)}',
+                      role == r,
+                      () => setState(() => role = role == r ? '' : r),
+                    ),
               ],
+            ),
+          ),
+        ),
+        box(
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+            child: Row(
+              children: [
+                for (final s in systems)
+                  if (all.any((p) => photoSystem(p, parts) == s))
+                    chip(
+                      s,
+                      sys == s,
+                      () => setState(() => sys = sys == s ? '' : s),
+                      icon: systemIcons[s],
+                    ),
+              ],
+            ),
+          ),
+        ),
+        // Thumbnails in a grid, built only as they scroll into view.
+        for (final e in byMonth.entries) ...[
+          box(SectionTitle('${e.key} (${e.value.length})')),
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            sliver: SliverGrid.builder(
+              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 150,
+                mainAxisSpacing: 6,
+                crossAxisSpacing: 6,
+              ),
+              itemCount: e.value.length,
+              itemBuilder: (context, i) => LayoutBuilder(
+                builder: (context, b) => PhotoTile(
+                  e.value[i],
+                  size: b.maxWidth,
+                  onTap: () =>
+                      openPage(context, PhotoPage(car: car, photo: e.value[i])),
+                ),
+              ),
             ),
           ),
         ],
         if (all.isEmpty)
-          const Empty(
-            'No photos yet. Tap "Take photo": pick what it shows and the '
-            'system, then shoot. Before, progress and after photos build '
-            'the car\'s story.',
+          box(
+            const Empty(
+              'No photos yet. Tap "Take photo": pick what it shows and the '
+              'system, then shoot. Before, progress and after photos build '
+              'the car\'s story.',
+            ),
           )
         else if (shown.isEmpty)
-          const Empty('No photos match.'),
+          box(const Empty('No photos match.')),
+        const SliverPadding(padding: EdgeInsets.only(bottom: 96)),
       ],
     );
   }
