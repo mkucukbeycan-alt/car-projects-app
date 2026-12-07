@@ -17,19 +17,16 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'docs.dart' show openDoc;
 
-/// Car document kinds that are reference material, so they also show in
-/// the garage library (read from the car's documents; no copies).
-const libraryDocKinds = {'Manual', 'Spec sheet'};
-
-/// Manuals and spec sheets kept in the cars' own documents.
+/// Car documents not yet copied into the library (ADR-9): shown in the
+/// Library from where they are until the copy in Data checks is run.
 List<(Car, CarDoc)> carReferenceDocs(Store st) => [
   for (final c in st.cars)
     for (final d in st.docsOf(c.id))
-      if (libraryDocKinds.contains(d.kind)) (c, d),
+      if (!d.fromLib) (c, d),
 ];
 
-/// What the Library station counts: library items plus car manuals.
-int libraryCount(Store st) => st.library.length + carReferenceDocs(st).length;
+/// What the Library station counts: every document once.
+int libraryCount(Store st) => st.documentCount;
 
 IconData libraryIcon(LibraryItem l) => !l.hasFile
     ? Icons.link
@@ -163,14 +160,14 @@ class LibraryPage extends StatelessWidget {
                 )
               else if (shown.isEmpty && docsShown.isEmpty)
                 const Empty('Nothing matches.'),
-              for (final k in libraryKinds)
+              for (final k in allDocKinds)
                 if (shown.any((l) => l.kind == k)) ...[
                   SectionTitle(k),
                   for (final l in shown.where((l) => l.kind == k))
                     LibraryTile(l),
                 ],
               if (docsShown.isNotEmpty) ...[
-                const SectionTitle('In car documents'),
+                const SectionTitle('In car documents (not copied yet)'),
                 for (final (c, d) in docsShown)
                   ListTile(
                     leading: Icon(
@@ -273,6 +270,7 @@ class _LibraryEditorState extends State<LibraryEditor> {
       return;
     }
     st.saveDoc(st.libraryRef, {
+      ...?l?.data, // keeps dates, links and where it came from
       'kind': kind,
       'title': title.text.trim(),
       'url': url,
@@ -316,7 +314,7 @@ class _LibraryEditorState extends State<LibraryEditor> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          ChoiceRow(libraryKinds, kind, (v) => setState(() => kind = v)),
+          ChoiceRow(allDocKinds, kind, (v) => setState(() => kind = v)),
           tf(
             title,
             'Name',

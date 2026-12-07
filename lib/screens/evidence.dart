@@ -54,8 +54,10 @@ Future<String?> pickEvidence(BuildContext context, Store st, Car car) {
         p.when,
         p.thumb,
       ),
-    for (final l in st.libraryOf(car.id))
-      ('lib:${l.id}', 'Library', l.title, '', l.thumb),
+    // Linked library documents are listed above as this car's documents;
+    // general ones (no car) can be picked too.
+    for (final l in st.library)
+      if (l.cars.isEmpty) ('lib:${l.id}', 'Library', l.title, '', l.thumb),
   ];
   return showDialog<String>(
     context: context,

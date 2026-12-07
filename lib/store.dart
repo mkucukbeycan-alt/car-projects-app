@@ -34,7 +34,14 @@ import 'record.dart';
 import 'reimport.dart';
 import 'inventory.dart';
 import 'integrity.dart'
-    show DiecastCleanup, KeyStep, MigrationLog, diecastCleanup, parseStepPath;
+    show
+        DiecastCleanup,
+        DocCopyPlan,
+        KeyStep,
+        MigrationLog,
+        diecastCleanup,
+        legacyDocPath,
+        parseStepPath;
 
 class Store extends ChangeNotifier {
   final String uid;
@@ -150,7 +157,33 @@ class Store extends ChangeNotifier {
   List<CarPhoto> photosOf(String car) => photos[car] ?? const [];
   List<NoteEntry> notesOf(String car) => notes[car] ?? const [];
   List<WishItem> wishOf(String car) => wish[car] ?? const [];
-  List<CarDoc> docsOf(String car) => docs[car] ?? const [];
+
+  /// A car's documents (ADR-9): library items linked to it, then any of
+  /// its own older documents not yet copied into the library.
+  List<CarDoc> docsOf(String car) {
+    final ids = {for (final l in library) l.id};
+    return [
+      for (final l in library)
+        if (l.cars.contains(car)) CarDoc(l.id, l.data, fromLib: true),
+      for (final d in docs[car] ?? const <CarDoc>[])
+        if (!ids.contains(d.id)) d,
+    ];
+  }
+
+  /// The car's own (pre-library) document records, copied or not.
+  List<CarDoc> carDocsOf(String car) => docs[car] ?? const [];
+
+  /// Every document once: library items plus car documents not copied.
+  int get documentCount {
+    final ids = {for (final l in library) l.id};
+    return library.length +
+        [
+          for (final l in docs.values)
+            for (final d in l)
+              if (!ids.contains(d.id)) d,
+        ].length;
+  }
+
   List<CarPhoto> photosOfItem(String car, String item) =>
       photosOf(car).where((p) => p.items.contains(item)).toList();
 
@@ -743,18 +776,25 @@ class Store extends ChangeNotifier {
       for (final x in photosOf(id)) photosRef(id).doc(x.id),
       for (final x in notesOf(id)) notesRef(id).doc(x.id),
       for (final x in wishOf(id)) wishRef(id).doc(x.id),
-      for (final x in docsOf(id)) docsRef(id).doc(x.id),
+      for (final x in carDocsOf(id)) docsRef(id).doc(x.id),
     ]) {
       refs[r.path] = r;
     }
     for (final x in photosOf(id)) {
       urls.addAll([x.url, x.thumb]);
     }
-    for (final x in docsOf(id)) {
+    for (final x in carDocsOf(id)) {
       urls.addAll([x.url, x.thumb]);
     }
     final state = await _commit([
       for (final r in refs.values) (b) => b.delete(r),
+      // Library documents stay; they only lose the link to this car (a
+      // document linked to no car is a general one).
+      for (final l in library)
+        if (l.cars.contains(id))
+          (b) => b.update(libraryRef.doc(l.id), {
+            'cars': FieldValue.arrayRemove([id]),
+          }),
       (b) => b.delete(carsRef.doc(id)),
     ], what: 'Deleting the car');
     if (state == SyncState.failed) {
@@ -1288,6 +1328,91 @@ class Store extends ChangeNotifier {
     ], what: 'Diecast collection cleanup');
     if (state != SyncState.failed) {
       log.update({'status': 'done'}).catchError(_onError);
+    }
+    return state;
+  }
+
+  // ---------------- documents into the library (ADR-9, Phase 4b) ----------------
+
+  /// Copies one car's own documents into the library (same ids, same
+  /// files, every field kept). Logged first so it can be undone.
+  Future<SyncState> runDocCopy(DocCopyPlan p) async {
+    final log = migrationsRef.doc();
+    final logged = await _commit([
+      (b) => b.set(log, {
+        'kind': 'docs-to-library',
+        'at': DateTime.now().toIso8601String(),
+        'status': 'running',
+        'car': p.carId,
+        'paths': [for (final id in p.toCopy.keys) 'library/$id'],
+        'skipped': p.clashes.length,
+      }),
+    ], what: 'Migration log');
+    if (logged == SyncState.failed) return logged;
+    final state = await _commit([
+      for (final MapEntry(:key, :value) in p.toCopy.entries)
+        (b) => b.set(libraryRef.doc(key), clean(value)),
+    ], what: 'Copying documents to the library');
+    if (state != SyncState.failed) {
+      log.update({'status': 'done'}).catchError(_onError);
+      logChange(
+        p.carId,
+        'Data check: ${p.toCopy.length} documents copied into the garage '
+        'library (same ids and files)',
+        group: 'Documents',
+      );
+    }
+    return state;
+  }
+
+  /// Takes back a copy run: deletes the library items it created that
+  /// still point back to a car document. The car documents were never
+  /// touched by the copy, so they show again.
+  Future<SyncState> undoDocCopy(MigrationLog m) async {
+    final lib = {for (final l in library) l.id: l};
+    final state = await _commit([
+      for (final p in m.paths)
+        if (p.startsWith('library/'))
+          if (lib[p.substring(8)] case final l?
+              when l.legacy.startsWith('garage/') && _oldRecordExists(l))
+            (b) => b.delete(libraryRef.doc(l.id)),
+    ], what: 'Undo the document copy');
+    if (state != SyncState.failed) {
+      migrationsRef.doc(m.id).update({'status': 'undone'}).catchError(_onError);
+    }
+    return state;
+  }
+
+  /// The car document a library copy came from is still there (so undoing
+  /// the copy loses nothing).
+  bool _oldRecordExists(LibraryItem l) {
+    final p = l.legacy.split('/'); // garage/{car}/docs/{id}
+    return p.length == 4 && carDocsOf(p[1]).any((d) => d.id == p[3]);
+  }
+
+  /// Car document records that have a library copy pointing back at them.
+  List<CarDoc> copiedCarDocs(String car) {
+    final lib = {for (final l in library) l.id: l};
+    return [
+      for (final d in carDocsOf(car))
+        if (lib[d.id]?.legacy == legacyDocPath(car, d.id)) d,
+    ];
+  }
+
+  /// Second, separate step: removes the old car document records that are
+  /// already copied. Files are not touched (the library uses them).
+  Future<SyncState> removeCopiedCarDocs(String car) async {
+    final old = copiedCarDocs(car);
+    final state = await _commit([
+      for (final d in old) (b) => b.delete(docsRef(car).doc(d.id)),
+    ], what: 'Removing the old document records');
+    if (state != SyncState.failed && old.isNotEmpty) {
+      logChange(
+        car,
+        'Data check: ${old.length} old document records removed (the '
+        'library copies stay)',
+        group: 'Documents',
+      );
     }
     return state;
   }
