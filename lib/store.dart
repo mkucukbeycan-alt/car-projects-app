@@ -125,6 +125,12 @@ class Store extends ChangeNotifier {
     return ref.id;
   }
 
+  /// Changes only the given fields of a photo (BD-03): a field not named
+  /// here, such as a presentation choice made on another device, is never
+  /// overwritten by an older copy of the photo.
+  void updatePhoto(String car, String id, Map<String, dynamic> fields) =>
+      photosRef(car).doc(id).update(fields).catchError(_onError);
+
   void deleteDoc(CollectionReference<Map<String, dynamic>> col, String id) =>
       col.doc(id).delete().catchError(_onError);
 

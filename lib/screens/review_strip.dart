@@ -33,7 +33,7 @@ Widget reviewPageOf(ReviewKind k, Car car) => switch (k) {
   ReviewKind.readsDone || ReviewKind.oldTicks => MaintReviewPage(car: car),
   ReviewKind.pricedNoWork => ReconcilePage(carId: car.id),
   ReviewKind.duplicates => DuplicateReviewPage(carId: car.id),
-  ReviewKind.purchases => UnlinkedPurchasesPage(carTitle: car.title),
+  ReviewKind.purchases => UnlinkedPurchasesPage(carId: car.id),
 };
 
 class ReviewStrip extends StatelessWidget {

@@ -593,8 +593,8 @@ Future<bool> createPartsFromPurchase(
 
 /// Purchases not linked to any part and not marked "not a part".
 class UnlinkedPurchasesPage extends StatelessWidget {
-  final String carTitle; // opens filtered to this car ('' = all cars)
-  const UnlinkedPurchasesPage({super.key, this.carTitle = ''});
+  final String carId; // opens filtered to this car ('' = all cars)
+  const UnlinkedPurchasesPage({super.key, this.carId = ''});
   @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
@@ -604,12 +604,15 @@ class UnlinkedPurchasesPage extends StatelessWidget {
       appBar: AppBar(title: Text('Purchases not linked (${all.length})')),
       body: Searchable(
         hint: 'Search purchases',
-        chips: [for (final c in st.cars) c.title],
-        chip: carTitle,
+        // Filter by the car's id; the title is only the chip's label, so
+        // two cars with the same title stay apart (BD-01).
+        chips: [for (final c in st.cars) c.id],
+        chipLabel: (id) => st.car(id)?.title ?? id,
+        chip: carId,
         builder: (q, chip) {
           final shown = [
             for (final (car, c) in all)
-              if ((chip.isEmpty || st.car(car)?.title == chip) &&
+              if ((chip.isEmpty || car == chip) &&
                   matchesQuery(q, [c.item, c.tarih, c.note]))
                 (car, c),
           ];
