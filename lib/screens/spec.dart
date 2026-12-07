@@ -242,15 +242,16 @@ class _SpecEditorState extends State<SpecEditor> {
   late final sheets = [...widget.car.specSheets];
   bool uploading = false;
 
-  void _save() {
+  Future<void> _save() async {
     final st = StoreScope.of(context);
-    st.saveCar({
+    final r = await st.saveSpecChecked(widget.car.id, {
       'spec': [
         for (final l in lines)
           if (l.key.text.trim().isNotEmpty) l.toMap(),
       ],
       'specSheets': [for (final s in sheets) s.toMap()],
-    }, id: widget.car.id);
+    });
+    if (!mounted || !linkSaved(context, r)) return;
     Navigator.pop(context);
   }
 

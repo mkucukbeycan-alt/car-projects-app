@@ -227,10 +227,12 @@ class _ReconcilePageState extends State<ReconcilePage> {
                   onSelected: (s) async {
                     if (s == 'link') {
                       final w = await _pickWish(context, st.wishOf(car.id));
-                      if (w != null) st.linkWishBudget(car.id, w, b);
+                      if (w == null) return;
+                      final r = await st.linkWishBudget(car.id, w, b);
+                      if (context.mounted) linkSaved(context, r);
                       return;
                     }
-                    st.saveWish(car.id, {
+                    final r = await st.saveWishChecked(car.id, {
                       'title': b.item,
                       'must': true,
                       'status': s,
@@ -238,6 +240,7 @@ class _ReconcilePageState extends State<ReconcilePage> {
                       'from': 'Budget',
                       'ord': DateTime.now().millisecondsSinceEpoch,
                     });
+                    if (context.mounted) linkSaved(context, r);
                   },
                   itemBuilder: (_) => const [
                     PopupMenuItem(

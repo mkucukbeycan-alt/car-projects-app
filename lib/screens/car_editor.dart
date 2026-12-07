@@ -164,6 +164,17 @@ class _CarEditorState extends State<CarEditor> {
     if (!mounted) return;
     setState(() => deleting = false);
     final messenger = ScaffoldMessenger.of(context);
+    if (r.partial) {
+      // Part of it is gone on the server (audit IV-03): never "not deleted".
+      snack(
+        context,
+        'The deletion stopped part way: about ${r.partlyDeleted} of '
+        '${r.recordCount} records were deleted (${r.batchesDone} of '
+        '${r.batches} steps). Delete the car again to finish; Data checks › '
+        'Past runs shows it too. (${r.error})',
+      );
+      return;
+    }
     if (r.records == SyncState.failed) {
       snack(context, 'The car was not deleted: ${r.error}');
       return;

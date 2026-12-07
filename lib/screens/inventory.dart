@@ -170,10 +170,10 @@ class _ItemPageState extends State<ItemPage> {
     super.dispose();
   }
 
-  void _save(Store st) {
+  Future<void> _save(Store st) async {
     if (name.text.trim().isEmpty) return snack(context, 'Name the part.');
     final i = x == null ? null : st.item(x!.id) ?? x;
-    st.saveItem({
+    final r = await st.saveItemChecked({
       ...?i?.toMap(),
       'name': name.text.trim(),
       'partNo': partNo.text.trim(),
@@ -186,6 +186,7 @@ class _ItemPageState extends State<ItemPage> {
       if (i != null && (state != 'Fitted' || carId != i.carId)) 'slot': '',
       if (i == null) 'createdAt': todayStr(),
     }, id: i?.id);
+    if (!mounted || !linkSaved(context, r)) return;
     if (i != null &&
         i.slot.isNotEmpty &&
         (state != 'Fitted' || carId != i.carId)) {
@@ -302,7 +303,10 @@ class _ItemPageState extends State<ItemPage> {
                   ].where((s) => s.isNotEmpty).join(' · '),
                 ),
                 trailing: TextButton(
-                  onPressed: () => st.linkItemToCost(i, '', ''),
+                  onPressed: () async {
+                    final r = await st.linkItemToCost(i, '', '');
+                    if (context.mounted) linkSaved(context, r);
+                  },
                   child: const Text('Unlink'),
                 ),
               )
@@ -326,7 +330,7 @@ class _ItemPageState extends State<ItemPage> {
                             .where((x) => x.costCar == car && x.cost == c.id)
                             .length +
                         1);
-                    st.linkItemToCost(
+                    final r = await st.linkItemToCost(
                       i,
                       car,
                       c.id,
@@ -335,6 +339,7 @@ class _ItemPageState extends State<ItemPage> {
                           : (c.tutar! / n * 100).round() / 100,
                       pb: c.pb,
                     );
+                    if (context.mounted) linkSaved(context, r);
                   },
                 ),
               ),
@@ -656,7 +661,7 @@ class UnlinkedPurchasesPage extends StatelessWidget {
                                   )
                                   .length +
                               1;
-                          st.linkItemToCost(
+                          final r = await st.linkItemToCost(
                             i,
                             car,
                             c.id,
@@ -665,6 +670,7 @@ class UnlinkedPurchasesPage extends StatelessWidget {
                                 : (c.tutar! / n * 100).round() / 100,
                             pb: c.pb,
                           );
+                          if (context.mounted) linkSaved(context, r);
                       }
                     },
                     itemBuilder: (_) => const [

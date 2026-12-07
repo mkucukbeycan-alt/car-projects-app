@@ -2,7 +2,7 @@ name: carprojects
 description: "Car projects: restoration and running costs"
 publish_to: 'none'
 
-version: 0.22.1+40
+version: 0.22.2+40
 
 environment:
   sdk: ^3.14.0
@@ -28,6 +28,7 @@ dependencies:
   url_launcher: ^6.3.3
   package_info_plus: ^10.2.2
   open_filex: ^5.0.0
+  crypto: ^3.0.6
 
 dev_dependencies:
   flutter_test:

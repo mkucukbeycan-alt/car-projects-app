@@ -99,6 +99,7 @@ String amountText(num? tutar, String tutarF) {
 Map<String, dynamic> clean(Map<String, dynamic> m) => {
   for (final e in m.entries)
     if (e.key != 'id' &&
+        e.key != 'deleting' && // a protected deletion's mark (protect.dart)
         e.value != null &&
         !(e.value is String && (e.value as String).trim().isEmpty))
       e.key: e.value is String ? (e.value as String).trim() : e.value,

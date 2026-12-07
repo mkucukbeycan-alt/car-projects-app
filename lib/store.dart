@@ -32,6 +32,7 @@ import 'changes.dart';
 import 'build.dart' show forSaving;
 import 'record.dart';
 import 'reimport.dart';
+import 'protect.dart';
 import 'review.dart' show keepMovedJobReasons;
 import 'inventory.dart';
 import 'integrity.dart'
@@ -44,6 +45,8 @@ import 'integrity.dart'
         diecastCleanup,
         legacyDocPath,
         parseStepPath;
+
+part 'store_protect.dart';
 
 /// The car is still on the server (audit ARC-05).
 class _StillThere implements Exception {}
@@ -63,6 +66,16 @@ class Store extends ChangeNotifier {
   Future<void> Function(WriteBatch b, int index) commitBatch = (b, _) =>
       b.commit();
 
+  /// How long a protected deletion's mark protects a record (v0.22.2).
+  /// Tests shorten it to make a mark expire.
+  @visibleForTesting
+  Duration protectTtl = markTtl;
+
+  /// Runs at the start of each copy chunk transaction (document or spare
+  /// part copy). Tests use it to make one chunk fail (BA-V3).
+  @visibleForTesting
+  Future<void> Function(int chunk)? onCopyChunk;
+
   /// Reads a query from the server, never from this device's copy (audit
   /// ARC-12). Tests replace it to make the read fail.
   @visibleForTesting
@@ -75,6 +88,10 @@ class Store extends ChangeNotifier {
       db.collection('users').doc(uid);
   CollectionReference<Map<String, dynamic>> get carsRef =>
       root.collection('garage');
+
+  /// Source-key claims of car [car]'s Excel records (v0.22.2, IV-02).
+  CollectionReference<Map<String, dynamic>> xlKeysRef(String car) =>
+      carsRef.doc(car).collection('xlkeys');
   CollectionReference<Map<String, dynamic>> costsRef(String car) =>
       carsRef.doc(car).collection('costs');
   CollectionReference<Map<String, dynamic>> budgetRef(String car) =>
@@ -491,13 +508,24 @@ class Store extends ChangeNotifier {
 
   /// Points planned-work item [w] at budget line [b], keeping every other
   /// field of the stored item.
-  void linkWishBudget(String car, WishItem w, Budget b) {
-    saveDoc(wishRef(car), {...w.data, 'budget': b.id}, id: w.id);
-    logChange(
-      car,
-      'Wishlist: ${w.title} linked to budget line ${b.item}',
-      group: 'Wishlist',
+  Future<LinkSave> linkWishBudget(String car, WishItem w, Budget b) async {
+    final r = await saveLinked(
+      wishRef(car).doc(w.id),
+      {'budget': b.id},
+      kind: 'wish',
+      car: car,
+      before: w.data,
+      update: true,
+      what: 'Linking ${w.title}',
     );
+    if (r.ok) {
+      logChange(
+        car,
+        'Wishlist: ${w.title} linked to budget line ${b.item}',
+        group: 'Wishlist',
+      );
+    }
+    return r;
   }
 
   /// Deletes one wishlist item (the owner confirmed it) and logs it.
@@ -518,26 +546,55 @@ class Store extends ChangeNotifier {
     List<String> maint = const [],
   }) {
     final job = jobsRef(car).doc();
-    final s = _commit([
-      (b) => b.set(job, {
-        'tarih': date,
-        'title': w.title,
-        'type': CostType.maintenance.key,
-        'lines': const [],
-        'maint': maint,
-        'km': ?km,
-        'note': [
-          'From the wishlist${w.from.isEmpty ? '' : ' (${w.from})'}.',
-          if (w.why.isNotEmpty) w.why,
-          if (w.note.isNotEmpty) w.note,
-        ].join(' '),
-        'src': 'review',
-        'wish': w.id,
-        'ord': DateTime.now().millisecondsSinceEpoch,
-      }),
-      (b) =>
-          b.update(wishRef(car).doc(w.id), {'status': 'Done', 'job': job.id}),
-    ], what: 'Recording ${w.title}');
+    final data = <String, dynamic>{
+      'tarih': date,
+      'title': w.title,
+      'type': CostType.maintenance.key,
+      'lines': const [],
+      'maint': maint,
+      'km': ?km,
+      'note': [
+        'From the wishlist${w.from.isEmpty ? '' : ' (${w.from})'}.',
+        if (w.why.isNotEmpty) w.why,
+        if (w.note.isNotEmpty) w.note,
+      ].join(' '),
+      'src': 'review',
+      'wish': w.id,
+      'ord': DateTime.now().millisecondsSinceEpoch,
+    };
+    final keys = outgoingLinks('job', car, data).keys.toSet();
+    final Future<SyncState> s;
+    if (keys.isEmpty) {
+      s = _commit([
+        (b) => b.set(job, data),
+        (b) =>
+            b.update(wishRef(car).doc(w.id), {'status': 'Done', 'job': job.id}),
+      ], what: 'Recording ${w.title}');
+    } else {
+      // Linked to maintenance items: they are checked on the server in the
+      // same transaction (IV-01, strict offline linking).
+      s =
+          _linkResult(
+            job.id,
+            db.runTransaction((t) async {
+              final p = await guardTargets(t, keys);
+              if (p.isNotEmpty) return p;
+              t.set(job, data);
+              t.update(wishRef(car).doc(w.id), {
+                'status': 'Done',
+                'job': job.id,
+              });
+              return const <String>[];
+            }),
+            'Recording ${w.title}',
+          ).then((r) {
+            if (!r.ok) {
+              _onError(SyncError('Recording ${w.title}', r.message));
+              return SyncState.failed;
+            }
+            return r.pending ? SyncState.pending : SyncState.confirmed;
+          });
+    }
     logChange(
       car,
       'Wishlist: ${w.title} → Work done (${date.isEmpty ? 'date not known' : date})',
@@ -623,27 +680,63 @@ class Store extends ChangeNotifier {
               .length;
       why = keepMovedJobReasons(j, m, entry, linkedFrom: linkedFrom);
     }
-    final made = j != null && j.src == 'migrated' && why.isEmpty;
+    void logUndo(List<String> kept) => logChange(
+      car,
+      'Maintenance: ${m.item} ${entry.split('|').first} back as an older '
+      'entry${kept.isEmpty ? '' : ' (Work done record kept: ${kept.join(', ')})'}',
+      group: m.group.isEmpty ? 'Maintenance' : m.group,
+    );
+    Map<String, dynamic> tickBack() => {
+      'done': FieldValue.arrayUnion([entry]),
+      'doneMoved': FieldValue.arrayRemove([moved]),
+    };
+    if (j != null && j.src == 'migrated' && why.isEmpty) {
+      // Looks untouched here; deleting it is checked on the server, in a
+      // transaction, against edits and links from other devices (IV-04).
+      final r = await protectedDelete(
+        [
+          DelTarget(
+            ref: jobsRef(car).doc(jobId),
+            key: refKey(XlKind.job, car, jobId),
+            label: 'Work done ${j.title}',
+            keep: (now) => keepMovedJobReasons(Job(jobId, now), m, entry),
+            // The tick being undone points at it; the undo removes it.
+            ignoreFrom: {sourceKey('maint', car, m.id)},
+            alsoOnDelete: (t) => t.update(maintRef(car).doc(m.id), tickBack()),
+          ),
+        ],
+        of: 'undo-move-done',
+        what: 'Undo ${m.item}',
+      );
+      if (r.deleted.isNotEmpty) {
+        logUndo(const []);
+        return (SyncState.confirmed, const <String>[]);
+      }
+      if (r.unconfirmed > 0) return (SyncState.pending, const <String>[]);
+      if (r.kept.isEmpty) {
+        // Not checked on the server: a destructive undo is refused.
+        return (
+          SyncState.failed,
+          [
+            'nothing changed: undoing this needs a connection, to check '
+                'the Work done record on the server (${r.error})',
+          ],
+        );
+      }
+      why = [
+        for (final k in r.kept)
+          k.contains(': ') ? k.substring(k.indexOf(': ') + 2) : k,
+      ];
+    }
+    // The record stays: only the link to [m] goes, and the tick comes back.
     final s = await _commit([
-      if (made)
-        (b) => b.delete(jobsRef(car).doc(jobId))
-      else if (j != null)
+      if (j != null)
         (b) => b.update(jobsRef(car).doc(jobId), {
           'maint': FieldValue.arrayRemove([m.id]),
         }),
-      (b) => b.update(maintRef(car).doc(m.id), {
-        'done': FieldValue.arrayUnion([entry]),
-        'doneMoved': FieldValue.arrayRemove([moved]),
-      }),
+      (b) => b.update(maintRef(car).doc(m.id), tickBack()),
     ], what: 'Undo ${m.item}');
-    if (s != SyncState.failed) {
-      logChange(
-        car,
-        'Maintenance: ${m.item} ${entry.split('|').first} back as an older '
-        'entry${why.isEmpty ? '' : ' (Work done record kept: ${why.join(', ')})'}',
-        group: m.group.isEmpty ? 'Maintenance' : m.group,
-      );
-    }
+    if (s != SyncState.failed) logUndo(why);
     return (s, why);
   }
 
@@ -861,6 +954,7 @@ class Store extends ChangeNotifier {
       notesRef(id),
       wishRef(id),
       docsRef(id),
+      xlKeysRef(id),
     ];
     final refs = <String, DocumentReference<Map<String, dynamic>>>{};
     final urls = <String>{};
@@ -926,7 +1020,7 @@ class Store extends ChangeNotifier {
     }
     final at = DateTime.now().toIso8601String();
     final log = migrationsRef.doc();
-    final state = await _commit([
+    final ops = <void Function(WriteBatch)>[
       for (final r in refs.values) (b) => b.delete(r),
       // Library documents stay; they lose the link to this car but keep a
       // note of it (a document linked to no car shows as a general one).
@@ -937,10 +1031,14 @@ class Store extends ChangeNotifier {
             {'id': id, 'name': c?.title ?? '', 'deleted': at},
           ]),
         }),
+      // The car itself last: while it is there, the deletion is unfinished.
       (b) => b.delete(carsRef.doc(id)),
-      // In the same batch: a record that the car's files still need a
-      // cleanup, so it can be retried from Data checks even though the car
-      // is gone (audit ARC-05).
+    ];
+    // The log first (audit IV-03), so a deletion that stops part way shows
+    // in Data checks › Past runs, with what landed. It also records that
+    // the car's files still need a cleanup (audit ARC-05).
+    final n = batchesFor(ops.length);
+    final logged = await _commit([
       (b) => b.set(log, {
         'kind': 'car-files',
         'at': at,
@@ -949,10 +1047,28 @@ class Store extends ChangeNotifier {
         'name': c?.title ?? '',
         'paths': [for (final u in urls) ?fs.pathOf(u)],
         'skipped': 0,
+        'batches': n,
+        'records': refs.length + 1,
       }),
     ], what: 'Deleting the car');
+    if (logged == SyncState.failed) {
+      return DeleteOutcome(logged, error: error);
+    }
+    var done = 0;
+    final state = await _commitLogged(
+      log,
+      ops,
+      what: 'Deleting the car',
+      onBatch: (ok) => done += ok ? 1 : 0,
+    );
     if (state == SyncState.failed) {
-      return DeleteOutcome(state, error: error);
+      return DeleteOutcome(
+        state,
+        error: error,
+        recordCount: refs.length + 1,
+        batchesDone: done,
+        batches: n,
+      );
     }
     if (state == SyncState.pending) {
       // Files go only once the server has the deletion (audit ARC-05).
@@ -1289,7 +1405,7 @@ class Store extends ChangeNotifier {
       for (final d in a.deletes)
         if (view.links[refKey(d.$1, id, d.$2)] == null) d,
     ];
-    final keptLinked = a.deletes.length - del.length;
+    var keptLinked = a.deletes.length - del.length;
 
     await beforeImportWrite?.call();
 
@@ -1400,10 +1516,34 @@ class Store extends ChangeNotifier {
 
     // 4. The records, in transactions that read each one again (BB-04).
     CollectionReference<Map<String, dynamic>> col(XlKind k) => _xlRef(id, k);
+    // Deletions go separately, protected (IV-01), after the writes.
     final ops = <(XlKind, String, XlWrite?)>[
       for (final w in a.writes) (w.kind, w.docId, w),
-      for (final (k, d) in del) (k, d, null),
     ];
+    final run = carsRef.doc().id; // this import, for source-key claims
+    // Records that stand for a new row's key but were written before
+    // claims existed (no claim yet), read from the server: they hold the
+    // key as if claimed, so the row is not added twice (IV-02).
+    final legacy = <String, List<String>>{}; // claim path -> record ids
+    try {
+      for (final w in a.writes) {
+        final sk = '${w.data['srcKey'] ?? ''}';
+        if (sk.isEmpty || a.expected[xlRecordKey(w.kind, w.docId)] != null) {
+          continue;
+        }
+        final cpath = xlKeysRef(id).doc(claimIdOf(w.kind, sk)).path;
+        if (legacy.containsKey(cpath)) continue;
+        final q = await serverGet(col(w.kind).where('srcKey', isEqualTo: sk));
+        legacy[cpath] = [for (final d in q.docs) d.id];
+      }
+    } catch (e) {
+      _onError(SyncError('Excel import', e));
+      return stop(
+        'The records were not imported: the server could not be asked '
+        'whether these rows already exist ($e). '
+        '${carSaved.isEmpty ? 'Nothing in the app changed.' : 'Saved before that: ${carSaved.join(', ')}.'}',
+      );
+    }
     final lost = <String>{}; // records left out at save time
     var written = 0, deleted = 0;
     const size = 100;
@@ -1417,7 +1557,47 @@ class Store extends ChangeNotifier {
         final out = <String>{};
         final why = <String>[];
         final snaps = [for (final o in part) await t.get(col(o.$1).doc(o.$2))];
-        var w = 0, d = 0;
+        // Source-key claims (IV-02): the key each write stands for, and
+        // the one an updated record stood for before, with their holders,
+        // all read before any write.
+        final claims = <String, Map<String, dynamic>?>{};
+        final valid = <String, bool>{}; // record path -> stands for its key
+        Future<void> readClaim(XlKind k, String key) async {
+          if (key.isEmpty) return;
+          final c = xlKeysRef(id).doc(claimIdOf(k, key));
+          if (claims.containsKey(c.path)) return;
+          final cs = await t.get(c);
+          final ids = legacy[c.path] ?? const <String>[];
+          claims[c.path] =
+              cs.data() ??
+              (ids.isEmpty
+                  ? null
+                  : {
+                      'kind': k.name,
+                      'key': key,
+                      'record': ids.first,
+                      'also': ids.skip(1).toList(),
+                      'run': 'before-claims',
+                    });
+          for (final m in claimMembers(claims[c.path])) {
+            final r = col(k).doc(m);
+            if (valid.containsKey('${r.path}|$key')) continue;
+            final ms = await t.get(r);
+            valid['${r.path}|$key'] =
+                ms.exists && recordKeyOf(k, ms.data()!) == key;
+          }
+        }
+
+        for (final (j, (k, _, x)) in part.indexed) {
+          await readClaim(k, '${x!.data['srcKey'] ?? ''}');
+          final old = snaps[j].data();
+          if (old != null) await readClaim(k, recordKeyOf(k, old));
+        }
+        Set<String> holders(XlKind k, String key, String cpath) => {
+          for (final m in claimMembers(claims[cpath]))
+            if (valid['${col(k).doc(m).path}|$key'] ?? false) m,
+        };
+        var w = 0;
         for (final (j, (k, docId, x)) in part.indexed) {
           final key = xlRecordKey(k, docId);
           final exp = a.expected[key];
@@ -1425,41 +1605,79 @@ class Store extends ChangeNotifier {
           final still = exp == null
               ? !s.exists
               : s.exists && _sameMap(s.data()!, exp);
-          final dep = x?.deps.where(
+          final dep = x!.deps.where(
             (k) => before.contains(k) || out.contains(k),
           );
-          if (!still || (dep?.isNotEmpty ?? false)) {
-            out.add(key);
-            why.add(
-              '${xlSheet[k]} ${x?.data['no'] ?? ''} '
-                      '${x?.data['item'] ?? x?.data['title'] ?? docId}: '
-                      '${!still ? 'changed while importing, after the check; '
-                                'run it again' : 'a record it links to was left out'}'
-                  .replaceAll(RegExp(r'\s+'), ' '),
+          final label =
+              '${xlSheet[k]} ${x.data['no'] ?? ''} '
+              '${x.data['item'] ?? x.data['title'] ?? docId}';
+          String? reason = !still
+              ? 'changed while importing, after the check; run it again'
+              : dep.isNotEmpty
+              ? 'a record it links to was left out'
+              : null;
+          // The claim on the key this record will stand for.
+          final sk = '${x.data['srcKey'] ?? ''}';
+          final cpath = xlKeysRef(id).doc(claimIdOf(k, sk)).path;
+          ClaimStep step = const ClaimKeep();
+          if (reason == null && sk.isNotEmpty) {
+            step = claimFor(
+              k: k,
+              key: sk,
+              docId: docId,
+              run: run,
+              isNew: exp == null,
+              separate: x.separate,
+              claim: claims[cpath],
+              valid: holders(k, sk, cpath),
             );
+            if (step is ClaimTaken) {
+              reason =
+                  'this row was imported meanwhile (another device or run '
+                  'holds its source key), so it is not added twice; run the '
+                  'preview again';
+            }
+          }
+          if (reason != null) {
+            out.add(key);
+            why.add('$label: $reason'.replaceAll(RegExp(r'\s+'), ' '));
             continue;
           }
-          if (x == null) {
-            t.delete(col(k).doc(docId));
-            d++;
+          final data = {
+            ...clean(x.data),
+            'xl': x.data['xl'], // nulls kept: "Excel had no value"
+          };
+          if (exp == null) {
+            t.set(col(k).doc(docId), data); // new: checked not to exist
           } else {
-            final data = {
-              ...clean(x.data),
-              'xl': x.data['xl'], // nulls kept: "Excel had no value"
-            };
-            if (exp == null) {
-              t.set(col(k).doc(docId), data); // new: checked not to exist
-            } else {
-              // An existing record: only the sheet's fields are touched.
-              t.update(col(k).doc(docId), {
-                ...data,
-                for (final f in x.clear) f: FieldValue.delete(),
-              });
+            // An existing record: only the sheet's fields are touched.
+            t.update(col(k).doc(docId), {
+              ...data,
+              for (final f in x.clear) f: FieldValue.delete(),
+            });
+          }
+          w++;
+          if (step case ClaimSet(:final data)) {
+            claims[cpath] = data;
+            valid['${col(k).doc(docId).path}|$sk'] = true;
+            t.set(db.doc(cpath), data);
+          }
+          // Renumbered: the key it stood for before is released, and its
+          // other holders keep it.
+          final was = s.exists ? recordKeyOf(k, s.data()!) : '';
+          if (was.isNotEmpty && was != sk) {
+            final wpath = xlKeysRef(id).doc(claimIdOf(k, was)).path;
+            final c = claims[wpath];
+            if (c != null && claimMembers(c).contains(docId)) {
+              final next = claimWithout(c, docId, holders(k, was, wpath));
+              claims[wpath] = next;
+              next == null
+                  ? t.delete(db.doc(wpath))
+                  : t.set(db.doc(wpath), next);
             }
-            w++;
           }
         }
-        return (out, why, w, d);
+        return (out, why, w, 0);
       });
       final (s, err) = await settle(
         f.then((r) {
@@ -1516,6 +1734,43 @@ class Store extends ChangeNotifier {
         break;
       }
     }
+    // 5. The deletions you ticked, protected against links made meanwhile
+    // on another device (IV-01): only once the writes are confirmed.
+    if (del.isNotEmpty && state != SyncState.confirmed) {
+      skipped.add(
+        '${del.length} deletion(s) not done: the import stopped before them',
+      );
+    } else if (del.isNotEmpty) {
+      final r = await protectedDelete(
+        [
+          for (final (k, d) in del)
+            DelTarget(
+              ref: col(k).doc(d),
+              key: refKey(k, id, d),
+              label: _goneLabel(plan, k, d),
+              xl: k,
+              car: id,
+              keep: (now) {
+                final exp = a.expected[xlRecordKey(k, d)];
+                return exp == null || _sameMap(now, exp)
+                    ? const []
+                    : ['changed since the preview, run it again'];
+              },
+            ),
+        ],
+        of: 'import-delete',
+        what: 'Excel import of ${p.fileName}: deleting rows you ticked',
+      );
+      deleted += r.deleted.length;
+      keptLinked += r.kept.where((x) => x.contains('used by')).length;
+      for (final k in r.kept) {
+        skipped.add('Kept: $k');
+      }
+      if (r.state != SyncState.confirmed) {
+        state = r.state;
+        skipped.add('Deleting the rows you ticked: ${r.message}');
+      }
+    }
     final rates = written + deleted == 0 && a.writes.isNotEmpty
         ? 0
         : addMissingRates(p.rates);
@@ -1553,6 +1808,17 @@ class Store extends ChangeNotifier {
         SyncState.failed => ImportRun.failed,
       },
     );
+  }
+
+  /// A row gone from the sheet, by its No and name, for messages.
+  static String _goneLabel(ReimportPlan plan, XlKind k, String d) {
+    final app =
+        plan.rows.where((r) => r.kind == k && r.docId == d).firstOrNull?.app ??
+        const {};
+    return '${xlSheet[k]} ${app['no'] ?? ''} '
+            '${app['item'] ?? app['title'] ?? d}'
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
   }
 
   void _notice(String text) {
@@ -1716,12 +1982,36 @@ class Store extends ChangeNotifier {
   Future<SyncState> addItems(
     List<Map<String, dynamic>> rows, {
     String log = '',
-  }) {
+  }) async {
     final car = '${rows.isEmpty ? '' : rows.first['costCar'] ?? ''}';
-    final s = _commit([
-      for (final r in rows) (b) => b.set(itemsRef.doc(), clean(r)),
-    ], what: 'New parts');
-    if (log.isNotEmpty && car.isNotEmpty) {
+    final keys = {for (final r in rows) ...outgoingLinks('item', '', r).keys};
+    SyncState s;
+    if (keys.isEmpty) {
+      s = await _commit([
+        for (final r in rows) (b) => b.set(itemsRef.doc(), clean(r)),
+      ], what: 'New parts');
+    } else {
+      // Made from a purchase: the purchase is checked on the server in the
+      // same transaction (IV-01, strict offline linking).
+      final r = await _linkResult(
+        '',
+        db.runTransaction((t) async {
+          final p = await guardTargets(t, keys);
+          if (p.isNotEmpty) return p;
+          for (final r in rows) {
+            t.set(itemsRef.doc(), clean(r));
+          }
+          return const <String>[];
+        }),
+        'New parts',
+      );
+      if (!r.ok) {
+        _onError(SyncError('New parts', r.message));
+        return SyncState.failed;
+      }
+      s = r.pending ? SyncState.pending : SyncState.confirmed;
+    }
+    if (s != SyncState.failed && log.isNotEmpty && car.isNotEmpty) {
       logChange(car, log, group: 'Inventory');
     }
     return s;
@@ -1736,23 +2026,27 @@ class Store extends ChangeNotifier {
           .catchError(_onError);
 
   /// Links [i] to a purchase ('' unlinks). Only the link fields change.
-  void linkItemToCost(
+  /// A new link is checked on the server first (IV-01).
+  Future<LinkSave> linkItemToCost(
     Item i,
     String car,
     String cost, {
     double? unitCost,
     String pb = '',
-  }) {
-    itemsRef
-        .doc(i.id)
-        .update({
-          'costCar': car,
-          'cost': cost,
-          'unitCost': unitCost ?? FieldValue.delete(),
-          'pb': pb,
-        })
-        .catchError(_onError);
-  }
+  }) => saveLinked(
+    itemsRef.doc(i.id),
+    {
+      'costCar': car,
+      'cost': cost,
+      'unitCost': unitCost ?? FieldValue.delete(),
+      'pb': pb,
+    },
+    kind: 'item',
+    car: '',
+    before: i.toMap(),
+    update: true,
+    what: 'Linking ${i.name}',
+  );
 
   /// Fits [i] into build sheet position [slot] of [car]: the item becomes
   /// Fitted on that car and the position lists it, in one batch.
@@ -1865,6 +2159,7 @@ class Store extends ChangeNotifier {
       futures.add(
         db
             .runTransaction((t) async {
+              await onCopyChunk?.call(n);
               final have = <String>[];
               for (final id in part) {
                 if ((await t.get(col.doc(id))).exists) have.add(id);
@@ -2126,10 +2421,81 @@ class Store extends ChangeNotifier {
         kept.add('${l.name}: ${why.toSet().join(', ')}');
       }
     }
-    final state = await _commit([
-      for (final id in del) (b) => b.delete(libraryRef.doc(id)),
-    ], what: 'Undo the document copy');
-    if (state != SyncState.failed) {
+    // Deleting is checked on the server, in transactions, against edits,
+    // second cars, evidence and job links made on other devices (IV-05).
+    // Where no snapshot can show a copy is untouched, the old car record
+    // is read from the server and the copy is kept if it differs.
+    final serverOld = <String, Map<String, dynamic>>{};
+    final legacyCars = {
+      for (final id in del)
+        if (lib[id]!.legacy.split('/').length == 4)
+          lib[id]!.legacy.split('/')[1],
+    };
+    try {
+      for (final c in legacyCars) {
+        for (final d in (await serverGet(docsRef(c))).docs) {
+          serverOld['$c/${d.id}'] = d.data();
+        }
+      }
+    } catch (e) {
+      if (del.isNotEmpty) {
+        return (
+          SyncState.failed,
+          [
+            ...kept,
+            'Nothing was undone: this needs a connection, to check the '
+                'copies on the server ($e)',
+          ],
+        );
+      }
+    }
+    final r = await protectedDelete(
+      [
+        for (final id in del)
+          DelTarget(
+            ref: libraryRef.doc(id),
+            key: libKey(id),
+            label: lib[id]!.name,
+            keep: (now) {
+              final legacy = '${now['legacy'] ?? ''}';
+              final cs = [for (final c in (now['cars'] as List?) ?? []) '$c'];
+              final lc = legacy.split('/').length == 4
+                  ? legacy.split('/')[1]
+                  : '';
+              final old = serverOld['$lc/$id'];
+              final snap =
+                  m.snap[id] ??
+                  (old == null
+                      ? null
+                      : {
+                          ...old,
+                          'cars': [lc],
+                          'legacy': legacy,
+                        });
+              return [
+                if (!legacy.startsWith('garage/')) 'not a copy',
+                if (old == null)
+                  'the old car record is gone, so this is the only one',
+                if (cs.length != 1 || (car.isNotEmpty && cs.first != car))
+                  'linked to another car',
+                if (snap == null || !_sameMap(snap, now))
+                  'edited since the copy',
+              ];
+            },
+          ),
+      ],
+      of: 'undo-doc-copy',
+      what: 'Undo the document copy',
+    );
+    kept.addAll(r.kept);
+    if (r.state == SyncState.failed && r.nothingDeleted && del.isNotEmpty) {
+      return (
+        SyncState.failed,
+        [...kept, if (r.kept.isEmpty) 'Nothing was undone: ${r.error}'],
+      );
+    }
+    final state = r.state;
+    if (state != SyncState.failed || !r.nothingDeleted) {
       migrationsRef
           .doc(m.id)
           .update({
@@ -2224,6 +2590,7 @@ class Store extends ChangeNotifier {
     DocumentReference<Map<String, dynamic>> log,
     List<void Function(WriteBatch)> ops, {
     required String what,
+    void Function(bool ok)? onBatch,
   }) async {
     final futures = <Future<bool>>[];
     Object? firstErr;
@@ -2238,14 +2605,21 @@ class Store extends ChangeNotifier {
       final n = i;
       futures.add(
         commitBatch(b, n).then(
-          (_) => true,
+          (_) {
+            onBatch?.call(true);
+            return true;
+          },
           onError: (Object e) {
+            onBatch?.call(false);
             firstErr ??= e;
+            // The batch error itself is reported below; a failure to note
+            // it in the log (e.g. the log was rejected too) must not hide
+            // it, so it is not reported on its own.
             log
                 .update({
                   'failed': FieldValue.arrayUnion([n]),
                 })
-                .catchError(_onError);
+                .then((_) {}, onError: (_) {});
             return false;
           },
         ),

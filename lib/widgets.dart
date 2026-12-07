@@ -20,6 +20,20 @@ Future<T?> openPage<T>(BuildContext context, Widget page) {
 void snack(BuildContext context, String t) =>
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
 
+/// Shows why a save that adds a link was refused (strict offline linking,
+/// v0.22.2) and returns false then: the editor stays open, so nothing the
+/// owner typed is lost. True when saved or sent.
+bool linkSaved(BuildContext context, LinkSave r) {
+  if (!r.ok) {
+    snack(context, r.message);
+    return false;
+  }
+  if (r.pending) {
+    snack(context, 'Sent; the server has not confirmed it yet.');
+  }
+  return true;
+}
+
 Future<bool> confirm(
   BuildContext context,
   String title,

@@ -131,7 +131,9 @@ class MaintReviewPage extends StatelessWidget {
                   onPressed: () async {
                     final (s, why) = await st.undoMoveDone(car.id, m, x);
                     if (!context.mounted) return;
-                    if (why.isEmpty || s == SyncState.failed) {
+                    if (s == SyncState.failed && why.isNotEmpty) {
+                      snack(context, 'Undo: ${why.join(', ')}.');
+                    } else if (why.isEmpty || s == SyncState.failed) {
                       done(s, 'Undo');
                     } else {
                       snack(

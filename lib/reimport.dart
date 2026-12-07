@@ -20,6 +20,8 @@
 // Fields a sheet does not own (links set in the app, deals, notes) are
 // never written. Rows gone from the sheet are listed, not deleted.
 
+import 'protect.dart';
+
 enum XlKind { budget, cost, maint, job }
 
 const xlSheet = {
@@ -517,12 +519,17 @@ class XlWrite {
   /// budget line, a job line's costs), as written. Links carried over from
   /// the app are not in it (audit BB-03).
   final Set<String> deps;
+
+  /// A row you said is a different record (an uncertain row added as new):
+  /// it may share its source key with the records offered (IV-02).
+  final bool separate;
   const XlWrite(
     this.kind,
     this.docId,
     this.data, [
     this.clear = const [],
     this.deps = const {},
+    this.separate = false,
   ]);
 }
 
@@ -687,7 +694,7 @@ ImportApply importApply(
       skip(r, 'another row already updates the same record', w.docId);
       return null;
     }
-    return XlWrite(w.kind, w.docId, d, w.clear, deps);
+    return XlWrite(w.kind, w.docId, d, w.clear, deps, w.separate);
   }
 
   void held(RowPlan r, List<String> notes) {
@@ -720,7 +727,11 @@ ImportApply importApply(
         if (choices.addAsNew.contains(r.rowId) && newId != null) {
           final id = newId();
           redirect[r.docId] = id;
-          if (resolve(r, XlWrite(r.kind, id, fresh(r))) case final w?) {
+          if (resolve(
+                r,
+                XlWrite(r.kind, id, fresh(r), const [], const {}, true),
+              )
+              case final w?) {
             writes.add(w);
             expected[xlRecordKey(r.kind, id)] = null;
           } else {
@@ -1034,64 +1045,25 @@ Map<String, List<String>> incomingLinks({
   Iterable<Map<String, dynamic>> shelf = const [],
   Iterable<Map<String, dynamic>> library = const [],
 }) {
-  final out = <String, List<String>>{};
-  void add(XlKind k, String car, Object? id, String what) {
-    final s = '${id ?? ''}';
-    if (car.isEmpty || s.isEmpty) return;
-    out.putIfAbsent(refKey(k, car, s), () => []).add(what);
-  }
-
-  for (final MapEntry(key: car, value: l) in costs.entries) {
-    for (final c in l) {
-      add(XlKind.budget, car, c['budget'], 'a cost');
-    }
-  }
-  for (final MapEntry(key: car, value: l) in wishes.entries) {
-    for (final w in l) {
-      add(XlKind.budget, car, w['budget'], 'planned work');
-      add(XlKind.job, car, w['job'], 'planned work');
-    }
-  }
-  for (final MapEntry(key: car, value: l) in jobs.entries) {
-    for (final j in l) {
-      for (final ln in (j['lines'] as List?) ?? const []) {
-        if (ln is Map) {
-          for (final id in (ln['costIds'] as List?) ?? const []) {
-            add(XlKind.cost, car, id, 'a Work done line');
-          }
-        }
-      }
-      for (final id in (j['maint'] as List?) ?? const []) {
-        add(XlKind.maint, car, id, 'a Work done record');
-      }
-    }
-  }
-  for (final MapEntry(key: car, value: l) in maint.entries) {
-    for (final m in l) {
-      for (final d in (m['doneMoved'] as List?) ?? const []) {
-        final t = '$d';
-        final i = t.lastIndexOf('→');
-        if (i >= 0) {
-          add(XlKind.job, car, t.substring(i + 1), 'a maintenance tick');
-        }
-      }
-    }
-  }
-  for (final x in items) {
-    add(XlKind.cost, '${x['costCar'] ?? ''}', x['cost'], 'an inventory part');
-  }
-  for (final x in shelf) {
-    add(XlKind.cost, '${x['costCar'] ?? ''}', x['cost'], 'a shelf item');
-  }
-  for (final l in library) {
-    final cs = [for (final c in (l['cars'] as List?) ?? const []) '$c'];
-    for (final car in cs.isEmpty ? carIds : cs) {
-      for (final id in (l['jobs'] as List?) ?? const []) {
-        add(XlKind.job, car, id, 'a library document');
-      }
-    }
-  }
-  return out;
+  // Built from the same per-record list the link guard uses (v0.22.2).
+  final all = incomingAll([
+    for (final MapEntry(key: car, value: l) in costs.entries)
+      for (final d in l) ('cost', car, '', d),
+    for (final MapEntry(key: car, value: l) in wishes.entries)
+      for (final d in l) ('wish', car, '', d),
+    for (final MapEntry(key: car, value: l) in jobs.entries)
+      for (final d in l) ('job', car, '', d),
+    for (final MapEntry(key: car, value: l) in maint.entries)
+      for (final d in l) ('maint', car, '', d),
+    for (final d in items) ('item', '', '', d),
+    for (final d in shelf) ('shelf', '', '', d),
+    for (final d in library) ('library', '', '', d),
+  ], carIds: carIds);
+  // Excel-owned targets only, as before.
+  return {
+    for (final MapEntry(:key, :value) in all.entries)
+      if (!key.startsWith('library:')) key: [for (final f in value) f.what],
+  };
 }
 
 /// Records whose deletion would break a link: costs used by a job line,
