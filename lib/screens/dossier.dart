@@ -261,13 +261,6 @@ class IdPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
-    final prog = restorationProgress(
-      car,
-      st.wishOf(car.id),
-      st.budgetOf(car.id),
-      st.costsOf(car.id),
-      st.money,
-    );
     final brand = Logos.forCar(car.logo, car.make);
     final model = car.model.isNotEmpty ? car.model : car.name;
     final body = _now('Body');
@@ -376,24 +369,9 @@ class IdPanel extends StatelessWidget {
         ],
         const SizedBox(height: 10),
         Text(
-          progressText(prog),
-          style: TextStyle(
-            color: prog.total == 0 ? PL.muted : null,
-            fontSize: 13.5,
-          ),
+          outstandingText(st.wishOf(car.id)),
+          style: const TextStyle(fontSize: 13.5),
         ),
-        if (prog.total > 0) ...[
-          const SizedBox(height: 5),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(3),
-            child: LinearProgressIndicator(
-              value: prog.frac,
-              minHeight: 5,
-              color: PL.green,
-              backgroundColor: PL.border,
-            ),
-          ),
-        ],
       ],
     );
     return Container(
@@ -730,19 +708,6 @@ class _ProgressCard extends StatelessWidget {
     final st = StoreScope.of(context);
     final wishes = st.wishOf(car.id);
     final notes = st.notesOf(car.id);
-    final overall = restorationProgress(
-      car,
-      wishes,
-      st.budgetOf(car.id),
-      st.costsOf(car.id),
-      st.money,
-    );
-    final areas = areaProgress(
-      wishes,
-      st.budgetOf(car.id),
-      st.costsOf(car.id),
-      st.money,
-    );
     final docs = documentation(st.buildOf(car.id), st.photosOf(car.id));
     final work = openWork(wishes, notes);
     final missing = missingInfo(car, st.buildOf(car.id), notes);
@@ -753,19 +718,22 @@ class _ProgressCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _head('RESTORATION PROGRESS'),
+            _head('VEHICLE STATUS'),
             Text(
-              progressText(overall),
+              car.condition.isEmpty
+                  ? 'Not set (Edit car › Condition)'
+                  : car.condition,
               style: TextStyle(
-                color: overall.total == 0 ? PL.muted : PL.text,
+                color: car.condition.isEmpty ? PL.muted : PL.text,
                 fontSize: 15,
               ),
             ),
+            const SizedBox(height: 4),
+            Text(
+              outstandingText(wishes),
+              style: const TextStyle(color: PL.muted),
+            ),
             const SizedBox(height: 8),
-            if (overall.total > 0) ...[
-              _bar('All planned work', overall, PL.green),
-              for (final e in areas.entries) _bar(e.key, e.value, PL.green),
-            ],
             const Divider(height: 22),
             _head('OUTSTANDING WORK'),
             InkWell(
