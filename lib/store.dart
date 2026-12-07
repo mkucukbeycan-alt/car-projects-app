@@ -670,6 +670,44 @@ class Store extends ChangeNotifier {
     return s;
   }
 
+  /// Starts a restoration project (ADR-11): one package marked as a
+  /// project, with [milestones] (title, days) as its tasks. One batch.
+  Future<SyncState> startProject(
+    String car,
+    String name,
+    List<(String, double?)> milestones,
+  ) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final p = wishRef(car).doc();
+    final s = _commit([
+      (b) => b.set(p, {
+        'title': name,
+        'must': true,
+        'status': 'In progress',
+        'project': true,
+        'from': 'Project',
+        'ord': now,
+      }),
+      for (var i = 0; i < milestones.length; i++)
+        (b) => b.set(wishRef(car).doc(), {
+          'title': milestones[i].$1,
+          'must': true,
+          'status': 'Planned',
+          'parent': p.id,
+          'effort': ?milestones[i].$2,
+          'from': 'Project',
+          'ord': now + i + 1,
+        }),
+    ], what: 'Starting $name');
+    logChange(
+      car,
+      'Wishlist: restoration project $name started with '
+      '${milestones.length} milestones',
+      group: 'Wishlist',
+    );
+    return s;
+  }
+
   void setWishStatus(String car, WishItem w, String status) {
     wishRef(car).doc(w.id).update({'status': status}).catchError(_onError);
     if (w.status != status) {

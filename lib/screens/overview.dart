@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../calc.dart';
 import '../format.dart';
+import 'project.dart' show projectBar;
 import '../models.dart';
 import '../net_photo.dart';
 import '../plan.dart';
@@ -125,9 +126,16 @@ class _CarOverviewState extends State<CarOverview> {
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Text(
-            outstandingText(st.wishOf(car.id)),
-            style: const TextStyle(fontSize: 12, color: PL.muted),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ?projectBar(st.wishOf(car.id), height: 10),
+              const SizedBox(height: 6),
+              Text(
+                outstandingText(st.wishOf(car.id)),
+                style: const TextStyle(fontSize: 12, color: PL.muted),
+              ),
+            ],
           ),
         ),
         const SectionTitle('Catalogue'),

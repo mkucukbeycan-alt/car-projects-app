@@ -434,7 +434,7 @@ Each phase is reviewed (ChatGPT and Gemini) and merged before the next starts.
 - "Coolant System Yenileme" shown as a package with the water pump, thermostat and hose tasks under it.
 - Nothing is lost.
 
-### Phase 7b: progress against a defined project (UAT-PROG-01, ADR-11) (approval needed; after Phase 5b)
+### Phase 7b: progress against a defined project (UAT-PROG-01, ADR-11) (milestones given 16:14Z, built in v0.18.0)
 
 **Scope**
 - `project` flag and milestone `weight` on planned work.
@@ -464,4 +464,4 @@ Each phase is reviewed (ChatGPT and Gemini) and merged before the next starts.
 2. **Phase 2 onwards:** approve the plan as a whole, or phase by phase?
 3. **Work packages and progress (ADR-10):** count the children of a package instead of the package itself? Recommended: yes.
 4. **Deleting a car (ADR-9):** keep documents linked only to that car as general documents? Recommended: yes, asked in the delete dialog.
-5. **Restoration projects (ADR-11):** define one for the Mustang now (milestones?), none for the Porsche? Weights wanted, or equal milestones?
+5. **Restoration projects (ADR-11):** answered 7 Dec 2026. Weighted by effort in days; Mustang milestones: current V6 30, ignition 5, battery tray 1, lower ball joints 1, alignment 2, exterior trim 5 (44 days). No project for the Porsche.

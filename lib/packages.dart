@@ -160,3 +160,82 @@ const _mergeFields = ['mergedInto', 'merged', 'prevStatus', 'keepBefore'];
   d['status'] = '${drop.data['prevStatus'] ?? 'Open'}';
   return (keep, d);
 }
+
+// ---------------- restoration projects (ADR-11, Phase 7b) ----------------
+
+/// How far a restoration project is, by effort: each milestone counts with
+/// its estimated days (1 when not estimated), so three months of paint
+/// outweigh five minutes of trim.
+class ProjectProgress {
+  final WishItem project;
+  final double done; // days of Done milestones
+  final double total; // days of all counted milestones
+  final int doneCount, count;
+  const ProjectProgress(
+    this.project,
+    this.done,
+    this.total,
+    this.doneCount,
+    this.count,
+  );
+  double get frac => total == 0 ? 0 : done / total;
+  bool get completed => project.status == 'Done';
+}
+
+/// Days a milestone weighs.
+double effortOf(WishItem w) => (w.effort ?? 0) > 0 ? w.effort! : 1;
+
+/// Milestones that count: tasks of the project that are not merged,
+/// dropped or nice-to-have.
+List<WishItem> milestonesOf(WishItem project, List<WishItem> wishes) => [
+  for (final k in childrenOf(wishes)[project.id] ?? const <WishItem>[])
+    if (!k.merged && k.status != 'Dropped' && k.must) k,
+];
+
+/// The car's restoration project: the open one, or else the latest
+/// completed one. Null when the owner has defined none (then no
+/// percentage is shown anywhere).
+ProjectProgress? carProject(List<WishItem> wishes) {
+  final projects = [
+    for (final w in wishes)
+      if (w.project && !w.merged && w.status != 'Dropped') w,
+  ]..sort((a, b) => b.ord.compareTo(a.ord));
+  if (projects.isEmpty) return null;
+  final p = projects.firstWhere((w) => w.active, orElse: () => projects.first);
+  var done = 0.0, total = 0.0;
+  var dn = 0;
+  final ms = milestonesOf(p, wishes);
+  for (final m in ms) {
+    total += effortOf(m);
+    if (m.status == 'Done') {
+      done += effortOf(m);
+      dn++;
+    }
+  }
+  return ProjectProgress(p, done, total, dn, ms.length);
+}
+
+/// Reads milestone lines such as "Complete current V6 30 days",
+/// "Wheel alignment 2 d", "Trim 4 hours" (8 hours = 1 day). A line
+/// without a number gets no estimate.
+List<(String, double?)> parseMilestones(String text) {
+  final re = RegExp(
+    r'^(.*?)[\s:–-]+(\d+(?:[.,]\d+)?)\s*(days?|d|gün|hours?|hrs?|h|saat)?\s*$',
+    caseSensitive: false,
+  );
+  final out = <(String, double?)>[];
+  for (final raw in text.split('\n')) {
+    final line = raw.trim().replaceFirst(RegExp(r'^([-•*]\s*|\d+[.)]\s+)'), '');
+    if (line.isEmpty) continue;
+    final m = re.firstMatch(line);
+    if (m == null || m.group(1)!.trim().isEmpty) {
+      out.add((line, null));
+      continue;
+    }
+    var n = double.parse(m.group(2)!.replaceAll(',', '.'));
+    final unit = (m.group(3) ?? '').toLowerCase();
+    if (unit.startsWith('h') || unit == 'saat') n = n / 8;
+    out.add((m.group(1)!.trim(), n));
+  }
+  return out;
+}

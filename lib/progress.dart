@@ -162,6 +162,16 @@ String progressText(Progress p) => p.total == 0
     : '${p.done} of ${p.total} planned jobs completed — '
           '${(p.frac * 100).round()}%';
 
+/// The owner-defined restoration project, by effort (ADR-11).
+String projectText(ProjectProgress p) {
+  String d(double x) =>
+      x == x.roundToDouble() ? x.toStringAsFixed(0) : x.toStringAsFixed(1);
+  if (p.completed) return '${p.project.title}: completed';
+  if (p.total == 0) return '${p.project.title}: no milestones yet';
+  final pct = (p.frac * 100).floor();
+  return '${p.project.title}: ${d(p.done)} of ${d(p.total)} days done — $pct%';
+}
+
 /// Interim (UAT 7 Dec): what the cars show instead of a percentage until
 /// progress is measured against a defined project scope (ADR-11). Counts
 /// active planned-work items only; Done, Dropped and the Work done history

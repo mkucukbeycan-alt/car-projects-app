@@ -10,6 +10,7 @@ import '../bay_picture.dart';
 import '../brand.dart';
 import '../format.dart';
 import '../logos.dart';
+import 'project.dart' show projectBar;
 import '../models.dart';
 import '../photos.dart';
 import '../progress.dart';
@@ -676,6 +677,7 @@ class SpecPlaque extends StatelessWidget {
                 ),
               if (car.km != null) Text('${nf(car.km)} km', style: meta),
               const SizedBox(height: 7),
+              ?projectBar(st.wishOf(car.id), size: 11.5),
               Text(
                 outstandingText(st.wishOf(car.id)),
                 maxLines: 2,
