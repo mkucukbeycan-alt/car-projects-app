@@ -586,13 +586,6 @@ class SpecPlaque extends StatelessWidget {
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final brand = Logos.forCar(car.logo, car.make);
-    final prog = restorationProgress(
-      car,
-      st.wishOf(car.id),
-      st.budgetOf(car.id),
-      st.costsOf(car.id),
-      st.money,
-    );
     final name = car.name.isNotEmpty
         ? car.name
         : [car.make, car.model].where((x) => x.isNotEmpty).join(' ');
@@ -684,32 +677,11 @@ class SpecPlaque extends StatelessWidget {
               if (car.km != null) Text('${nf(car.km)} km', style: meta),
               const SizedBox(height: 7),
               Text(
-                progressText(prog),
+                outstandingText(st.wishOf(car.id)),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: prog.total == 0 ? GC.meta : GC.text,
-                  fontSize: 11.5,
-                ),
+                style: const TextStyle(color: GC.text, fontSize: 11.5),
               ),
-              if (prog.total > 0) ...[
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    Expanded(
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(3),
-                        child: LinearProgressIndicator(
-                          value: prog.frac,
-                          minHeight: 5,
-                          color: GC.green,
-                          backgroundColor: const Color(0xFF4A4D52),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
               const Divider(height: 12, color: Color(0xFF45484E)),
               Row(
                 children: [

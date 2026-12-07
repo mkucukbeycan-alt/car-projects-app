@@ -57,6 +57,25 @@ void main() {
     expect(q['Budget lines on more than one planned-work item'], 1);
   });
 
+  test('outstanding work counts active items, must and nice apart', () {
+    WishItem m(String id, String st, bool must) =>
+        WishItem(id, {'title': id, 'status': st, 'must': must});
+    expect(
+      outstandingText([
+        m('a', 'Open', true),
+        m('b', 'In progress', true),
+        m('c', 'Planned', false),
+        m('d', 'Done', true),
+        m('e', 'Dropped', false),
+      ]),
+      '2 must do · 1 nice to have · 1 in progress',
+    );
+    expect(
+      outstandingText([m('d', 'Done', true)]),
+      'No outstanding work recorded',
+    );
+  });
+
   RowPlan row(
     RowStatus s, {
     Map<String, dynamic> excel = const {},

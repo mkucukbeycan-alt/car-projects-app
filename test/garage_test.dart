@@ -113,7 +113,8 @@ void main() {
     expect(find.text('4WD'), findsOneWidget); // factory shown
     await t.tap(find.text('Close'));
     await t.pumpAndSettle();
-    expect(find.textContaining('planned jobs completed — 50%'), findsOneWidget);
+    expect(find.text('1 must do'), findsOneWidget); // no percentage (UAT)
+    expect(find.textContaining('%'), findsNothing);
     expect(find.text('P01'), findsOneWidget);
     expect(find.text('P03'), findsOneWidget);
     expect(find.text('Park a car'), findsOneWidget);
@@ -246,7 +247,7 @@ void main() {
     final st = _store();
     await _show(t, st, const CarPage(carId: 'c1'));
     expect(t.takeException(), isNull);
-    expect(find.text('1 of 2 planned jobs completed — 50%'), findsOneWidget);
+    expect(find.text('1 must do'), findsOneWidget);
     expect(find.text('SPEC · 1 CHANGED'), findsOneWidget);
     for (final tab in ['Parts (3)', 'Photos (2)', 'Log', 'Money']) {
       await t.tap(find.text(tab));

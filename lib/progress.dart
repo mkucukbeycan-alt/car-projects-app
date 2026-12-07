@@ -163,6 +163,29 @@ String progressText(Progress p) => p.total == 0
     : '${p.done} of ${p.total} planned jobs completed — '
           '${(p.frac * 100).round()}%';
 
+/// Interim (UAT 7 Dec): what the cars show instead of a percentage until
+/// progress is measured against a defined project scope (ADR-11). Counts
+/// active planned-work items only; Done, Dropped and the Work done history
+/// are not outstanding work.
+String outstandingText(List<WishItem> wishes) {
+  var must = 0, nice = 0, going = 0;
+  for (final w in wishes) {
+    if (!w.active) continue;
+    if (w.status == 'In progress') going++;
+    if (w.must) {
+      must++;
+    } else {
+      nice++;
+    }
+  }
+  if (must + nice == 0) return 'No outstanding work recorded';
+  return [
+    '$must must do',
+    if (nice > 0) '$nice nice to have',
+    if (going > 0) '$going in progress',
+  ].join(' · ');
+}
+
 /// Outstanding actionable work: open and planned wishlist items and open
 /// notes marked as a task. Questions, diagnostics and missing information
 /// are not work.

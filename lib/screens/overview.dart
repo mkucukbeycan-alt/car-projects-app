@@ -66,13 +66,6 @@ class _CarOverviewState extends State<CarOverview> {
       ..sort((a, b) => b.when.compareTo(a.when));
     final before = photos.where((p) => p.role == 'Before').lastOrNull;
     final after = photos.where((p) => p.role == 'After').firstOrNull;
-    final prog = restorationProgress(
-      car,
-      st.wishOf(car.id),
-      st.budgetOf(car.id),
-      st.costsOf(car.id),
-      m,
-    );
     return ListView(
       padding: const EdgeInsets.only(bottom: 96),
       children: [
@@ -123,37 +116,20 @@ class _CarOverviewState extends State<CarOverview> {
           ),
         ),
         SpecCard(car: car),
-        if (prog.total > 0) ...[
-          SectionTitle(
-            'Progress',
-            trailing: TextButton(
-              onPressed: () => widget.onOpen(CarSection.plan),
-              child: const Text('To do'),
-            ),
+        SectionTitle(
+          'Outstanding work',
+          trailing: TextButton(
+            onPressed: () => widget.onOpen(CarSection.plan),
+            child: const Text('To do'),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: LinearProgressIndicator(
-                    value: prog.frac,
-                    minHeight: 10,
-                    color: PL.green,
-                    backgroundColor: PL.border,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  progressText(prog),
-                  style: const TextStyle(fontSize: 12, color: PL.muted),
-                ),
-              ],
-            ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Text(
+            outstandingText(st.wishOf(car.id)),
+            style: const TextStyle(fontSize: 12, color: PL.muted),
           ),
-        ],
+        ),
         const SectionTitle('Catalogue'),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
