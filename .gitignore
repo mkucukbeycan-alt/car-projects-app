@@ -51,3 +51,4 @@ app.*.map.json
 android/key.properties
 android/release.jks
 *.jks
+packages/garage_money/pubspec.lock
