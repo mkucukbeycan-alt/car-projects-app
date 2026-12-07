@@ -13,6 +13,9 @@ import '../photos.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'docs.dart' show openDoc;
+import 'evidence.dart';
+import 'library.dart' show openLibraryItem;
 import 'part_record.dart';
 
 /// The card on the overview. Tap to edit.
@@ -188,18 +191,23 @@ class _SheetView extends StatelessWidget {
 class _LineCtl {
   final TextEditingController key, factory, now, note;
   String tarih;
+  List<String> parts, evidence;
   _LineCtl(SpecLine l)
     : key = TextEditingController(text: l.key),
       factory = TextEditingController(text: l.factory),
       now = TextEditingController(text: l.now),
       note = TextEditingController(text: l.note),
-      tarih = l.tarih;
+      tarih = l.tarih,
+      parts = [...l.parts],
+      evidence = [...l.evidence];
   Map<String, dynamic> toMap() => {
     'key': key.text.trim(),
     'factory': factory.text.trim(),
     'now': now.text.trim(),
     'tarih': now.text.trim().isEmpty ? '' : tarih,
     'note': note.text.trim(),
+    if (parts.isNotEmpty) 'parts': parts,
+    if (evidence.isNotEmpty) 'evidence': evidence,
   };
 
   void dispose() {
@@ -294,18 +302,24 @@ class _SpecEditorState extends State<SpecEditor> {
         bytes,
         pdf: pdf,
       );
-      if (mounted) {
-        setState(() {
-          sheets.add(
-            SpecSheet({
-              'url': url,
-              'thumb': thumb,
-              'mime': pdf ? 'application/pdf' : 'image/jpeg',
-            }),
-          );
-          uploading = false;
-        });
-      }
+      // Stored once, as a Document of kind "Spec sheet" (ADR-6): it shows
+      // in Documents › Technical and under Factory papers.
+      st.saveDoc(st.docsRef(widget.car.id), {
+        'kind': 'Spec sheet',
+        'title': 'Factory spec sheet',
+        'url': url,
+        'thumb': thumb,
+        'mime': pdf ? 'application/pdf' : 'image/jpeg',
+        'tarih': '',
+        'due': '',
+        'note': '',
+      });
+      st.logChange(
+        widget.car.id,
+        'Documents: added Factory spec sheet',
+        group: 'Documents',
+      );
+      if (mounted) setState(() => uploading = false);
     } catch (e) {
       if (mounted) {
         setState(() => uploading = false);
@@ -320,6 +334,57 @@ class _SpecEditorState extends State<SpecEditor> {
       x.dispose();
     }
     super.dispose();
+  }
+
+  /// The build sheet records and the evidence a line points at.
+  Widget _refs(BuildContext context, _LineCtl l) {
+    final st = StoreScope.of(context);
+    final build = st.buildOf(widget.car.id);
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 2,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          for (final id in l.parts)
+            InputChip(
+              avatar: const Icon(Icons.settings_outlined, size: 16),
+              label: Text(
+                build.where((b) => b.id == id).firstOrNull?.name ??
+                    'Record removed',
+              ),
+              onDeleted: () => setState(() => l.parts.remove(id)),
+            ),
+          for (final e in l.evidence)
+            InputChip(
+              avatar: const Icon(Icons.verified_outlined, size: 16),
+              label: Text(
+                evidenceOf(st, widget.car.id, e)?.$2 ?? 'Evidence removed',
+              ),
+              onDeleted: () => setState(() => l.evidence.remove(e)),
+            ),
+          TextButton.icon(
+            icon: const Icon(Icons.add_link, size: 16),
+            label: const Text('Parts'),
+            onPressed: () async {
+              final ids = await _pickBuild(context, build, l.parts);
+              if (ids != null) setState(() => l.parts = ids);
+            },
+          ),
+          TextButton.icon(
+            icon: const Icon(Icons.verified_outlined, size: 16),
+            label: const Text('Evidence'),
+            onPressed: () async {
+              final r = await pickEvidence(context, st, widget.car);
+              if (r != null && !l.evidence.contains(r)) {
+                setState(() => l.evidence.add(r));
+              }
+            },
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -390,6 +455,7 @@ class _SpecEditorState extends State<SpecEditor> {
                       const SizedBox(width: 8),
                     ],
                   ),
+                  _refs(context, l),
                   if (l.now.text.trim().isNotEmpty)
                     Row(
                       children: [
@@ -434,7 +500,8 @@ class _SpecEditorState extends State<SpecEditor> {
         const SectionTitle('Factory spec sheet'),
         const Text(
           'Photos of the option sticker, build sheet, window sticker or '
-          'certificate.',
+          'certificate. New ones are kept in Documents (Spec sheet); papers '
+          'already there can be linked to a line with Evidence.',
           style: TextStyle(color: PL.muted, fontSize: 12),
         ),
         const SizedBox(height: 8),
@@ -442,6 +509,13 @@ class _SpecEditorState extends State<SpecEditor> {
           spacing: 8,
           runSpacing: 8,
           children: [
+            for (final d in StoreScope.of(
+              context,
+            ).docsOf(widget.car.id).where((d) => d.kind == 'Spec sheet'))
+              InkWell(
+                onTap: () => openDoc(context, d),
+                child: SheetThumb(SpecSheet(_docSheet(d)), size: 84),
+              ),
             for (final (i, s) in sheets.indexed)
               Stack(
                 children: [
@@ -502,9 +576,11 @@ class FactoryVsNowPage extends StatelessWidget {
     final lines = car.spec
         .where((l) => l.factory.isNotEmpty || l.now.isNotEmpty)
         .toList();
-    final absent = StoreScope.of(context)
-        .buildOf(car.id)
-        .where((b) => b.isAbsent)
+    final st = StoreScope.of(context);
+    final absent = st.buildOf(car.id).where((b) => b.isAbsent).toList();
+    final papers = st
+        .docsOf(car.id)
+        .where((d) => d.kind == 'Spec sheet')
         .toList();
     const head = TextStyle(
       color: PL.muted,
@@ -581,7 +657,7 @@ class FactoryVsNowPage extends StatelessWidget {
                                     )
                                   : Text(l.factory),
                             ),
-                            cell(_now(l)),
+                            cell(_now(context, st, car, l)),
                           ],
                         ),
                     ],
@@ -619,12 +695,17 @@ class FactoryVsNowPage extends StatelessWidget {
                     ),
                   ),
               ],
-              if (car.specSheets.isNotEmpty) ...[
+              if (car.specSheets.isNotEmpty || papers.isNotEmpty) ...[
                 const SectionTitle('Factory papers'),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
                   children: [
+                    for (final d in papers)
+                      InkWell(
+                        onTap: () => openDoc(context, d),
+                        child: SheetThumb(SpecSheet(_docSheet(d)), size: 88),
+                      ),
                     for (final s in car.specSheets)
                       InkWell(
                         onTap: () => openSheet(context, s),
@@ -640,7 +721,7 @@ class FactoryVsNowPage extends StatelessWidget {
     );
   }
 
-  Widget _now(SpecLine l) {
+  Widget _now(BuildContext context, Store st, Car car, SpecLine l) {
     final extra = [
       if (l.tarih.isNotEmpty) 'Changed ${fmtD(l.tarih)}',
       l.note,
@@ -662,7 +743,156 @@ class FactoryVsNowPage extends StatelessWidget {
           ),
         if (extra.isNotEmpty)
           Text(extra, style: const TextStyle(color: PL.muted, fontSize: 11.5)),
+        // The detail comes from the records themselves (ADR-6).
+        for (final id in l.parts)
+          if (st.buildOf(car.id).where((b) => b.id == id).firstOrNull
+              case final b?)
+            InkWell(
+              onTap: () =>
+                  openPage(context, PartRecordPage(car: car, itemId: b.id)),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  '• ${[b.name, b.isAbsent ? 'Not fitted' : b.place, if (b.number.isNotEmpty) b.number, if (b.confidence.isNotEmpty && b.confidence != 'Confirmed') b.confidence].where((x) => x.isNotEmpty).join(' · ')}',
+                  style: const TextStyle(fontSize: 12.5, color: PL.blue),
+                ),
+              ),
+            )
+          else
+            const Text(
+              '• A linked part record was removed',
+              style: TextStyle(fontSize: 12, color: PL.orange),
+            ),
+        for (final e in l.evidence)
+          if (evidenceOf(st, car.id, e) case (final kind, final title, _))
+            InkWell(
+              onTap: () => _openEvidence(context, st, car, e),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.verified_outlined,
+                      size: 14,
+                      color: PL.green,
+                    ),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        '$kind: $title',
+                        style: const TextStyle(fontSize: 12, color: PL.green),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            const Text(
+              '• Linked evidence was removed',
+              style: TextStyle(fontSize: 12, color: PL.orange),
+            ),
       ],
     );
   }
+}
+
+/// A spec-sheet Document as the thumbnail widget wants it.
+Map<String, dynamic> _docSheet(CarDoc d) => {
+  'url': d.url,
+  'thumb': d.thumb,
+  'caption': d.title,
+  'mime': d.mime,
+};
+
+void _openEvidence(BuildContext context, Store st, Car car, String ref) {
+  final i = ref.indexOf(':');
+  final id = ref.substring(i + 1);
+  switch (ref.substring(0, i)) {
+    case 'doc':
+      final d = st.docsOf(car.id).where((x) => x.id == id).firstOrNull;
+      if (d != null) openDoc(context, d);
+    case 'photo':
+      final p = st.photosOf(car.id).where((x) => x.id == id).firstOrNull;
+      if (p != null) showPhotoFull(context, p.url, p.caption);
+    case 'lib':
+      final l = st.library.where((x) => x.id == id).firstOrNull;
+      if (l != null) openLibraryItem(context, l);
+  }
+}
+
+/// Picks build sheet records for a spec line; returns the chosen ids.
+Future<List<String>?> _pickBuild(
+  BuildContext context,
+  List<BuildItem> build,
+  List<String> have,
+) {
+  final pick = {...have};
+  var q = '';
+  return showDialog<List<String>>(
+    context: context,
+    builder: (d) => StatefulBuilder(
+      builder: (d, set) {
+        final shown = [
+          for (final b in build)
+            if (matchesQuery(q, [b.name, b.number, b.unit, b.system])) b,
+        ];
+        return AlertDialog(
+          title: const Text('Which build sheet records?'),
+          content: SizedBox(
+            width: 520,
+            height: 460,
+            child: Column(
+              children: [
+                TextField(
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: 'Search the build sheet',
+                  ),
+                  onChanged: (v) => set(() => q = v),
+                ),
+                Expanded(
+                  child: ListView(
+                    children: [
+                      for (final b in shown.take(300))
+                        CheckboxListTile(
+                          dense: true,
+                          value: pick.contains(b.id),
+                          onChanged: (v) => set(
+                            () =>
+                                v == true ? pick.add(b.id) : pick.remove(b.id),
+                          ),
+                          title: Text(b.name),
+                          subtitle: Text(
+                            [
+                              b.unit,
+                              b.number,
+                              b.place,
+                            ].where((x) => x.isNotEmpty).join(' · '),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(d),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(d, [
+                ...have.where(pick.contains),
+                ...pick.where((x) => !have.contains(x)),
+              ]),
+              child: const Text('Done'),
+            ),
+          ],
+        );
+      },
+    ),
+  );
 }
