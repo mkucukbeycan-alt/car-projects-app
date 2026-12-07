@@ -76,12 +76,11 @@ Due dueOf(MaintItem m, String today, {int? carKm}) {
 
 /// The dates a garage cost falls on up to [today]: once, or every month.
 List<String> occurrences(GarageCost c, String today) {
-  if (c.tarih.isEmpty) return const [];
+  if (!isDay(c.tarih)) return const []; // garageTotals lists these apart
   if (!c.monthly) return c.tarih.compareTo(today) <= 0 ? [c.tarih] : const [];
   final start = DateTime.parse(c.tarih);
-  final endS = c.until.isNotEmpty && c.until.compareTo(today) < 0
-      ? c.until
-      : today;
+  // An "until" that is not a valid date is ignored: the cost repeats to today.
+  final endS = isDay(c.until) && c.until.compareTo(today) < 0 ? c.until : today;
   final end = DateTime.parse(endS);
   final out = <String>[];
   for (var i = 0; i < 600; i++) {
@@ -100,6 +99,10 @@ class GarageTotals {
   final thisYear = Sum();
   final thisMonth = Sum();
   final byKind = <String, Sum>{};
+
+  /// Costs with an amount whose date is missing or not a valid date; left
+  /// out of the sums and listed so they can be fixed (DEF-02).
+  final badDates = <GarageCost>[];
 }
 
 GarageTotals garageTotals(List<GarageCost> list, Money m) {
@@ -108,6 +111,10 @@ GarageTotals garageTotals(List<GarageCost> list, Money m) {
   const s = MoneySettings(faiz: 0, stopaj: 0);
   for (final c in list) {
     if (c.tutar == null) continue;
+    if (!isDay(c.tarih) || (c.until.isNotEmpty && !isDay(c.until))) {
+      t.badDates.add(c);
+      if (!isDay(c.tarih)) continue;
+    }
     for (final d in occurrences(c, today)) {
       final v = m.value(d, c.tutar!, c.pb, s);
       t.all.add(v);

@@ -8,6 +8,7 @@ import '../calc.dart';
 import '../format.dart';
 import '../importer.dart';
 import '../models.dart';
+import '../car_files.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -69,8 +70,13 @@ class _ImportPageState extends State<ImportPage> {
       currency: currency,
     );
     if (!mounted) return;
+    if (r.state == SyncState.failed) {
+      setState(() => busy = false);
+      return snack(context, 'The import was not saved: ${st.error}');
+    }
     snack(
       context,
+      '${r.state == SyncState.pending ? 'Saved on this device (syncs when online): ' : ''}'
       'Imported ${r.costs} costs'
       '${r.removed > 0 ? ', removed ${r.removed} no longer in the file' : ''}'
       '${r.rates > 0 ? ', added ${r.rates} rate days' : ''}.',
@@ -195,6 +201,13 @@ class _ImportPageState extends State<ImportPage> {
         Text(
           '${t.undated} cost(s) have no rate for their date yet.',
           style: const TextStyle(color: PL.orange),
+        ),
+      if (t.badDates.isNotEmpty)
+        Text(
+          '${t.badDates.length} cost(s) have a date that is not a real date '
+          '(${t.badDates.take(3).map((c) => c.tarih).join(', ')}); '
+          'they are left out of the totals.',
+          style: const TextStyle(color: PL.red),
         ),
       for (final n in p.notes)
         Padding(

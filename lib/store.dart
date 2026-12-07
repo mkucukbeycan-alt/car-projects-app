@@ -22,6 +22,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:garage_money/garage_money.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'car_files.dart';
+import 'sync.dart';
 import 'edit.dart';
 import 'importer.dart';
 import 'models.dart';
@@ -407,20 +409,139 @@ class Store extends ChangeNotifier {
     return nid;
   }
 
-  /// Deletes the car with all its costs and budget lines.
-  Future<void> deleteCar(String id) async {
-    final refs = [
-      for (final c in costsOf(id)) costsRef(id).doc(c.id),
-      for (final b in budgetOf(id)) budgetRef(id).doc(b.id),
+  /// Deletes the car, every record under it and the files it owns
+  /// (audit DEF-01 / RSK-04).
+  ///
+  /// Records are read from Firestore itself (server, or this device's copy
+  /// when offline), not only from what is loaded on screen. Records go
+  /// first; if that fails nothing else is touched, so the car stays whole.
+  /// Files are removed afterwards, best effort: those that cannot be
+  /// removed are listed in the outcome and [cleanupCarFiles] retries them.
+  /// Library files, spare parts and the garage shelf are shared and stay.
+  Future<DeleteOutcome> deleteCar(String id, {FileStore? files}) async {
+    final fs = files ?? FirebaseFileStore();
+    final cols = [
+      costsRef(id),
+      budgetRef(id),
+      maintRef(id),
+      jobsRef(id),
+      buildRef(id),
+      photosRef(id),
+      notesRef(id),
+      wishRef(id),
+      docsRef(id),
+    ];
+    final refs = <String, DocumentReference<Map<String, dynamic>>>{};
+    final urls = <String>{};
+    void urlsOf(Map<String, dynamic>? m) {
+      if (m == null) return;
+      for (final k in ['photo', 'thumb', 'bay', 'url']) {
+        if (m[k] is String) urls.add(m[k] as String);
+      }
+      if (m['specSheets'] is List) {
+        for (final x in m['specSheets'] as List) {
+          if (x is Map) urlsOf(x.cast<String, dynamic>());
+        }
+      }
+    }
+
+    try {
+      final carDoc = await carsRef.doc(id).get();
+      urlsOf(carDoc.data());
+      for (final col in cols) {
+        final q = await col.get();
+        for (final d in q.docs) {
+          refs[d.reference.path] = d.reference;
+          urlsOf(d.data());
+        }
+      }
+    } catch (e) {
+      _onError(e);
+      return DeleteOutcome(SyncState.failed, error: e);
+    }
+    final c = car(id);
+    if (c != null) {
+      urls.addAll([c.photo, c.thumb, c.bay]);
+      for (final sh in c.specSheets) {
+        urls.addAll([sh.url, sh.thumb]);
+      }
+    }
+    // Also what is loaded on screen, in case it is not in the local copy yet.
+    for (final r in [
+      for (final x in costsOf(id)) costsRef(id).doc(x.id),
+      for (final x in budgetOf(id)) budgetRef(id).doc(x.id),
       for (final x in maintOf(id)) maintRef(id).doc(x.id),
       for (final x in jobsOf(id)) jobsRef(id).doc(x.id),
       for (final x in buildOf(id)) buildRef(id).doc(x.id),
       for (final x in photosOf(id)) photosRef(id).doc(x.id),
       for (final x in notesOf(id)) notesRef(id).doc(x.id),
       for (final x in wishOf(id)) wishRef(id).doc(x.id),
-      carsRef.doc(id),
+      for (final x in docsOf(id)) docsRef(id).doc(x.id),
+    ]) {
+      refs[r.path] = r;
+    }
+    for (final x in photosOf(id)) {
+      urls.addAll([x.url, x.thumb]);
+    }
+    for (final x in docsOf(id)) {
+      urls.addAll([x.url, x.thumb]);
+    }
+    final state = await _commit([
+      for (final r in refs.values) (b) => b.delete(r),
+      (b) => b.delete(carsRef.doc(id)),
+    ], what: 'Deleting the car');
+    if (state == SyncState.failed) {
+      return DeleteOutcome(state, error: error);
+    }
+    final referenced = [for (final u in urls) ?fs.pathOf(u)];
+    final (removed, left) = await cleanupCarFiles(
+      id,
+      files: fs,
+      referenced: referenced,
+    );
+    return DeleteOutcome(
+      state,
+      recordCount: refs.length + 1,
+      filesRemoved: removed,
+      filesLeft: left,
+    );
+  }
+
+  /// Removes the files in a deleted car's storage folder that no other
+  /// record uses. Returns how many were removed and which are left.
+  Future<(int, List<String>)> cleanupCarFiles(
+    String id, {
+    FileStore? files,
+    List<String> referenced = const [],
+  }) async {
+    final fs = files ?? FirebaseFileStore();
+    return removeCarFiles(
+      fs,
+      folder: carFolder(uid, id),
+      referenced: referenced,
+      usedElsewhere: _filesInUse(fs, except: id),
+    );
+  }
+
+  /// Storage paths used by every record loaded, other than car [except].
+  Set<String> _filesInUse(FileStore fs, {required String except}) {
+    final urls = <String>[
+      for (final c in cars)
+        if (c.id != except) ...[
+          c.photo,
+          c.thumb,
+          c.bay,
+          for (final sh in c.specSheets) ...[sh.url, sh.thumb],
+        ],
+      for (final e in photos.entries)
+        if (e.key != except)
+          for (final x in e.value) ...[x.url, x.thumb],
+      for (final e in docs.entries)
+        if (e.key != except)
+          for (final x in e.value) ...[x.url, x.thumb],
+      for (final l in library) ...[l.url, l.thumb],
     ];
-    await _commit([for (final r in refs) (b) => b.delete(r)]);
+    return {for (final u in urls) ?fs.pathOf(u)};
   }
 
   String saveCost(String car, Map<String, dynamic> data, {String? id}) {
@@ -549,13 +670,11 @@ class Store extends ChangeNotifier {
       for (final s in staleCosts) (b) => b.delete(costsRef(id).doc(s)),
       for (final s in staleBudget) (b) => b.delete(budgetRef(id).doc(s)),
     ];
-    await _commit(ops);
-    final rates = addMissingRates(p.rates);
-    return ImportOutcome(id, p.costs.length, staleCosts.length, rates);
+    final state = await _commit(ops, what: 'Excel import');
+    final rates = state == SyncState.failed ? 0 : addMissingRates(p.rates);
+    return ImportOutcome(id, p.costs.length, staleCosts.length, rates, state);
   }
 
-  /// Runs [ops] in batches under Firestore's 500-write limit. Waits only for
-  /// the local write when offline, so it never hangs without signal.
   /// Adds pasted build sheet lines to a car, after the ones it has.
   Future<void> addBuildItems(String car, List<Map<String, dynamic>> rows) {
     if (rows.isNotEmpty) {
@@ -602,7 +721,17 @@ class Store extends ChangeNotifier {
     ]);
   }
 
-  Future<void> _commit(List<void Function(WriteBatch)> ops) async {
+  /// Runs [ops] in batches under Firestore's 500-write limit (audit RSK-02).
+  ///
+  /// Firestore confirms a commit only once the server has it. Offline the
+  /// writes are already in this device's copy, so this waits at most four
+  /// seconds and then reports [SyncState.pending] instead of hanging. A
+  /// rejection that arrives later is still reported through [error], named
+  /// by [what], so it is never lost.
+  Future<SyncState> _commit(
+    List<void Function(WriteBatch)> ops, {
+    String what = 'Saving',
+  }) async {
     final futures = <Future<void>>[];
     for (var i = 0; i < ops.length; i += 400) {
       final b = db.batch();
@@ -611,12 +740,12 @@ class Store extends ChangeNotifier {
       }
       futures.add(b.commit());
     }
-    // Firestore resolves commits only once the server confirms; offline the
-    // local copy already has them, so don't wait forever.
-    await Future.any([
+    final (state, err) = await settle(
       Future.wait(futures),
-      Future.delayed(const Duration(seconds: 4)),
-    ]).catchError((Object e) => _onError(e));
+      onLateError: (e) => _onError(SyncError(what, e)),
+    );
+    if (err != null) _onError(SyncError(what, err));
+    return state;
   }
 
   @override
@@ -633,12 +762,28 @@ class Store extends ChangeNotifier {
   }
 }
 
+/// A save the server rejected, named by what was being saved.
+class SyncError {
+  final String what;
+  final Object cause;
+  const SyncError(this.what, this.cause);
+  @override
+  String toString() => '$what was not saved to the server: $cause';
+}
+
 class ImportOutcome {
   final String carId;
   final int costs;
   final int removed;
   final int rates;
-  const ImportOutcome(this.carId, this.costs, this.removed, this.rates);
+  final SyncState state;
+  const ImportOutcome(
+    this.carId,
+    this.costs,
+    this.removed,
+    this.rates, [
+    this.state = SyncState.confirmed,
+  ]);
 }
 
 /// Makes a [Store] available to the widget tree.

@@ -302,6 +302,29 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
             size: 20,
             color: PL.orange,
           ),
+        if (t.badDates.isNotEmpty)
+          Stat(
+            '${t.badDates.length}',
+            'invalid date, not in totals',
+            size: 20,
+            color: PL.red,
+          ),
+        if (t.badDates.isNotEmpty || t.badSaleDate)
+          SizedBox(
+            width: double.infinity,
+            child: Text(
+              [
+                for (final c in t.badDates.take(5))
+                  'Fix the date of "${c.item}": "${c.tarih}" is not a date.',
+                if (t.badDates.length > 5)
+                  '…and ${t.badDates.length - 5} more.',
+                if (t.badSaleDate)
+                  'The sale date "${car.saleTarih}" is not a date; deposit '
+                      'interest runs to today.',
+              ].join('\n'),
+              style: const TextStyle(color: PL.red, fontSize: 12.5),
+            ),
+          ),
       ],
     ),
   );

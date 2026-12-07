@@ -393,6 +393,21 @@ class _CostsTab extends StatelessWidget {
               ],
             ),
           ),
+          if (t.badDates.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+              child: Text(
+                [
+                  for (final c in t.badDates.take(5))
+                    'Fix the date of "${c.item}": '
+                        '"${c.tarih}${c.until.isEmpty ? '' : ' → ${c.until}'}"'
+                        ' is not a valid date.',
+                  if (t.badDates.length > 5)
+                    '…and ${t.badDates.length - 5} more.',
+                ].join('\n'),
+                style: const TextStyle(color: PL.red, fontSize: 12.5),
+              ),
+            ),
           if (t.byKind.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),

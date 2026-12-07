@@ -446,6 +446,11 @@ void _jobs(XSheet s, ImportPlan p) {
     for (var r = hr + 1; r <= s.maxRow; r++) {
       final no = cNo == null ? null : s.at(cNo, r)?.n;
       final item = s.at(cItem, r)?.s ?? '';
+      // Assumption (audit DEF-03): the column left of BAKIM / RESTORASYON
+      // holds the job date, as an Excel day number (over 20000 = after
+      // 1954), and nothing else. Job or invoice numbers must not go there:
+      // a number over 20000 would be read as a date. parseDate never
+      // returns null for a number, so the `!` below cannot throw.
       if (no != null && no > 20000) {
         // A dated row starts a new job.
         close();
