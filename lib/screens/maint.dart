@@ -37,6 +37,12 @@ String dueText(Due d) {
     if (d.km != null) 'at ${nf(d.km)} km',
     if (d.plannedThisYear) 'planned this year',
   ];
+  // Audit BC-01: the dated history stays the reference; undated services
+  // are flagged, because the item may have been done more recently.
+  if (d.undated > 0) {
+    return '${parts.join(' ')} · uncertain: ${d.undated} service'
+        '${d.undated == 1 ? '' : 's'} with no date';
+  }
   return parts.join(' ');
 }
 
@@ -520,6 +526,26 @@ class _MaintEditorState extends State<MaintEditor> {
                   onTap: () =>
                       openPage(context, JobEditor(car: widget.car, job: e.job)),
                 ),
+          // Undated Work done (audit BC-01): listed, never placed in time.
+          if (m != null)
+            for (final j in undatedDone(m!, st.jobsOf(widget.car.id)))
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.help_outline, color: PL.orange),
+                title: Text(
+                  'Date not known · '
+                  '${j.title.isEmpty ? '(no title)' : j.title}',
+                ),
+                subtitle: Text(
+                  [
+                    if (j.km != null) '${nf(j.km)} km',
+                    'not used for the due date; it may be more recent',
+                  ].join(' · '),
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () =>
+                    openPage(context, JobEditor(car: widget.car, job: j)),
+              ),
           for (final e in done.reversed)
             ListTile(
               dense: true,
@@ -539,7 +565,9 @@ class _MaintEditorState extends State<MaintEditor> {
               ),
             ),
           if (done.isEmpty &&
-              (m == null || historyOf(st, widget.car, m!).isEmpty))
+              (m == null ||
+                  (historyOf(st, widget.car, m!).isEmpty &&
+                      undatedDone(m!, st.jobsOf(widget.car.id)).isEmpty)))
             const Empty('Not done yet.'),
           tf(note, 'Note', lines: 4),
         ],

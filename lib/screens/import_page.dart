@@ -95,7 +95,7 @@ class _ImportPageState extends State<ImportPage> {
       settings: settingsReview,
     );
     if (!mounted) return;
-    if (r.run == ImportRun.failed && r.written == 0) {
+    if (r.run == ImportRun.failed && r.written == 0 && r.saved.isEmpty) {
       setState(() => busy = false);
       return snack(
         context,
@@ -112,7 +112,9 @@ class _ImportPageState extends State<ImportPage> {
             '${r.removed > 0 ? ', deleted ${r.removed} you ticked' : ''}'
             '${r.rates > 0 ? ', added ${r.rates} rate days' : ''}.',
       ImportRun.partial =>
-        'Partly imported: ${r.written} records confirmed; the rest is '
+        'Partly imported: '
+            '${[if (r.saved.isNotEmpty) '${r.saved.join(' and ')} saved', '${r.written} records confirmed'].join(', ')}'
+            '; the rest is '
             '${r.state == SyncState.failed ? 'listed' : 'not confirmed yet'}.',
       ImportRun.pending =>
         'Not confirmed yet: the server has not answered. The import may '
@@ -139,9 +141,11 @@ class _ImportPageState extends State<ImportPage> {
                             'file again to review them.'
                       : r.run == ImportRun.partial &&
                             r.state == SyncState.failed
-                      ? 'Partly imported: what is listed as written is '
-                            'saved; the rest was refused or not sent. Run the '
-                            'preview again to finish.'
+                      ? 'Partly imported: '
+                            '${r.saved.isEmpty ? '' : '${r.saved.join(' and ')} saved; '}'
+                            '${r.written} records written; the rest was '
+                            'refused or not sent. Run the preview again to '
+                            'finish.'
                       : 'Not confirmed yet: the server has not answered, so '
                             'this part may still be saved. Do not import '
                             'again until the app says the server answered; '

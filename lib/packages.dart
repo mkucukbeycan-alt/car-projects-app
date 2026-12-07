@@ -104,11 +104,18 @@ List<WishItem> countable(List<WishItem> wishes) {
 int taskCount(List<WishItem> wishes, bool Function(WishItem) test) =>
     countable(wishes).where(test).length;
 
-/// "3 tasks · 1 done" for a package row (audit AUD-18-04/06).
+/// "3 tasks · 1 done" for a package row (audit AUD-18-04/06, BC-02): the
+/// same tasks as [taskCount] (no merged or dropped ones); dropped tasks
+/// are named apart so the total is not inflated and nothing is hidden.
 String packageSummary(List<WishItem> kids) {
-  final n = kids.where((k) => !k.merged).toList();
+  final n = [
+    for (final k in kids)
+      if (!k.merged && k.status != 'Dropped') k,
+  ];
   final done = n.where((k) => k.status == 'Done').length;
-  return '${n.length} ${n.length == 1 ? 'task' : 'tasks'} · $done done';
+  final dropped = kids.where((k) => k.status == 'Dropped').length;
+  return '${n.length} ${n.length == 1 ? 'task' : 'tasks'} · $done done'
+      '${dropped == 0 ? '' : ' · $dropped dropped'}';
 }
 
 /// A pair the owner may want to review as possibly the same work.

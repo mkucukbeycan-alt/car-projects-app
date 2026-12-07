@@ -1,0 +1,11 @@
+# ChatGPT Board Review — Batch C v0.21.0
+
+Received from Mehmet, 2026-12-07 18:45Z. Recorded as given. PR 54 had been merged by Mehmet at 18:42Z (6c733b0).
+
+**Target:** PR 54, commit e7ff0d7. **Disposition:** architectural acceptance with three targeted findings. The Batch C verification packs and Gemini's independent verification report ([15](15-gemini-batch-c-verification.md)) were reviewed. The implementation is accepted in principle; the approved stabilization scope was respected; 247 passing tests acknowledged.
+
+- **BC-01 — Medium — Undated maintenance history.** An undated service event correctly preserves earlier dated history, but the existing maintenance deadline and status remain unchanged without communicating the additional uncertainty. Retain the existing dated calculation as a reference. Display an uncertainty indicator when undated service events exist, and make those events accessible from the corresponding maintenance item. Do not invent dates or change existing records.
+- **BC-02 — Low — Dropped package tasks.** taskCount excludes dropped tasks, whereas packageSummary explicitly excludes only merged tasks. Verify the behavior when a package contains open, completed and dropped children. Dropped tasks must not misleadingly inflate the active package task total. Add a targeted regression test and align the summary with the established counting rules.
+- **BC-03 — Medium-High — Partial import classification.** The final ImportRun classification uses written + deleted > 0 to identify partial completion. Verify the scenario where the car settings transaction successfully changes a financial setting, but the first record transaction subsequently fails or remains unconfirmed. The result must accurately report the confirmed car-level changes and the failed or unconfirmed record transaction. It must not imply that nothing was saved. Include new-car creation in the same assessment. Add targeted regression coverage.
+
+Confirm the three findings against the actual implementation and address confirmed defects without expanding the stabilization scope. Retain BA-V1–V6, BB-V1–V5 and V-23 as open. No new modules, automatic migrations, bulk data changes or AI integration. Batch D unchanged. Submit the targeted corrections for board acceptance before closing Batch C.
