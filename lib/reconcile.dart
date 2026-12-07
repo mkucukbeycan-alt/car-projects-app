@@ -127,6 +127,8 @@ Map<String, int> reviewQueue({
     wishes,
     budgets,
   ).length,
+  'Budget lines on more than one planned-work item': sharedBudgetLines(wishes)
+      .length,
   'Purchases not linked to a part or the shelf': unlinkedPurchases,
 };
 

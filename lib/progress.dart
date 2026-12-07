@@ -42,6 +42,20 @@ List<Budget> pricedWithoutWork(List<WishItem> wishes, List<Budget> budgets) {
   ];
 }
 
+/// Budget lines that more than one active planned-work item points to.
+/// Usually the same work recorded twice (e.g. an AI-record wish and one
+/// added from the budget line). Listed for review; nothing is merged or
+/// deleted automatically.
+Map<String, List<WishItem>> sharedBudgetLines(List<WishItem> wishes) {
+  final by = <String, List<WishItem>>{};
+  for (final w in wishes) {
+    if (w.budget.isEmpty || !w.active) continue;
+    (by[w.budget] ??= []).add(w);
+  }
+  by.removeWhere((_, v) => v.length < 2);
+  return by;
+}
+
 /// The five progress areas of a restoration.
 const progressAreas = [
   'Mechanical',

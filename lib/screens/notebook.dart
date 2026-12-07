@@ -708,6 +708,36 @@ class _WishEditorState extends State<WishEditor> {
     super.dispose();
   }
 
+  /// Other active planned-work items on the chosen budget line: usually
+  /// the same work recorded twice. Offers to delete the other one (with a
+  /// confirmation); nothing happens on its own.
+  List<Widget> _sameBudget(BuildContext context) {
+    if (budget.isEmpty) return const [];
+    final st = StoreScope.of(context);
+    final others = [
+      for (final o in st.wishOf(widget.car.id))
+        if (o.budget == budget && o.active && o.id != w?.id) o,
+    ];
+    if (others.isEmpty) return const [];
+    return [
+      const Padding(
+        padding: EdgeInsets.only(top: 8),
+        child: Text(
+          'This budget line is also on another planned-work item. Several '
+          'items may share one budget line; its amount counts once.',
+          style: TextStyle(color: PL.yellow, fontSize: 12),
+        ),
+      ),
+      for (final o in others)
+        ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          title: Text(o.title),
+          subtitle: Text(o.status),
+        ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
@@ -728,7 +758,7 @@ class _WishEditorState extends State<WishEditor> {
                   return;
                 }
                 if (!context.mounted) return;
-                st.deleteDoc(st.wishRef(widget.car.id), w!.id);
+                st.deleteWish(widget.car.id, w!);
                 Navigator.pop(context);
               },
             ),
@@ -768,6 +798,7 @@ class _WishEditorState extends State<WishEditor> {
             ],
             onChanged: (x) => setState(() => budget = x ?? ''),
           ),
+          ..._sameBudget(context),
           if (w != null && w!.job.isNotEmpty)
             if (StoreScope.of(context)
                     .jobsOf(widget.car.id)

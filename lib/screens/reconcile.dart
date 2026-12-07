@@ -77,6 +77,7 @@ class _ReconcilePageState extends State<ReconcilePage> {
         : reconcile(st.planImport(book!, car.id));
     final counts = recCounts(rows);
     final priced = pricedWithoutWork(st.wishOf(car.id), st.budgetOf(car.id));
+    final shared = sharedBudgetLines(st.wishOf(car.id));
     final queue = reviewQueue(
       wishes: st.wishOf(car.id),
       maint: st.maintOf(car.id),
@@ -221,15 +222,26 @@ class _ReconcilePageState extends State<ReconcilePage> {
                 subtitle: Text(b.note.isEmpty ? 'Budget line' : b.note),
                 trailing: PopupMenuButton<String>(
                   tooltip: 'Add as planned work',
-                  onSelected: (s) => st.saveWish(car.id, {
-                    'title': b.item,
-                    'must': true,
-                    'status': s,
-                    'budget': b.id,
-                    'from': 'Budget',
-                    'ord': DateTime.now().millisecondsSinceEpoch,
-                  }),
+                  onSelected: (s) async {
+                    if (s == 'link') {
+                      final w = await _pickWish(context, st.wishOf(car.id));
+                      if (w != null) st.linkWishBudget(car.id, w, b);
+                      return;
+                    }
+                    st.saveWish(car.id, {
+                      'title': b.item,
+                      'must': true,
+                      'status': s,
+                      'budget': b.id,
+                      'from': 'Budget',
+                      'ord': DateTime.now().millisecondsSinceEpoch,
+                    });
+                  },
                   itemBuilder: (_) => const [
+                    PopupMenuItem(
+                      value: 'link',
+                      child: Text('Link to an existing item…'),
+                    ),
                     PopupMenuItem(
                       value: 'Planned',
                       child: Text('Add as planned work'),
@@ -243,8 +255,72 @@ class _ReconcilePageState extends State<ReconcilePage> {
                 ),
               ),
           ],
+          if (shared.isNotEmpty) ...[
+            const SectionTitle('Same budget line on more than one item'),
+            const Text(
+              'These planned-work items share a budget line. That is allowed '
+              '(the amount counts once), but it can mean the same work is '
+              'listed twice. Nothing is merged or deleted here.',
+              style: TextStyle(color: PL.muted, fontSize: 12),
+            ),
+            for (final MapEntry(:key, :value) in shared.entries) ...[
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  st
+                          .budgetOf(car.id)
+                          .where((b) => b.id == key)
+                          .firstOrNull
+                          ?.item ??
+                      'Budget line',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+              for (final w in value)
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(w.title),
+                  subtitle: Text(
+                    [
+                      w.status,
+                      if (w.from.isNotEmpty) 'from ${w.from}',
+                    ].join(' · '),
+                  ),
+                ),
+            ],
+          ],
         ],
       ),
     );
   }
+}
+
+/// Lets the owner choose an active planned-work item to link a budget
+/// line to (instead of adding a second item for the same work).
+Future<WishItem?> _pickWish(BuildContext context, List<WishItem> wishes) {
+  final list = [
+    for (final w in wishes)
+      if (w.active) w,
+  ]..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+  return showDialog<WishItem>(
+    context: context,
+    builder: (c) => SimpleDialog(
+      title: const Text('Link to which item?'),
+      children: [
+        if (list.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text('No open planned work.'),
+          ),
+        for (final w in list)
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(c, w),
+            child: Text(
+              w.budget.isEmpty ? w.title : '${w.title} (has a budget line)',
+            ),
+          ),
+      ],
+    ),
+  );
 }

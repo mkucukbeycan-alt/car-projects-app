@@ -427,6 +427,23 @@ class Store extends ChangeNotifier {
     return nid;
   }
 
+  /// Points planned-work item [w] at budget line [b], keeping every other
+  /// field of the stored item.
+  void linkWishBudget(String car, WishItem w, Budget b) {
+    saveDoc(wishRef(car), {...w.data, 'budget': b.id}, id: w.id);
+    logChange(
+      car,
+      'Wishlist: ${w.title} linked to budget line ${b.item}',
+      group: 'Wishlist',
+    );
+  }
+
+  /// Deletes one wishlist item (the owner confirmed it) and logs it.
+  void deleteWish(String car, WishItem w) {
+    deleteDoc(wishRef(car), w.id);
+    logChange(car, 'Wishlist: deleted ${w.title}', group: 'Wishlist');
+  }
+
   // ---------------- maintenance review (ADR-5, ADR-8, Phase 5) ----------------
 
   /// Records wishlist item [w] as Work done: a new job linked to [maint],

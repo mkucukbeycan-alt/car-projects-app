@@ -36,6 +36,27 @@ void main() {
     expect(pricedWithoutWork(wishes, [over, extra]).map((b) => b.id), ['b2']);
   });
 
+  test('items sharing a budget line are listed, never merged', () {
+    final wishes = [
+      w('Replace AOS', 'Open', budget: 'aos'),
+      w('AOS Yenileme', 'Planned', budget: 'aos'),
+      w('Old AOS idea', 'Dropped', budget: 'aos'),
+      w('Coolant', 'Planned', budget: 'cool'),
+      w('Paint', 'Done', budget: 'paint'),
+      w('Paint again', 'Planned', budget: 'paint'),
+    ];
+    final shared = sharedBudgetLines(wishes);
+    expect(shared.keys, ['aos']);
+    expect(shared['aos']!.map((x) => x.id), ['Replace AOS', 'AOS Yenileme']);
+    final q = reviewQueue(
+      wishes: wishes,
+      maint: const [],
+      budgets: const [],
+      unlinkedPurchases: 0,
+    );
+    expect(q['Budget lines on more than one planned-work item'], 1);
+  });
+
   RowPlan row(
     RowStatus s, {
     Map<String, dynamic> excel = const {},
