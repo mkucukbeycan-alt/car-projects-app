@@ -1,0 +1,195 @@
+// Settings › Data checks: broken links between records, and the source-key
+// migration that protects Excel re-imports (Phase 2). Nothing changes
+// without your tap, and each run can be undone.
+import 'package:material_ui/material_ui.dart';
+
+import '../integrity.dart';
+import '../reimport.dart';
+import '../store.dart';
+import '../sync.dart';
+import '../theme.dart';
+import '../widgets.dart';
+
+const _kindLabel = {
+  XlKind.cost: 'costs',
+  XlKind.budget: 'budget lines',
+  XlKind.maint: 'maintenance items',
+  XlKind.job: 'jobs',
+};
+
+class DataChecksPage extends StatefulWidget {
+  const DataChecksPage({super.key});
+  @override
+  State<DataChecksPage> createState() => _DataChecksPageState();
+}
+
+class _DataChecksPageState extends State<DataChecksPage> {
+  bool busy = false;
+  Future<List<MigrationLog>>? logs;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    logs ??= StoreScope.of(context).migrations();
+  }
+
+  void _done(SyncState s, String what) {
+    snack(context, switch (s) {
+      SyncState.failed => '$what was not saved. Try again.',
+      SyncState.pending => '$what: saved on this device, syncs when online.',
+      SyncState.confirmed => '$what: done.',
+    });
+    setState(() {
+      busy = false;
+      logs = StoreScope.of(context).migrations();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final st = StoreScope.of(context);
+    String carName(String id) => st.car(id)?.title ?? 'Garage';
+    final broken = brokenLinks(st);
+    final keys = previewSourceKeys(st);
+    final byCar = <String, Map<XlKind, int>>{};
+    for (final s in keys.steps) {
+      final m = byCar.putIfAbsent(s.carId, () => {});
+      m[s.kind] = (m[s.kind] ?? 0) + 1;
+    }
+    return Scaffold(
+      appBar: AppBar(title: const Text('Data checks')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const SectionTitle('Links between records'),
+          if (broken.isEmpty)
+            const ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.check_circle, color: PL.green),
+              title: Text('Every link points at a record that exists.'),
+              subtitle: Text(
+                'Costs → budget lines, wishes → budget lines, job lines → '
+                'costs, photos → parts, spare parts and library → cars.',
+              ),
+            )
+          else ...[
+            Text(
+              '${broken.length} link(s) point at a record that is not there. '
+              'Nothing is changed here; open the record to fix it.',
+              style: const TextStyle(color: PL.orange),
+            ),
+            for (final b in broken)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.link_off, color: PL.orange),
+                title: Text(b.from),
+                subtitle: Text('${carName(b.carId)} · missing ${b.link}'),
+              ),
+          ],
+          const SectionTitle('Excel re-import protection'),
+          const Text(
+            'Gives each record imported from Excel a source key (its sheet '
+            'and No, or what it says) and a fingerprint, so a later import '
+            'finds it even if rows move. Adds two fields; changes no value, '
+            'no id and no link. Logged, and can be undone below.',
+            style: TextStyle(color: PL.muted),
+          ),
+          const SizedBox(height: 8),
+          if (keys.steps.isEmpty && keys.skipped.isEmpty)
+            const Text('Every imported record already has its key.')
+          else ...[
+            for (final MapEntry(key: car, value: m) in byCar.entries)
+              Text(
+                '${carName(car)}: '
+                '${m.entries.map((e) => '${e.value} ${_kindLabel[e.key]}').join(', ')}',
+              ),
+            if (keys.skipped.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                '${keys.skipped.length} record(s) share a key with another '
+                'and are left out, to be checked by hand:',
+                style: const TextStyle(color: PL.yellow),
+              ),
+              for (final (s, why) in keys.skipped)
+                Text(
+                  '• ${carName(s.carId)} · ${s.srcKey} ($why)',
+                  style: const TextStyle(fontSize: 12),
+                ),
+            ],
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: busy || keys.steps.isEmpty
+                  ? null
+                  : () async {
+                      if (!await confirm(
+                        context,
+                        'Add source keys to ${keys.steps.length} records?',
+                        'Only the two new fields srcKey and fp are written. '
+                            'The run is logged and can be undone.',
+                        ok: 'Add keys',
+                      )) {
+                        return;
+                      }
+                      setState(() => busy = true);
+                      final s = await st.runSourceKeys(
+                        keys.steps,
+                        keys.skipped.length,
+                      );
+                      if (mounted) _done(s, 'Source keys');
+                    },
+              child: Text('Add source keys to ${keys.steps.length} records'),
+            ),
+          ],
+          const SectionTitle('Past runs'),
+          FutureBuilder<List<MigrationLog>>(
+            future: logs,
+            builder: (context, snap) {
+              if (snap.hasError) {
+                return Text('Could not read the log: ${snap.error}');
+              }
+              final l = snap.data;
+              if (l == null) return const LinearProgressIndicator();
+              if (l.isEmpty) return const Text('None yet.');
+              return Column(
+                children: [
+                  for (final m in l)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        '${m.kind} · ${m.paths.length} records · ${m.status}',
+                      ),
+                      subtitle: Text(
+                        m.at.replaceFirst('T', ' ').split('.').first,
+                      ),
+                      trailing: m.status == 'done' && m.kind == 'source-keys'
+                          ? TextButton(
+                              onPressed: busy
+                                  ? null
+                                  : () async {
+                                      if (!await confirm(
+                                        context,
+                                        'Undo this run?',
+                                        'Removes the source keys it added '
+                                            'from ${m.paths.length} records.',
+                                        ok: 'Undo',
+                                      )) {
+                                        return;
+                                      }
+                                      setState(() => busy = true);
+                                      final s = await st.undoSourceKeys(m);
+                                      if (mounted) _done(s, 'Undo');
+                                    },
+                              child: const Text('Undo'),
+                            )
+                          : null,
+                    ),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}

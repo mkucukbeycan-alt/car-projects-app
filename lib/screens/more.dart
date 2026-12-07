@@ -8,6 +8,7 @@ import '../store.dart';
 import '../updater.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'data_checks.dart';
 import 'import_page.dart';
 import 'rates.dart';
 
@@ -41,6 +42,14 @@ class MorePage extends StatelessWidget {
                   : 'Latest ${fmtD(last.date)} · shared with the diecast app',
             ),
             onTap: () => openPage(context, const RatesPage()),
+          ),
+          ListTile(
+            leading: const Icon(Icons.fact_check_outlined),
+            title: const Text('Data checks'),
+            subtitle: const Text(
+              'Broken links between records, Excel re-import protection',
+            ),
+            onTap: () => openPage(context, const DataChecksPage()),
           ),
           const Divider(),
           ListTile(

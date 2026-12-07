@@ -192,6 +192,7 @@ class SpecSheet {
 
 class Cost {
   final String id;
+  final Map<String, dynamic> data; // as stored (srcKey, fp, xl: reimport.dart)
   final String item;
   final double? tutar;
   final String tutarF; // formula text as typed, e.g. "=6.15*1.0635"
@@ -206,7 +207,8 @@ class Cost {
   final int? row; // sheet row it came from
 
   Cost(this.id, Map<String, dynamic> m)
-    : item = _s(m['item']),
+    : data = m,
+      item = _s(m['item']),
       tutar = _d(m['tutar']),
       tutarF = _s(m['tutarF']),
       pb = _s(m['pb']).isEmpty ? 'TL' : _s(m['pb']),
@@ -223,6 +225,7 @@ class Cost {
 /// A planned job and the money set aside for it (the Bütçe sheet).
 class Budget {
   final String id;
+  final Map<String, dynamic> data; // as stored (srcKey, fp, xl: reimport.dart)
   final String item;
   final double? tutar; // planned amount
   final String tutarF;
@@ -239,7 +242,8 @@ class Budget {
   final List<Milestone> steps;
 
   Budget(this.id, Map<String, dynamic> m)
-    : item = _s(m['item']),
+    : data = m,
+      item = _s(m['item']),
       tutar = _d(m['tutar']),
       tutarF = _s(m['tutarF']),
       pb = _s(m['pb']).isEmpty ? 'TL' : _s(m['pb']),
@@ -298,6 +302,7 @@ List<Map<String, dynamic>> _maps(Object? v) => [
 /// done. [done] holds dates (YYYY-MM-DD) or just a year (YYYY).
 class MaintItem {
   final String id;
+  final Map<String, dynamic> data; // as stored (srcKey, fp, xl: reimport.dart)
   final String item;
   final String group;
   final String every; // the interval as written, e.g. "2 Yılda 1 / 20.000 km"
@@ -309,7 +314,8 @@ class MaintItem {
   final num ord;
 
   MaintItem(this.id, Map<String, dynamic> m)
-    : item = _s(m['item']),
+    : data = m,
+      item = _s(m['item']),
       group = _s(m['group']),
       every = _s(m['every']),
       years = (m['years'] as num?)?.toInt(),
@@ -363,6 +369,7 @@ class JobLine {
 /// A job done on the car (the Yapılanlar sheet): a date, a title and lines.
 class Job {
   final String id;
+  final Map<String, dynamic> data; // as stored (srcKey, fp, xl: reimport.dart)
   final String tarih;
   final String title;
   final CostType type; // maintenance or restoration
@@ -372,7 +379,8 @@ class Job {
   final num ord;
 
   Job(this.id, Map<String, dynamic> m)
-    : tarih = _s(m['tarih']),
+    : data = m,
+      tarih = _s(m['tarih']),
       title = _s(m['title']),
       type = CostType.of(m['type']),
       lines = [for (final l in _maps(m['lines'])) JobLine(l)],
