@@ -150,6 +150,17 @@ Future<String?> pickDate(BuildContext context, String current) async {
   return '${p.year}-${p.month.toString().padLeft(2, '0')}-${p.day.toString().padLeft(2, '0')}';
 }
 
+/// Disposes the controllers of a dialog that has just closed (audit
+/// AUD-18-05). Waits for the closing animation, which still draws the
+/// fields, so nothing uses a disposed controller.
+void disposeAfterDialog(List<ChangeNotifier> controllers) {
+  Future<void>.delayed(const Duration(seconds: 1), () {
+    for (final c in controllers) {
+      c.dispose();
+    }
+  });
+}
+
 /// Date of a past event, as exact as it is known: a day, a month, a year,
 /// or unknown (''). Null when cancelled. Not for money: costs and payments
 /// keep [pickDate].
@@ -268,7 +279,7 @@ Future<String?> pickHistDate(
       ),
     ),
   );
-  yc.dispose();
+  disposeAfterDialog([yc]);
   return out;
 }
 

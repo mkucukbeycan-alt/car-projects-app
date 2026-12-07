@@ -208,6 +208,8 @@ void main() {
     await t.tap(find.text('Coolant System Yenileme'));
     await t.pumpAndSettle();
     expect(find.text('Replace water pump'), findsOneWidget);
-    expect(find.text('MUST DO (2)'), findsOneWidget);
+    // Counted in tasks (audit AUD-18-04/06, v0.21.0).
+    expect(find.text('MUST DO (2 TASKS)'), findsOneWidget);
+    expect(find.textContaining('1 task · 0 done'), findsOneWidget);
   });
 }

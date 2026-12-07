@@ -90,6 +90,11 @@ int _year(String d) => int.parse(d.substring(0, 4));
 /// done records; the last one linked to [m] counts. A date known only to
 /// the year gives a due year, never a day. Recurring items are never
 /// "completed": the next occurrence is always due.
+/// The km to suggest when logging a job done on [date] (audit ARC-10):
+/// the car's km only for today; for an earlier or unknown date nothing.
+int? kmPrefill(String date, String today, int? carKm) =>
+    date == today ? carKm : null;
+
 Due dueOf(
   MaintItem m,
   String today, {

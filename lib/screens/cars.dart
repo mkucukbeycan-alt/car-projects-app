@@ -74,6 +74,14 @@ class CarsPage extends StatelessWidget {
                           style: const TextStyle(color: PL.red),
                         ),
                       ),
+                    if (st.notice != null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                        child: Text(
+                          '${st.notice}',
+                          style: const TextStyle(color: PL.muted),
+                        ),
+                      ),
                     GarageFloor(
                       children: [
                         for (final (i, c) in parked.indexed)

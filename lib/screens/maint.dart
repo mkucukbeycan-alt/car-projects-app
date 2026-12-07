@@ -46,11 +46,15 @@ String fmtDone(String d) => d.length == 4 ? d : fmtD(d);
 List<DoneEntry> historyOf(Store st, Car car, MaintItem m) =>
     doneHistory(m, st.jobsOf(car.id));
 
-/// Asks the date (and km) a job was done; returns the stored entry.
+/// Asks the date (and km) a job was done; returns the stored entry. The
+/// date is as exact as it is known: day, month, year or not known (audit
+/// ARC-10). Today's km is filled in only for today's date.
 Future<String?> askDone(BuildContext context, MaintItem m, Car car) async {
-  var date = todayStr();
-  final km = TextEditingController(text: car.km?.toString() ?? '');
-  var yearOnly = false;
+  final today = todayStr();
+  var date = today;
+  final km = TextEditingController(
+    text: kmPrefill(date, today, car.km)?.toString() ?? '',
+  );
   final ok = await showDialog<bool>(
     context: context,
     builder: (d) => StatefulBuilder(
@@ -62,23 +66,35 @@ Future<String?> askDone(BuildContext context, MaintItem m, Car car) async {
           children: [
             OutlinedButton.icon(
               icon: const Icon(Icons.event),
-              label: Text(yearOnly ? date.substring(0, 4) : fmtD(date)),
+              label: Text(date.isEmpty ? 'Date not known' : fmtD(date)),
               onPressed: () async {
-                final p = await pickDate(d, date);
-                if (p != null) set(() => date = p);
+                final p = await pickHistDate(
+                  d,
+                  date,
+                  title: 'When was it done?',
+                );
+                if (p == null) return;
+                set(() {
+                  // The car's km today says nothing about an earlier date.
+                  if (km.text == '${car.km ?? ''}' && p != today) km.clear();
+                  if (p == today && km.text.isEmpty && car.km != null) {
+                    km.text = '${car.km}';
+                  }
+                  date = p;
+                });
               },
             ),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              value: yearOnly,
-              onChanged: (v) => set(() => yearOnly = v ?? false),
-              title: const Text('I only know the year'),
-            ),
+            if (date.isEmpty)
+              const Text(
+                'Recorded without a date: no next due date is worked out '
+                'from it.',
+                style: TextStyle(color: PL.muted, fontSize: 12),
+              ),
             TextField(
               controller: km,
               keyboardType: TextInputType.number,
               decoration: const InputDecoration(
-                labelText: 'Km (optional)',
+                labelText: 'Km at the time (optional)',
                 suffixText: 'km',
               ),
             ),
@@ -97,9 +113,10 @@ Future<String?> askDone(BuildContext context, MaintItem m, Car car) async {
       ),
     ),
   );
-  if (ok != true) return null;
   final k = int.tryParse(km.text.replaceAll(RegExp(r'[.,\s]'), ''));
-  return doneEntry(yearOnly ? date.substring(0, 4) : date, k);
+  disposeAfterDialog([km]); // audit AUD-18-05
+  if (ok != true) return null;
+  return doneEntry(date, k);
 }
 
 /// Logs [m] as done: a Work done record linked to it (ADR-5), with the
@@ -136,12 +153,12 @@ Future<void> logDone(
     return;
   }
   // Keep the car's odometer up to date when a newer reading is given.
-  if (km != null && (car.km == null || km > car.km!)) {
+  if (km != null && date.isNotEmpty && (car.km == null || km > car.km!)) {
     st.saveCar({'km': km, 'kmTarih': date}, id: car.id);
   }
   st.logChange(
     car.id,
-    'Work done: ${m.item} (${fmtDone(date)})',
+    'Work done: ${m.item} (${date.isEmpty ? 'date not known' : fmtDone(date)})',
     group: m.group.isEmpty ? 'Maintenance' : m.group,
   );
   if (context.mounted) {

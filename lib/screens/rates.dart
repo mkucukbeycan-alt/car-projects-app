@@ -68,8 +68,9 @@ class RateActions {
         ),
       ),
     );
-    if (ok != true) return;
     final uv = parseNum(u.text), ev = parseNum(e.text);
+    disposeAfterDialog([u, e]); // audit AUD-18-05
+    if (ok != true) return;
     if (!(uv > 0) || !(ev > 0)) {
       if (context.mounted) _snack(context, 'Enter both rates.');
       return;

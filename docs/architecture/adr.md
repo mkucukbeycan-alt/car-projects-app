@@ -172,7 +172,7 @@ v0.15.2 (PR 42), interim:
 
 **Decision (proposed):**
 1. **Budget lines stay as they are.** Several items may reference one line, and the amount counts once. Unlinked priced lines go to the review list as now. The review offers "link to an existing item" first and "add new" second.
-2. **Work packages:** one level only. An item may have `parent` (the id of another planned-work item).
+2. **Work packages:** one level only: a package or a project holds tasks, and a task holds nothing (clarified for audit ARC-14, v0.21.0). An item may have `parent` (the id of another planned-work item). The editor offers as parent only items that are not themselves inside a package and are not the item or one of its tasks (`parentChoices`), so no cycle can be made.
    - To do shows the parent with its children, expandable and collapsible (collapsed by default).
    - A child keeps its own status, Work done link, notes and evidence.
    - The parent's status is the owner's; the app only *suggests* Done when every child is Done or Dropped.
@@ -183,7 +183,7 @@ v0.15.2 (PR 42), interim:
      - notes appended with their source ("From *AOS Yenileme* (Budget, 7 Dec): …")
      - the budget link, if it has none
      - Work done, photo and document links as a union
-     - `also[]` provenance: from, src, srcKey of the merged item
+     - `also[]` provenance: from, src, srcKey of the merged item. The survivor shows these as a "Combined from" section with the merged item and its budget line and Work done record as links (audit ARC-14, v0.21.0); display only, amounts count once
    - **Part of it: make child.**
    - **Different work: keep both.** Recorded as reviewed, so it is not suggested again.
    - Undo restores both items exactly.
@@ -210,11 +210,13 @@ v0.15.3 (PR 44) is an interim fix, display only. No percentage anywhere. Cars sh
    - Progress = weight of Done milestones ÷ weight of non-Dropped milestones.
    - A milestone that is itself a package counts by its own status only, so tasks under it do not each count.
 3. **No project, no percentage.** Without an active project, the car shows status + outstanding counts (as in v0.15.3). A finished project shows "Completed {date}" instead of 100%.
-4. **Excluded from progress, always:**
-   - nice-to-have items
-   - items linked to a maintenance plan item or occurrence (ADR-5): future maintenance is maintenance status, not unfinished restoration
-   - Merged items (ADR-10)
-   - Work done history
+4. **Only what the owner puts in the project counts** (clarified for audit ARC-06, v0.21.0). Progress counts the must-do milestones the owner placed in the project, and nothing else. Never counted:
+   - anything outside the project, including must-do items;
+   - nice-to-have milestones;
+   - maintenance plan items: they live in their own collection and cannot be project milestones; future maintenance is maintenance status, not unfinished restoration;
+   - Merged and Dropped items (ADR-10);
+   - Work done history.
+   Garage card, dossier, overview and wishlist all read one helper (`carProject` in lib/packages.dart, drawn by `projectBar`). Weights are effort in days (decided 15:44Z; missing = 1 day).
 5. **Four independent indicators**, each on its own line, never combined:
    - restoration progress (project only)
    - documentation completeness
@@ -446,7 +448,7 @@ Each phase is reviewed (ChatGPT and Gemini) and merged before the next starts.
 **Migration:** none. No project is created automatically; cars keep the v0.15.3 display until the owner defines one.
 
 **Regression tests**
-- Nice-to-have, maintenance-linked and Merged items never change progress.
+- Nice-to-have, maintenance and Merged items, and must-do items outside the project, never change progress (ARC-06 test, v0.21.0).
 - Work done records never change progress.
 - No project → no percentage.
 - Weights: 1 of 2 milestones Done with weights 3 and 1 → 75%.

@@ -1206,6 +1206,15 @@ class Store extends ChangeNotifier {
   @visibleForTesting
   Future<void> Function()? beforeImportWrite;
 
+  /// Runs at the start of each import transaction (part -1 = the car).
+  /// Tests use it to make the server slow or refuse (audit BB-06).
+  @visibleForTesting
+  Future<void> Function(int part)? onImportTx;
+
+  /// Something worth knowing that is not an error, e.g. a part of an
+  /// import that was confirmed after the import screen gave up waiting.
+  String? notice;
+
   /// Writes an Excel import into [carId], or into a new car when null, as
   /// [plan] and your [choices] say (audit RSK-01, ADR-2/3). Only the
   /// sheet's own fields are written; links, deals and notes set in the app
@@ -1242,6 +1251,7 @@ class Store extends ChangeNotifier {
       keptLinked: 0,
       skipped: [why],
       written: written,
+      run: ImportRun.failed,
     );
 
     // 1. The records as the server has them (BB-04).
@@ -1282,6 +1292,7 @@ class Store extends ChangeNotifier {
     var taken = <String, dynamic>{};
     final carRef = carsRef.doc(id);
     final carTx = db.runTransaction((t) async {
+      await onImportTx?.call(-1);
       final snap = await t.get(carRef);
       if (old == null && carId == null) {
         if (snap.exists) throw StateError('the new car id is taken');
@@ -1324,13 +1335,38 @@ class Store extends ChangeNotifier {
       wait: syncWait * 3,
       onLateError: (e) => _onError(SyncError('Excel import', e)),
     );
-    if (carState != SyncState.confirmed) {
-      if (carErr != null) _onError(SyncError('Excel import', carErr));
-      return stop(
-        carState == SyncState.failed
-            ? 'Nothing was imported: $carErr. Nothing in the app changed.'
-            : 'Nothing was imported: no answer from the server. Run the '
-                  'import again when you are online.',
+    if (carState == SyncState.failed) {
+      _onError(SyncError('Excel import', carErr!));
+      return stop('Nothing was imported: $carErr. Nothing in the app changed.');
+    }
+    if (carState == SyncState.pending) {
+      // No answer yet is not "nothing imported" (audit BB-06): the car's
+      // part may still be saved. The records are not sent until it is.
+      carTx.then(
+        (_) => _notice(
+          'Excel import of ${p.fileName}: the server has now confirmed the '
+          'car settings. The records were not imported; run the import '
+          'again.',
+        ),
+        onError: (Object e) => _notice(
+          'Excel import of ${p.fileName}: the server refused it ($e). '
+          'Nothing was saved; you can run the preview again.',
+        ),
+      );
+      return ImportOutcome.withKept(
+        id,
+        0,
+        0,
+        0,
+        SyncState.pending,
+        keptLinked: 0,
+        run: ImportRun.pending,
+        skipped: [
+          'Not confirmed yet: the server has not answered about the car '
+              'settings. They may still be saved. No records were sent. Do '
+              'not import again yet: wait until the app says the server '
+              'answered, check the car, then run the preview again.',
+        ],
       );
     }
     for (final f in stale) {
@@ -1353,7 +1389,9 @@ class Store extends ChangeNotifier {
     for (var i = 0; i < ops.length; i += size) {
       final part = ops.skip(i).take(size).toList();
       final before = {...lost};
+      final n = i ~/ size;
       final f = db.runTransaction((t) async {
+        await onImportTx?.call(n);
         final out = <String>{};
         final why = <String>[];
         final snaps = [for (final o in part) await t.get(col(o.$1).doc(o.$2))];
@@ -1412,14 +1450,47 @@ class Store extends ChangeNotifier {
         onLateError: (e) => _onError(SyncError('Excel import', e)),
       );
       if (s != SyncState.confirmed) {
-        if (err != null) _onError(SyncError('Excel import', err));
         state = s;
-        final left = ops.length - i;
-        skipped.add(
-          '$left record(s) not written: '
-          '${s == SyncState.failed ? '$err' : 'no answer from the server'}. '
-          'Run the import again to finish; what was written stays.',
-        );
+        final rest = ops.length - i - part.length;
+        if (s == SyncState.failed) {
+          _onError(SyncError('Excel import', err!));
+          skipped.add(
+            '${part.length} record(s) not written: the server refused '
+            '($err).',
+          );
+        } else {
+          // No answer is not "not written" (audit BB-06): it may land.
+          f.then(
+            (r) => _notice(
+              'Excel import of ${p.fileName}: the server has now confirmed '
+              '${r.$3 + r.$4} more record(s)'
+              '${r.$1.isEmpty ? '' : ' (${r.$1.length} left out as changed)'}'
+              '.',
+            ),
+            onError: (Object e) => _notice(
+              'Excel import of ${p.fileName}: the server refused the part '
+              'that had not answered ($e). Nothing of that part was saved; '
+              'you can run the preview again.',
+            ),
+          );
+          skipped.add(
+            '${part.length} record(s) not confirmed yet: the server has not '
+            'answered. They may still be saved; do not import again until '
+            'the app says the server answered and you have checked the car.',
+          );
+        }
+        if (rest > 0) {
+          skipped.add(
+            s == SyncState.failed
+                ? '$rest record(s) not sent: the import stopped there. Run '
+                      'it again to finish; the preview shows only what is '
+                      'still different.'
+                : '$rest record(s) not sent: the import stopped there. Do '
+                      'not import again yet: wait until the app says the '
+                      'server answered, check the car, then run the preview '
+                      'again.',
+          );
+        }
         break;
       }
     }
@@ -1450,7 +1521,18 @@ class Store extends ChangeNotifier {
       keptLinked: keptLinked,
       skipped: skipped,
       written: written,
+      run: switch (state) {
+        SyncState.confirmed => ImportRun.confirmed,
+        _ when written + deleted > 0 => ImportRun.partial,
+        SyncState.pending => ImportRun.pending,
+        SyncState.failed => ImportRun.failed,
+      },
     );
+  }
+
+  void _notice(String text) {
+    notice = text;
+    notifyListeners();
   }
 
   /// The records of [car] an import writes, and what links to them, read
@@ -2194,6 +2276,9 @@ class ImportOutcome {
 
   /// Records written (added or updated) (audit BB-04).
   final int written;
+
+  /// How the run ended (audit BB-06).
+  final ImportRun run;
   const ImportOutcome(
     this.carId,
     this.costs,
@@ -2202,7 +2287,12 @@ class ImportOutcome {
     this.state = SyncState.confirmed,
   ]) : keptLinked = 0,
        skipped = const [],
-       written = 0;
+       written = 0,
+       run = state == SyncState.confirmed
+           ? ImportRun.confirmed
+           : state == SyncState.pending
+           ? ImportRun.pending
+           : ImportRun.failed;
   const ImportOutcome.withKept(
     this.carId,
     this.costs,
@@ -2212,7 +2302,30 @@ class ImportOutcome {
     required this.keptLinked,
     this.skipped = const [],
     this.written = 0,
-  });
+    ImportRun? run,
+  }) : run =
+           run ??
+           (state == SyncState.confirmed
+               ? ImportRun.confirmed
+               : state == SyncState.pending
+               ? ImportRun.pending
+               : ImportRun.failed);
+}
+
+/// How an import ended (audit BB-06). Only [failed] means the server said
+/// no; [pending] means no answer yet, and the writes may still land.
+enum ImportRun {
+  /// Every part the import sent was confirmed by the server.
+  confirmed,
+
+  /// Some parts were confirmed; a later part failed or has no answer yet.
+  partial,
+
+  /// Nothing confirmed yet: the server has not answered. May still land.
+  pending,
+
+  /// The server refused, or could not be read: nothing was written.
+  failed,
 }
 
 /// What an import is checked against (audit BB-04): the car's Excel-owned

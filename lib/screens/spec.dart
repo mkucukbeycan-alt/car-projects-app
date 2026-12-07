@@ -204,7 +204,7 @@ class _LineCtl {
     'key': key.text.trim(),
     'factory': factory.text.trim(),
     'now': now.text.trim(),
-    'tarih': now.text.trim().isEmpty ? '' : tarih,
+    'tarih': specChangeDate(now.text, tarih),
     'note': note.text.trim(),
     if (parts.isNotEmpty) 'parts': parts,
     if (evidence.isNotEmpty) 'evidence': evidence,
@@ -447,7 +447,11 @@ class _SpecEditorState extends State<SpecEditor> {
                           controller: l.now,
                           // Show the date button; the date stays unknown
                           // until it is entered (no automatic today).
-                          onChanged: (_) => setState(() {}),
+                          onChanged: (_) => setState(() {
+                            // Emptied = still original: the change date
+                            // goes too, also before saving (AUD-18-02).
+                            l.tarih = specChangeDate(l.now.text, l.tarih);
+                          }),
                           decoration: const InputDecoration(
                             labelText: 'Now, if changed',
                             isDense: true,
