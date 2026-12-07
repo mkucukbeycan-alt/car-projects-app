@@ -32,7 +32,12 @@ const _fieldName = {
   'years': 'Every (years)',
   'km': 'Every (km)',
   'lines': 'Lines',
+  'faiz': 'Deposit interest',
+  'margin': 'Profit margin',
+  'stopaj': 'Withholding (stopaj)',
 };
+
+String _pct(Object? v) => v is num ? '${nf(v * 100, 1)}%' : '—';
 
 String _show(String field, Object? v) {
   if (v == null || (v is String && v.isEmpty)) return '—';
@@ -59,8 +64,17 @@ List<Widget> importReview(
   ReimportPlan plan,
   ReimportChoices ch,
   List<String> Function(XlKind kind, String id) linkedFrom,
-  VoidCallback onChanged,
-) {
+  VoidCallback onChanged, {
+  List<SettingPlan> settings = const [],
+}) {
+  final settingChoices = [
+    for (final x in settings)
+      if (x.needsChoice) x,
+  ];
+  final settingKept = [
+    for (final x in settings)
+      if (x.kind == SettingCase.appOnly) x,
+  ];
   final added = plan.withStatus(RowStatus.added).toList();
   final same = plan.withStatus(RowStatus.same).length;
   final matched = plan.withStatus(RowStatus.matched).toList();
@@ -76,6 +90,11 @@ List<Widget> importReview(
       for (final d in r.choices) (r, d),
   ];
   final renumbered = plan.rows.where((r) => r.renumbered).toList();
+  // Records another row already writes to: not offered as a candidate.
+  final taken = {
+    for (final r in plan.rows)
+      if (r.status == RowStatus.same || r.status == RowStatus.matched) r.docId,
+  };
 
   void setAll(bool? excel) {
     for (final (r, d) in choose) {
@@ -102,6 +121,25 @@ List<Widget> importReview(
             'App: ${_show(d.field, d.app)}\nExcel: ${_show(d.field, d.excel)}'
             '${d.kind == DiffKind.conflict ? '\nLast import: ${_show(d.field, d.base)}' : ''}',
           ),
+          if (d.field == 'lines')
+            if (mergeLineLinks(
+                  d.excel is List ? d.excel as List : const [],
+                  d.app is List ? d.app as List : const [],
+                )
+                case final m when !m.safe)
+              Text(
+                [
+                  'Taking Excel keeps the cost links of lines that match '
+                      'one to one.',
+                  if (m.lost.isNotEmpty)
+                    'Lines with links that Excel no longer has: '
+                        '${m.lost.join('; ')}.',
+                  if (m.ambiguous.isNotEmpty)
+                    'Not carried over because the text repeats (never '
+                        'guessed): ${m.ambiguous.join('; ')}.',
+                ].join(' '),
+                style: const TextStyle(color: PL.red, fontSize: 12),
+              ),
           const SizedBox(height: 4),
           SegmentedButton<int>(
             segments: const [
@@ -140,7 +178,7 @@ List<Widget> importReview(
         '${added.length} new',
         '$same unchanged',
         '${fromExcel.length} value(s) updated from Excel',
-        '${choose.length + uncertain.length} to review',
+        '${choose.length + uncertain.length + settingChoices.length} to review',
         '${gone.length} in the app but no longer in Excel (kept)',
       ].join(' · '),
     ),
@@ -153,6 +191,67 @@ List<Widget> importReview(
         style: TextStyle(color: PL.muted, fontSize: 12),
       ),
     ),
+    if (settingChoices.isNotEmpty || settingKept.isNotEmpty) ...[
+      const SectionTitle('Car settings'),
+      for (final x in settingKept)
+        Text(
+          '${_fieldName[x.field]}: your ${_pct(x.app)} stays (changed in '
+          'the app; Excel says ${_pct(x.excel)}).',
+          style: const TextStyle(fontSize: 13),
+        ),
+      for (final x in settingChoices)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${_fieldName[x.field]}'
+                '${x.kind == SettingCase.excelOnly ? ' · changed in Excel' : ' · changed in both, or no earlier import to compare'}',
+                style: const TextStyle(color: PL.muted, fontSize: 12),
+              ),
+              Text(
+                'App: ${_pct(x.app)}\nExcel: ${_pct(x.excel)}'
+                '${x.base == null ? '' : '\nLast import: ${_pct(x.base)}'}',
+              ),
+              const SizedBox(height: 4),
+              SegmentedButton<int>(
+                segments: const [
+                  ButtonSegment(value: 0, label: Text('Later')),
+                  ButtonSegment(value: 1, label: Text('Keep app')),
+                  ButtonSegment(value: 2, label: Text('Take Excel')),
+                ],
+                selected: {
+                  switch (ch.fields[x.choiceKey]) {
+                    null => 0,
+                    false => 1,
+                    true => 2,
+                  },
+                },
+                onSelectionChanged: (sel) {
+                  switch (sel.first) {
+                    case 0:
+                      ch.fields.remove(x.choiceKey);
+                    case 1:
+                      ch.fields[x.choiceKey] = false;
+                    case 2:
+                      ch.fields[x.choiceKey] = true;
+                  }
+                  onChanged();
+                },
+              ),
+            ],
+          ),
+        ),
+      const Padding(
+        padding: EdgeInsets.only(top: 6),
+        child: Text(
+          'Withholding (stopaj) is not in the workbook, so an import never '
+          'changes it. Anything on "Later" keeps the app\'s value.',
+          style: TextStyle(color: PL.muted, fontSize: 12),
+        ),
+      ),
+    ],
     if (choose.isNotEmpty) ...[
       SectionTitle('Differences to decide (${choose.length})'),
       Wrap(
@@ -191,46 +290,98 @@ List<Widget> importReview(
         style: TextStyle(color: PL.muted, fontSize: 12),
       ),
       for (final r in uncertain)
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(rowLabel(r)),
-          subtitle: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'App: ${r.app?['item'] ?? r.app?['title'] ?? ''} · '
-                '${_show('tarih', r.app?['tarih'])} · '
-                '${_show('tutar', r.app?['tutar'])} ${r.app?['pb'] ?? ''}\n'
-                'Excel: ${r.title} · ${_show('tarih', r.excel['tarih'])} · '
-                '${_show('tutar', r.excel['tutar'])} ${r.excel['pb'] ?? ''}',
-              ),
-              const SizedBox(height: 4),
-              SegmentedButton<int>(
-                segments: const [
-                  ButtonSegment(value: 0, label: Text('Later')),
-                  ButtonSegment(value: 1, label: Text('Same')),
-                  ButtonSegment(value: 2, label: Text('Different: add')),
-                ],
-                selected: {
-                  ch.confirmed.contains(r.docId)
-                      ? 1
-                      : ch.addAsNew.contains(r.inId)
-                      ? 2
-                      : 0,
-                },
-                onSelectionChanged: (s) {
-                  ch.confirmed.remove(r.docId);
-                  ch.addAsNew.remove(r.inId);
-                  if (s.first == 1) ch.confirmed.add(r.docId);
-                  if (s.first == 2) ch.addAsNew.add(r.inId);
-                  onChanged();
-                },
-              ),
-              if (ch.confirmed.contains(r.docId))
-                for (final d in r.choices) diffTile(r, d),
-            ],
+        if (r.alternatives.isEmpty)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(rowLabel(r)),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'App: ${_recordLine(r.app)}\nExcel: ${_recordLine(r.excel)}',
+                ),
+                const SizedBox(height: 4),
+                SegmentedButton<int>(
+                  segments: const [
+                    ButtonSegment(value: 0, label: Text('Later')),
+                    ButtonSegment(value: 1, label: Text('Same')),
+                    ButtonSegment(value: 2, label: Text('Different: add')),
+                  ],
+                  selected: {
+                    ch.confirmed.contains(r.docId)
+                        ? 1
+                        : ch.addAsNew.contains(r.inId)
+                        ? 2
+                        : 0,
+                  },
+                  onSelectionChanged: (s) {
+                    ch.confirmed.remove(r.docId);
+                    ch.addAsNew.remove(r.inId);
+                    if (s.first == 1) ch.confirmed.add(r.docId);
+                    if (s.first == 2) ch.addAsNew.add(r.inId);
+                    onChanged();
+                  },
+                ),
+                if (ch.confirmed.contains(r.docId))
+                  for (final d in r.choices) diffTile(r, d),
+              ],
+            ),
+          )
+        else
+          // Several app records could be this row (audit ARC-15): you pick
+          // one; nothing is written until you do.
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(rowLabel(r)),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Excel: ${_recordLine(r.excel)}\n'
+                  '${r.candidates.length} records in the app could be this '
+                  'row. Which one is it?',
+                ),
+                const SizedBox(height: 4),
+                for (final c in r.candidates)
+                  CheckboxListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    value: ch.confirmed.contains(c.docId),
+                    onChanged: taken.contains(c.docId)
+                        ? null
+                        : (on) {
+                            for (final x in r.candidates) {
+                              ch.confirmed.remove(x.docId);
+                            }
+                            ch.addAsNew.remove(r.inId);
+                            if (on == true) ch.confirmed.add(c.docId);
+                            onChanged();
+                          },
+                    title: Text('This one: ${_recordLine(c.app)}'),
+                    subtitle: taken.contains(c.docId)
+                        ? const Text('Already matched to another row')
+                        : null,
+                  ),
+                CheckboxListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: ch.addAsNew.contains(r.inId),
+                  onChanged: (on) {
+                    for (final x in r.candidates) {
+                      ch.confirmed.remove(x.docId);
+                    }
+                    ch.addAsNew.remove(r.inId);
+                    if (on == true) ch.addAsNew.add(r.inId);
+                    onChanged();
+                  },
+                  title: const Text('None of them: add it as a new record'),
+                ),
+                for (final c in r.candidates)
+                  if (ch.confirmed.contains(c.docId))
+                    for (final d in c.choices) diffTile(c, d),
+              ],
+            ),
           ),
-        ),
     ],
     if (gone.isNotEmpty) ...[
       SectionTitle('In the app, not in Excel any more (${gone.length})'),
@@ -313,4 +464,15 @@ String _usedBy(List<String> why) {
     for (final MapEntry(:key, :value) in n.entries)
       value == 1 ? key : '$value × ${key.replaceFirst(RegExp(r'^an? '), '')}',
   ].join(', ');
+}
+
+/// Date · amount currency · text of a record, to tell candidates apart.
+String _recordLine(Map<String, dynamic>? d) {
+  if (d == null) return '—';
+  return [
+    if (d['no'] != null) 'No ${d['no']}',
+    _show('tarih', d['tarih']),
+    '${_show('tutar', d['tutar'])} ${d['pb'] ?? ''}'.trim(),
+    '${d['item'] ?? d['title'] ?? ''}',
+  ].where((x) => x.isNotEmpty && x != '—').join(' · ');
 }

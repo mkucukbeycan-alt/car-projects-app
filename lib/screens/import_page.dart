@@ -32,6 +32,22 @@ class _ImportPageState extends State<ImportPage> {
   String currency = 'USD';
   ReimportChoices choices = ReimportChoices();
 
+  /// The preview as shown. It is kept (not recomputed on every rebuild),
+  /// so the import applies exactly what you reviewed; records changed since
+  /// are left out at apply time and listed (audit ARC-15).
+  ReimportPlan? review;
+  List<SettingPlan> settingsReview = const [];
+
+  ReimportPlan _review(Store st, ImportPlan p) {
+    if (review == null) {
+      review = st.planImport(p, target.isEmpty ? null : target);
+      settingsReview = target.isEmpty
+          ? const []
+          : st.settingsPlanFor(p, st.car(target));
+    }
+    return review!;
+  }
+
   Future<void> _pick() async {
     final f = await FilePicker.pickFile(
       type: FileType.custom,
@@ -46,6 +62,7 @@ class _ImportPageState extends State<ImportPage> {
       setState(() {
         plan = p;
         choices = ReimportChoices();
+        review = null;
         err = null;
         target = widget.carId ?? (same.isEmpty ? '' : same.first.id);
         name.text = p.fileName
@@ -66,11 +83,11 @@ class _ImportPageState extends State<ImportPage> {
     if (target.isEmpty && name.text.trim().isEmpty) {
       return snack(context, 'Name the new car.');
     }
-    final review = st.planImport(p, target.isEmpty ? null : target);
+    final reviewed = _review(st, p);
     setState(() => busy = true);
     final r = await st.applyImport(
       p,
-      review,
+      reviewed,
       choices,
       carId: target.isEmpty ? null : target,
       newName: name.text.trim(),
@@ -88,6 +105,35 @@ class _ImportPageState extends State<ImportPage> {
       '${r.removed > 0 ? ', deleted ${r.removed} you ticked' : ''}'
       '${r.rates > 0 ? ', added ${r.rates} rate days' : ''}.',
     );
+    if (r.skipped.isNotEmpty) {
+      await showDialog<void>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: Text('Left out (${r.skipped.length})'),
+          content: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'These rows were not written, nor the rows that depend on '
+                  'them. Everything else was imported. Import the file again '
+                  'to review them.',
+                ),
+                const SizedBox(height: 8),
+                for (final x in r.skipped) Text('• $x'),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(d),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted) return;
+    }
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
         builder: (_) => StoreScope(
@@ -248,16 +294,30 @@ class _ImportPageState extends State<ImportPage> {
         onChanged: (v) => setState(() {
           target = v ?? '';
           choices = ReimportChoices();
+          review = null;
         }),
       ),
-      if (target.isNotEmpty)
+      if (target.isNotEmpty) ...[
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            icon: const Icon(Icons.refresh, size: 18),
+            label: const Text('Run the preview again'),
+            onPressed: () => setState(() {
+              review = null;
+              choices = ReimportChoices();
+            }),
+          ),
+        ),
         ...importReview(
           context,
-          st.planImport(p, target),
+          _review(st, p),
           choices,
           (k, id) => st.linkedFrom(target, k, id),
           () => setState(() {}),
+          settings: settingsReview,
         ),
+      ],
       if (target.isEmpty) ...[
         TextField(
           controller: name,
