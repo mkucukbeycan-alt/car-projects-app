@@ -18,6 +18,7 @@ import '../widgets.dart';
 import 'car_editor.dart';
 import 'car_page.dart';
 import 'dossier.dart';
+import 'library.dart';
 import 'workshop.dart';
 
 /// Garage colours from the design sheet.
@@ -208,11 +209,8 @@ class WorkshopWall extends StatelessWidget {
                     asset: 'shelf_library',
                     icon: Icons.menu_book_outlined,
                     label: 'Library',
-                    counter: 'Manuals',
-                    onTap: () => snack(
-                      context,
-                      'The library of manuals and parts catalogues is next.',
-                    ),
+                    counter: '${st.library.length} items',
+                    onTap: () => openPage(context, const LibraryPage()),
                   ),
                   WorkshopStation(
                     asset: 'job_board',

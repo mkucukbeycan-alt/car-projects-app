@@ -9,6 +9,7 @@ import 'package:carprojects/screens/cars.dart';
 import 'package:carprojects/screens/photos_tab.dart';
 import 'package:carprojects/screens/spec.dart';
 import 'package:carprojects/screens/docs.dart';
+import 'package:carprojects/screens/library.dart';
 import 'package:carprojects/format.dart';
 import 'package:carprojects/updater.dart';
 import 'package:carprojects/screens/part_record.dart';
@@ -373,6 +374,33 @@ void main() {
     await _show(t, st, const DocsPage(carId: 'c1'));
     expect(find.text('Kasko runs out in 10 days'), findsOneWidget);
     expect(find.text('VEHICLE PAPERS'), findsOneWidget);
+  });
+
+  testWidgets('library: manuals by kind, linked ones in the car documents', (
+    t,
+  ) async {
+    final st = _store();
+    st.library = [
+      LibraryItem('l1', {
+        'kind': 'Workshop manual',
+        'title': '997 Workshop Manual',
+        'link': 'example.com/997.pdf',
+        'cars': ['c1'],
+        'system': 'Engine',
+      }),
+      LibraryItem('l2', {'kind': 'Parts catalogue', 'title': 'Generic'}),
+      LibraryItem('l3', {'kind': 'Nonsense'}),
+    ];
+    expect(st.library[2].kind, 'Other');
+    expect(st.libraryOf('c1').map((l) => l.id), ['l1']);
+    await _show(t, st, const LibraryPage());
+    expect(find.text('WORKSHOP MANUAL'), findsOneWidget);
+    expect(find.text('PARTS CATALOGUE'), findsOneWidget);
+    expect(find.textContaining('Whole garage'), findsWidgets);
+    await _show(t, st, const DocsPage(carId: 'c1'));
+    expect(find.text('TECHNICAL'), findsOneWidget);
+    expect(find.text('997 Workshop Manual'), findsOneWidget);
+    expect(find.text('Generic'), findsNothing);
   });
 
   test('garage running costs can be shown in TRY', () {

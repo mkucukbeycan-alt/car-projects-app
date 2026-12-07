@@ -866,3 +866,44 @@ class CarDoc {
     return d.difference(DateTime(today.year, today.month, today.day)).inDays;
   }
 }
+
+/// What a library item is.
+const libraryKinds = [
+  "Owner's manual",
+  'Workshop manual',
+  'Parts catalogue',
+  'Wiring diagram',
+  'Technical bulletin',
+  'Other',
+];
+
+/// A manual, parts catalogue or other reference in the garage library:
+/// a PDF or picture stored here, or a link to it on the web. It can be
+/// linked to cars and a system; with no car it belongs to the garage.
+class LibraryItem {
+  final String id;
+  final String kind; // one of libraryKinds
+  final String title;
+  final String url; // stored file
+  final String thumb; // pictures only
+  final String mime; // application/pdf, image/jpeg
+  final String link; // a web address instead of (or as well as) a file
+  final List<String> cars; // car ids; empty = whole garage
+  final String system; // one of systems, or ''
+  final String note;
+
+  LibraryItem(this.id, Map<String, dynamic> m)
+    : kind = libraryKinds.contains(_s(m['kind'])) ? _s(m['kind']) : 'Other',
+      title = _s(m['title']),
+      url = _s(m['url']),
+      thumb = _s(m['thumb']),
+      mime = _s(m['mime']),
+      link = _s(m['link']),
+      cars = _l(m['cars']),
+      system = _s(m['system']),
+      note = _s(m['note']);
+
+  bool get isPdf => mime == 'application/pdf';
+  bool get hasFile => url.isNotEmpty;
+  String get name => title.isEmpty ? kind : title;
+}
