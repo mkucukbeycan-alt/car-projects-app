@@ -13,6 +13,7 @@
 // users/{uid}/garage/{carId}/wish/*     wishlist and planned work
 // users/{uid}/shelf/*, parts/*, gcosts/*  the garage: shelf, spare parts,
 //                                       running costs; meta/garage settings
+// users/{uid}/library/*                 manuals and parts catalogues
 // users/{uid}/meta/kur                  exchange rates, shared with the
 //                                       diecast app (same Firebase project)
 import 'dart:async';
@@ -61,6 +62,8 @@ class Store extends ChangeNotifier {
       root.collection('parts');
   CollectionReference<Map<String, dynamic>> get gcostsRef =>
       root.collection('gcosts');
+  CollectionReference<Map<String, dynamic>> get libraryRef =>
+      root.collection('library');
 
   /// Generic writers for the simple lists (shelf, parts, garage costs,
   /// maintenance items, jobs).
@@ -95,6 +98,11 @@ class Store extends ChangeNotifier {
   final wish = <String, List<WishItem>>{};
   final docs = <String, List<CarDoc>>{};
   List<ShelfItem> shelf = [];
+  List<LibraryItem> library = [];
+
+  /// Library items linked to one car.
+  List<LibraryItem> libraryOf(String car) =>
+      library.where((l) => l.cars.contains(car)).toList();
   List<SparePart> parts = [];
   List<GarageCost> gcosts = [];
   String garageCurrency = 'USD';
@@ -133,6 +141,15 @@ class Store extends ChangeNotifier {
           ..sort((a, b) => a.ord.compareTo(b.ord));
         _watchCars();
         carsLoaded = true;
+        notifyListeners();
+      }, onError: _onError),
+    );
+    _subs.add(
+      libraryRef.snapshots().listen((q) {
+        library = q.docs.map((d) => LibraryItem(d.id, d.data())).toList()
+          ..sort(
+            (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+          );
         notifyListeners();
       }, onError: _onError),
     );

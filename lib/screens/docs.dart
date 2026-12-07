@@ -17,6 +17,7 @@ import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'spec.dart' show FactoryVsNowPage;
+import 'library.dart';
 
 const docIcons = <String, IconData>{
   'Registration': Icons.badge_outlined,
@@ -95,6 +96,7 @@ class DocsPage extends StatelessWidget {
     final all = st.docsOf(car.id);
     final today = DateTime.now();
     final soon = dueSoon(all, today);
+    final lib = st.libraryOf(car.id);
     return Scaffold(
       appBar: AppBar(title: Text('Documents · ${car.title}')),
       floatingActionButton: FloatingActionButton.extended(
@@ -145,7 +147,7 @@ class DocsPage extends StatelessWidget {
               for (final (group, kinds) in docGroups)
                 if (shown.any((d) => kinds.contains(d.kind)) ||
                     (group == 'Technical' &&
-                        car.specSheets.isNotEmpty &&
+                        (car.specSheets.isNotEmpty || lib.isNotEmpty) &&
                         chip.isEmpty)) ...[
                   SectionTitle(group),
                   if (group == 'Technical' &&
@@ -164,6 +166,10 @@ class DocsPage extends StatelessWidget {
                   for (final k in kinds)
                     for (final d in shown.where((d) => d.kind == k))
                       _DocTile(car: car, d: d),
+                  if (group == 'Technical' && chip.isEmpty)
+                    for (final l in lib)
+                      if (matchesQuery(q, [l.title, l.kind, l.note]))
+                        LibraryTile(l, withCars: false),
                 ],
             ],
           );
