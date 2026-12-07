@@ -1,13 +1,15 @@
 // Automatic updates for the Android app: on start it asks GitHub for the
 // newest release, and when its build number is higher than this app's it
-// offers the APK. Android then asks to install it over the old one; the
-// data is in the cloud, so nothing is lost. The browser version is always
-// the newest and is left alone.
+// offers it. Update downloads the APK inside the app and opens Android's
+// installer, as the diecast app does; the data is in the cloud, so nothing
+// is lost. The browser version is always the newest and is left alone.
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
+import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -93,8 +95,8 @@ Future<void> checkForUpdate(BuildContext context, {bool quiet = true}) async {
         content: Text(
           "MK's Garage ${r.name} is ready (you have "
           '${info.version}.${info.buildNumber}).\n\n'
-          'Tap Update to download it, then open the download and tap '
-          'Install. Your data stays as it is.',
+          'Tap Update: it downloads here and Android asks to install it. '
+          'Your data stays as it is.',
         ),
         actions: [
           TextButton(
@@ -108,10 +110,69 @@ Future<void> checkForUpdate(BuildContext context, {bool quiet = true}) async {
         ],
       ),
     );
-    if (go == true) {
-      await launchUrl(Uri.parse(r.apk), mode: LaunchMode.externalApplication);
-    }
+    if (go == true && context.mounted) await _install(context, r);
   } catch (e) {
     say('Could not check for updates.');
+  }
+}
+
+/// Downloads [r] with a progress bar and opens Android's installer. When
+/// that fails, offers the download in the browser instead.
+Future<void> _install(BuildContext context, AppRelease r) async {
+  final progress = ValueNotifier<double>(0);
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => AlertDialog(
+      title: Text('Downloading ${r.name}'),
+      content: ValueListenableBuilder<double>(
+        valueListenable: progress,
+        builder: (_, v, _) => LinearProgressIndicator(value: v > 0 ? v : null),
+      ),
+    ),
+  );
+  String? err;
+  final client = http.Client();
+  try {
+    final res = await client.send(http.Request('GET', Uri.parse(r.apk)));
+    if (res.statusCode != 200) throw 'Download failed (${res.statusCode}).';
+    final total = res.contentLength ?? 0;
+    final f = File('${Directory.systemTemp.path}/MKsGarage-${r.name}.apk');
+    final sink = f.openWrite();
+    var got = 0;
+    await for (final chunk in res.stream) {
+      sink.add(chunk);
+      got += chunk.length;
+      if (total > 0) progress.value = got / total;
+    }
+    await sink.close();
+    final o = await OpenFilex.open(
+      f.path,
+      type: 'application/vnd.android.package-archive',
+    );
+    if (o.type != ResultType.done) {
+      err =
+          'Android did not open the installer (${o.message}). Allow "Install '
+          'unknown apps" for MK\'s Garage in the phone settings and try again.';
+    }
+  } catch (e) {
+    err = '$e';
+  } finally {
+    client.close();
+  }
+  if (!context.mounted) return;
+  Navigator.of(context, rootNavigator: true).pop();
+  if (err != null) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 10),
+        content: Text(err),
+        action: SnackBarAction(
+          label: 'BROWSER',
+          onPressed: () =>
+              launchUrl(Uri.parse(r.apk), mode: LaunchMode.externalApplication),
+        ),
+      ),
+    );
   }
 }
