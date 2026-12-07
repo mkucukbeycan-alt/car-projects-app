@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/widgets.dart';
 
 import 'scenarios.dart';
@@ -18,6 +19,7 @@ Future<void> main() async {
     appId: '1:1:web:1',
     messagingSenderId: '1',
     projectId: 'demo-garage', // demo- prefix: emulator only
+    storageBucket: 'demo-garage.appspot.com',
   );
   // Two independent clients: separate apps, SDK instances and caches.
   final appA = await Firebase.initializeApp(options: opts);
@@ -30,6 +32,8 @@ Future<void> main() async {
   final authB = FirebaseAuth.instanceFor(app: appB);
   await authA.useAuthEmulator('127.0.0.1', 9099);
   await authB.useAuthEmulator('127.0.0.1', 9099);
+  // Storage of device A (the default app), for the BA-V5 Storage check.
+  await FirebaseStorage.instance.useStorageEmulator('127.0.0.1', 9199);
   final only = Uri.base.queryParameters['only'];
   final run = DateTime.now().millisecondsSinceEpoch;
   for (final s in scenarios) {

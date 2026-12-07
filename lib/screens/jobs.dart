@@ -206,7 +206,7 @@ class _JobEditorState extends State<JobEditor> {
     if (j == null) _LineCtl(),
   ];
 
-  void _save() {
+  Future<void> _save() async {
     if (title.text.trim().isEmpty) {
       return snack(context, 'Give the job a title.');
     }
@@ -236,6 +236,22 @@ class _JobEditorState extends State<JobEditor> {
     }
     final k = int.tryParse(km.text.replaceAll(RegExp(r'[.,\s]'), ''));
     final st = StoreScope.of(context);
+    final r = await st.saveJobChecked(
+      widget.car.id,
+      carryOver(j?.data, {
+        'tarih': date,
+        'title': title.text,
+        'type': type.key,
+        'lines': out,
+        'maint': maint,
+        'km': k,
+        'note': note.text,
+        'src': j?.src,
+        'ord': j?.ord ?? DateTime.now().millisecondsSinceEpoch,
+      }),
+      id: j?.id,
+    );
+    if (!mounted || !linkSaved(context, r)) return;
     if (j == null) {
       st.logChange(
         widget.car.id,
@@ -251,21 +267,6 @@ class _JobEditorState extends State<JobEditor> {
         group: 'Jobs',
       );
     }
-    st.saveDoc(
-      st.jobsRef(widget.car.id),
-      carryOver(j?.data, {
-        'tarih': date,
-        'title': title.text,
-        'type': type.key,
-        'lines': out,
-        'maint': maint,
-        'km': k,
-        'note': note.text,
-        'src': j?.src,
-        'ord': j?.ord ?? DateTime.now().millisecondsSinceEpoch,
-      }),
-      id: j?.id,
-    );
     Navigator.pop(context);
   }
 

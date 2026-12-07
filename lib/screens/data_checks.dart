@@ -373,6 +373,45 @@ class _DataChecksPageState extends State<DataChecksPage> {
                         ),
                         trailing: m.status == 'done'
                             ? null
+                            : (m.state == 'partial' || m.state == 'failed') &&
+                                  st.car('${m.data['car'] ?? ''}') != null
+                            ? TextButton(
+                                // Stopped part way (audit IV-03).
+                                onPressed: busy
+                                    ? null
+                                    : () async {
+                                        if (!await confirm(
+                                          context,
+                                          'Finish deleting '
+                                              '${m.data['name'] ?? 'the car'}?',
+                                          'The deletion stopped part way. '
+                                              'This deletes what is left of '
+                                              'the car, as you asked before.',
+                                          ok: 'Delete',
+                                        )) {
+                                          return;
+                                        }
+                                        setState(() => busy = true);
+                                        final r = await st.deleteCar(
+                                          '${m.data['car']}',
+                                        );
+                                        if (!mounted) return;
+                                        setState(() {
+                                          busy = false;
+                                          logs = st.migrations();
+                                        });
+                                        snack(
+                                          this.context,
+                                          r.partial
+                                              ? 'Stopped part way again '
+                                                    '(${r.error}).'
+                                              : r.records == SyncState.failed
+                                              ? 'Not deleted: ${r.error}'
+                                              : 'Deleted.',
+                                        );
+                                      },
+                                child: const Text('Finish deleting'),
+                              )
                             : TextButton(
                                 onPressed: busy
                                     ? null
@@ -396,6 +435,63 @@ class _DataChecksPageState extends State<DataChecksPage> {
                                         );
                                       },
                                 child: const Text('Clean up files'),
+                              ),
+                      )
+                    else if (m.kind == 'protected-delete')
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          st.isInterrupted(m)
+                              ? 'Deletion interrupted: ${m.data['what'] ?? ''}'
+                              : '${m.data['what'] ?? 'Deletion'} · ${m.status}',
+                        ),
+                        subtitle: Text(
+                          [
+                            m.at.replaceFirst('T', ' ').split('.').first,
+                            '${m.paths.length} record(s) checked',
+                            if (st.isInterrupted(m))
+                              'It stopped before finishing. Finish checks '
+                                  'every record again and deletes only what '
+                                  'is unchanged and unused; Cancel deletes '
+                                  'nothing more.',
+                            if ((m.data['kept'] as List?)?.isNotEmpty ?? false)
+                              'Kept: ${(m.data['kept'] as List).join('; ')}',
+                          ].join('\n'),
+                        ),
+                        trailing: !st.isInterrupted(m)
+                            ? null
+                            : Wrap(
+                                children: [
+                                  TextButton(
+                                    onPressed: busy
+                                        ? null
+                                        : () async {
+                                            setState(() => busy = true);
+                                            final s = await st.cancelProtected(
+                                              m,
+                                            );
+                                            if (mounted) _done(s, 'Cancel');
+                                          },
+                                    child: const Text('Cancel'),
+                                  ),
+                                  TextButton(
+                                    onPressed: busy
+                                        ? null
+                                        : () async {
+                                            setState(() => busy = true);
+                                            final r = await st.finishProtected(
+                                              m,
+                                            );
+                                            if (!mounted) return;
+                                            setState(() {
+                                              busy = false;
+                                              logs = st.migrations();
+                                            });
+                                            snack(this.context, r.message);
+                                          },
+                                    child: const Text('Finish'),
+                                  ),
+                                ],
                               ),
                       )
                     else

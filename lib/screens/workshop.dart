@@ -204,9 +204,9 @@ class _ShelfEditorState extends State<ShelfEditor> {
               },
             ),
           TextButton(
-            onPressed: () {
+            onPressed: () async {
               if (name.text.trim().isEmpty) return snack(context, 'Name it.');
-              st.saveDoc(st.shelfRef, {
+              final r = await st.saveShelfChecked({
                 ...?x?.data, // keeps the purchase link
                 'name': name.text,
                 'brand': brand.text,
@@ -216,6 +216,7 @@ class _ShelfEditorState extends State<ShelfEditor> {
                 'usedOn': usedOn.text,
                 'note': note.text,
               }, id: isNew ? null : x?.id);
+              if (!context.mounted || !linkSaved(context, r)) return;
               final p = widget.preset;
               if (isNew && p != null && '${p['cost'] ?? ''}'.isNotEmpty) {
                 st.setCostInv('${p['costCar']}', '${p['cost']}', 'shelf');

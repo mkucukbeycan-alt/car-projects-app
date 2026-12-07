@@ -1,0 +1,2 @@
+{"id":"BAV5dc","title":"diecast app session leaves car-app data untouched","pass":true,"notes":["diecast import: 1 models, 1 wishes, 1 rate rows, 1 photos uploaded","car-app documents changed: none","car-app files afterwards: [users/RMvvFi2fsbBSDKD9Z1EdvViglPxn/cars/p/docs/d1.jpg, users/RMvvFi2fsbBSDKD9Z1EdvViglPxn/cars/p/photos/a.jpg]","diecast files: [users/RMvvFi2fsbBSDKD9Z1EdvViglPxn/images/a1.jpg]","meta/kur (shared rates, RSK-KUR-01): REPLACED by the diecast import: {rows: [{d: 2024-05-01, u: 32, e: 34.5}]}"]}
+{"done":true}

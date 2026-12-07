@@ -56,7 +56,7 @@ class _CostEditorState extends State<CostEditor> {
     amount.addListener(() => setState(() {}));
   }
 
-  void _save() {
+  Future<void> _save() async {
     final st = StoreScope.of(context);
     final a = parseAmt(amount.text);
     if (a.err || a.v == null) return snack(context, 'Enter the amount.');
@@ -78,7 +78,8 @@ class _CostEditorState extends State<CostEditor> {
         'row': c!.row,
       },
     };
-    st.saveCost(widget.car.id, data, id: c?.id);
+    final r = await st.saveCostChecked(widget.car.id, data, id: c?.id);
+    if (!mounted || !linkSaved(context, r)) return;
     Navigator.pop(context);
   }
 
@@ -432,10 +433,14 @@ class _BudgetEditorState extends State<BudgetEditor> {
       ),
     );
     if (ok != true) return;
+    final refused = <String>[];
     for (final id in picked) {
-      st.linkCost(widget.car.id, id, b!.id);
+      final r = await st.linkCostChecked(widget.car.id, id, b!.id);
+      if (!r.ok) refused.add(r.message);
     }
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    if (refused.isNotEmpty) snack(context, refused.first);
+    setState(() {});
   }
 
   Future<void> _delete() async {

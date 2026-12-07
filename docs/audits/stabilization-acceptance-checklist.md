@@ -1,4 +1,4 @@
-# Stabilization acceptance checklist (v0.18.0 board audit → v0.22.1)
+# Stabilization acceptance checklist (v0.18.0 board audit → v0.22.2)
 
 **Status 19:35Z (board, [23](2026-12-07-v0.18.0/23-chatgpt-stabilization-closure.md)):** stabilization **development closed**. Batches A, B, C and D are accepted at the architectural and source-review level, subject to their documented integration limitations. **Baseline for integration verification: v0.22.1, commit 5626d32.** Development freeze: no Batch E, no new features; only confirmed defects found in §2 or §3 justify a corrective release. Integration verification (§2) and owner acceptance (§3) are **not** complete. How they will be run: [integration-verification-plan.md](integration-verification-plan.md).
 
@@ -65,17 +65,27 @@ Ground rules still in force: no automatic migrations, no bulk production data ch
 
 | Item | Covers | Status | Done |
 |---|---|---|---|
-| BA-V1 | Firestore emulator or disposable-project integration run of the Batch A scenarios | Dev: emulator run 20:15Z — ARC-03 pass; ARC-04 pass online, **fails offline (IV-04)**. Indep. open | ☐ |
-| BA-V2 | ARC-07: safe undo of older runs whose original snapshot cannot be reliably reconstructed | Dev: emulator — uncertain copies kept and reported; **evidence set on another device while offline is lost (IV-05)**. Indep. open | ☐ |
-| BA-V3 | ARC-08: safe recovery of incomplete update and deletion runs | Dev: emulator — update run pass; deletion recovers but **mis-reported, no log (IV-03)**; offline deletion pass; interrupted copy not reproducible without a hook (gap). Indep. open | ☐ |
-| BA-V4 | ARC-11: concurrent creation of a reference while a deletion is applied | Dev: emulator — **defect IV-01** (link made after the server check is deleted). Indep. open | ☐ |
-| BA-V5 | Full cross-application isolation (car app vs diecast app collections) | Dev: static both repos + emulator — no unintended overlap; `meta/kur` shared on purpose, `items` cleanup owner-only ([BA-V5-isolation](verification/v0.22.1/BA-V5-isolation.md)). Indep. open | ☐ |
+| BA-V1 | Firestore emulator or disposable-project integration run of the Batch A scenarios | Dev: emulator v0.22.2 — ARC-03 pass; ARC-04 pass online and offline (IV-04 fixed: undo refused offline). Indep. open | ☐ |
+| BA-V2 | ARC-07: safe undo of older runs whose original snapshot cannot be reliably reconstructed | Dev: emulator v0.22.2 — uncertain copies kept; offline undo refused, online undo keeps evidence set on another device (IV-05 fixed). Indep. open | ☐ |
+| BA-V3 | ARC-08: safe recovery of incomplete update and deletion runs | Dev: emulator v0.22.2 — update run pass; deletion logged with partial outcome and Finish (IV-03 fixed); interrupted copy now reproduced with `onCopyChunk` and undone (V22chunk). Indep. open | ☐ |
+| BA-V4 | ARC-11: concurrent creation of a reference while a deletion is applied | Dev: emulator v0.22.2 — link made after the server check is kept (IV-01 fixed); link refused while a deletion holds its mark; expiry, Finish and Cancel tested (V22live/expire/cancel). Indep. open | ☐ |
+| BA-V5 | Full cross-application isolation (car app vs diecast app collections) | Dev: static both repos + emulator; v0.22.2: diecast app's own Store and backup importer run on car-app data — no car-app document or file changed (BAV5dc); Storage emulator with the real `FirebaseFileStore` (BAV5st) pass; `meta/kur` replaced by a diecast backup import (RSK-KUR-01, owner decision). Indep. open | ☐ |
 | BA-V6 | Owner acceptance checks V-20 | open | ☐ |
 | BB-V1 | Firestore emulator or disposable-project run of the Batch B and v0.20.1 import scenarios (transactions with real isolation) | Dev: emulator — pass. Indep. open | ☐ |
-| BB-V2 | New row whose source key is created between the server read and the write (queries cannot run in a transaction) | Dev: emulator — **defect IV-02** (duplicates 16 of 24). Indep. open | ☐ |
-| BB-V3 | Link created between the server read and a chosen delete (with BA-V4) | Dev: emulator — **defect IV-01** (with BA-V4). Indep. open | ☐ |
+| BB-V2 | New row whose source key is created between the server read and the write (queries cannot run in a transaction) | Dev: emulator v0.22.2 — one record per row (IV-02 fixed by `xlkeys` claims; BBV2 and 5×4 races BBV2x5). Indep. open | ☐ |
+| BB-V3 | Link created between the server read and a chosen delete (with BA-V4) | Dev: emulator v0.22.2 — pass with BA-V4 (IV-01 fixed). Indep. open | ☐ |
 | BB-V4 | Owner acceptance checks V-21 and V-22 | open | ☐ |
 | BB-V5 | A transaction that times out on the device but completes on the server must not be reported as a definitive "nothing imported" / "not written"; pending, confirmed, partial and failed must stay distinguishable (ChatGPT 18:27Z). | Dev: emulator — pass (late settlement reported, notice, no duplicate after restart). Indep. open | ☐ |
+
+### Integration defects corrected in v0.22.2
+
+| ID | Defect | Fixed in | Dev | Indep. | Owner |
+|---|---|---|---|---|---|
+| IV-01 | Re-import deletes a purchase linked after the server check | **v0.22.2** | test + emulator pass | open | open |
+| IV-02 | Same new row on two devices becomes two records | **v0.22.2** | test + emulator pass | open | open |
+| IV-03 | Interrupted car deletion mis-reported, no log | **v0.22.2** | test + emulator pass | open | open |
+| IV-04 | Offline maintenance undo deletes an edited Work done | **v0.22.2** | test + emulator pass | open | open |
+| IV-05 | Offline copy undo deletes evidence set elsewhere | **v0.22.2** | test + emulator pass | open | open |
 
 ## 3. Owner acceptance checks (Mehmet, on test data where stated)
 
@@ -134,6 +144,13 @@ Full steps and expected results are in each change report's "How to verify" sect
 - Reconciliation sign-off per car (Porsche, Mustang) with the board, from the reconciliation reports.
 - Owner decision pending: library documents linked only to a deleted car (kept in the library with the former car recorded until decided).
 
+### V-25 (v0.22.2 corrective)
+
+Steps in docs/audits/2026-12-07-v0.22.2-corrective-change-report.md §4 (strict links offline, maintenance Done offline, interrupted deletion, two-device import, offline undo). ☐
+
 ## 5. Acceptance
 
-The stabilization is accepted when every row in §1 has Indep. verified and Owner accepted, every item in §2 is done, and every box in §3 is ticked, or an item is explicitly waived by the board and the owner with the reason recorded in the register.
+Two acceptances are tracked separately (board 20:19Z / 20:26Z):
+
+- **Technical stabilization acceptance:** every row in §1 and the IV table has Indep. verified and Owner accepted, every item in §2 is done, and every box in §3 is ticked, or an item is explicitly waived by the board and the owner with the reason recorded in the register. It says the data is safe; it does not say the app is easy to use.
+- **Product usability acceptance:** separate and later. The owner's 20:10Z direction (simple interaction, task-oriented navigation, quick actions) is assessed in the UX architecture review after technical acceptance, then the AI Garage Assistant. Nothing in v0.22.2 addresses usability.

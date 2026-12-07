@@ -127,8 +127,15 @@ Future<(int, List<String>)> removeCarFiles(
 /// How deleting a car went.
 class DeleteOutcome {
   /// Whether the server confirmed the record deletion, it is saved on this
-  /// device and waiting to sync, or it failed (then nothing was deleted).
+  /// device and waiting to sync, or it failed. A failed deletion of a car
+  /// with more than 400 records may have deleted part of them: see
+  /// [batchesDone] (audit IV-03).
   final SyncState records;
+
+  /// Write batches of the deletion the server confirmed, of [batches].
+  /// When the deletion failed with [batchesDone] > 0 it stopped part way:
+  /// deleting the car again finishes it.
+  final int batchesDone, batches;
   final int recordCount;
   final int filesRemoved;
 
@@ -149,7 +156,17 @@ class DeleteOutcome {
     this.filesLeft = const [],
     this.error,
     this.filesKept = '',
+    this.batchesDone = 0,
+    this.batches = 0,
   });
+
+  /// The deletion failed after some of it was saved on the server.
+  bool get partial => records == SyncState.failed && batchesDone > 0;
+
+  /// About how many records were deleted when it stopped part way (each
+  /// batch holds 400).
+  int get partlyDeleted =>
+      partial ? (batchesDone * 400).clamp(0, recordCount) : 0;
 
   bool get complete =>
       records != SyncState.failed && filesLeft.isEmpty && filesKept.isEmpty;

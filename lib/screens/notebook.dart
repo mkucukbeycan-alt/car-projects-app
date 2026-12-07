@@ -769,10 +769,10 @@ class _WishEditorState extends State<WishEditor> {
         : '${w!.effort}'.replaceFirst(RegExp(r'\.0$'), ''),
   );
 
-  void _save() {
+  Future<void> _save() async {
     if (title.text.trim().isEmpty) return snack(context, 'Name the job.');
     final st = StoreScope.of(context);
-    st.saveWish(
+    final r = await st.saveWishChecked(
       widget.car.id,
       carryOver(w?.data, {
         'title': title.text,
@@ -791,6 +791,7 @@ class _WishEditorState extends State<WishEditor> {
       }),
       id: w?.id,
     );
+    if (!mounted || !linkSaved(context, r)) return;
     Navigator.pop(context);
   }
 

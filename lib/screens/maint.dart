@@ -10,7 +10,6 @@ import '../format.dart';
 import '../models.dart';
 import '../plan.dart';
 import '../store.dart';
-import '../sync.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'jobs.dart' show JobEditor;
@@ -137,25 +136,21 @@ Future<void> logDone(
   if (e == null) return;
   final date = e.split('|').first;
   final km = int.tryParse(e.contains('|') ? e.split('|')[1] : '');
-  // Audit S2-M4: wait briefly for the save; never claim success for a
-  // rejected write, and report a late rejection (see sync.dart).
-  final ref = st.jobsRef(car.id).doc();
-  final (state, err) = await settle(
-    ref.set({
-      'tarih': date,
-      'title': m.item,
-      'type': CostType.maintenance.key,
-      'lines': const [],
-      'maint': [m.id],
-      'km': ?km,
-      'src': 'app',
-      'ord': DateTime.now().millisecondsSinceEpoch,
-    }),
-    onLateError: (x) => st.reportSyncError('Logging ${m.item}', x),
-  );
-  if (state == SyncState.failed) {
-    st.reportSyncError('Logging ${m.item}', err!);
-    if (context.mounted) snack(context, 'Not logged: $err');
+  // v0.22.2 strict linking: the record links the plan item, so the server
+  // must confirm the item still exists (IV-04/05 family). Offline the save
+  // is refused and nothing is written.
+  final r = await st.saveJobChecked(car.id, {
+    'tarih': date,
+    'title': m.item,
+    'type': CostType.maintenance.key,
+    'lines': const [],
+    'maint': [m.id],
+    'km': ?km,
+    'src': 'app',
+    'ord': DateTime.now().millisecondsSinceEpoch,
+  });
+  if (!r.ok) {
+    if (context.mounted) snack(context, 'Not logged: ${r.message}');
     return;
   }
   // Keep the car's odometer up to date when a newer reading is given.
@@ -170,8 +165,8 @@ Future<void> logDone(
   if (context.mounted) {
     snack(
       context,
-      state == SyncState.pending
-          ? 'Logged on this device (syncs when online): ${m.item}'
+      r.pending
+          ? 'Sent; the server has not confirmed it yet: ${m.item}'
           : 'Logged as Work done: ${m.item}',
     );
   }
