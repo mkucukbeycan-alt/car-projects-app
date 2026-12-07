@@ -123,6 +123,18 @@ Source documents are in [2026-12-07-v0.18.0/](2026-12-07-v0.18.0/):
 21. [ChatGPT review of Batch D](2026-12-07-v0.18.0/21-chatgpt-batch-d-review.md) (19:26Z): accepted in principle; BD-01…03. Corrections in v0.22.1: [change report](2026-12-07-v0.22.1-batch-d-corrections-change-report.md). Consolidated [stabilization acceptance checklist](stabilization-acceptance-checklist.md).
 22. [Gemini verification of the Batch D corrections](2026-12-07-v0.18.0/22-gemini-batch-d-corrections-verification.md) (v0.22.1): BD-01, BD-02 verified; BD-03 verified with emulator caveat.
 23. [ChatGPT acceptance of the Batch D corrections and stabilization development closure](2026-12-07-v0.18.0/23-chatgpt-stabilization-closure.md) (19:35Z): Batches A–D accepted at the architectural and source-review level, subject to their documented integration limitations. **v0.22.1 (commit 5626d32) is the stabilization baseline.** Development freeze: no Batch E or new features; only confirmed defects found in integration verification or owner UAT justify corrective releases; the AI assistant stays deferred. Integration verification and owner acceptance are **not** complete. Plan: [integration-verification-plan.md](integration-verification-plan.md).
+24. [ChatGPT approval of the integration verification plan](2026-12-07-v0.18.0/24-chatgpt-integration-plan-approval.md) (19:42Z), with clarifications for BA-V2/3/4/5, BB-V2/3/5, owner UAT and reconciliation; [Gemini's review of the plan](2026-12-07-v0.18.0/25-gemini-integration-plan-review.md). Owner started Track T 19:37Z.
+25. **Track T run** (Claude, Dev only, 20:15Z): [evidence](verification/v0.22.1/README.md) on the Firestore emulator with two independent clients, `lib/` unchanged. Five defects documented before any fix: [IV-01…IV-05](verification/v0.22.1/defects.md). [Owner checklist](owner-uat-checklist-v0.22.1.md). Product direction update from the owner (not an authorisation): [PRODUCT_VISION_2026-12-07](../PRODUCT_VISION_2026-12-07.md).
+
+**Integration defects (found 20:15Z, not fixed; development freeze holds):**
+
+| ID | Item | Defect | Severity | Proposed correction | Status |
+|---|---|---|---|---|---|
+| IV-01 | BA-V4 / BB-V3 | Re-import deletes a purchase linked on another device after the server check | Medium | two-step delete with `deleting` mark; link actions refuse marked targets | awaiting decision |
+| IV-02 | BB-V2 | Same new row imported on two devices at once becomes two records | Medium | per-key claim document in the write transaction | awaiting decision |
+| IV-03 | BA-V3 | Interrupted car deletion reported "not deleted" though partly deleted; no run log | Low | log first, per-batch status, "stopped part way" message | awaiting decision |
+| IV-04 | BA-V1 (ARC-04) | Offline maintenance undo deletes a Work done record edited on another device | Medium | undo in a server-reading transaction; refuse offline | awaiting decision |
+| IV-05 | BA-V2 (ARC-07) | Offline copy undo deletes a library copy set as evidence on another device | Low–Medium | server read at start + per-copy transaction; refuse offline | awaiting decision |
 
 Owner decisions, 17:24Z:
 - Margin and interest on re-import: the app's value wins. Batch B.
@@ -171,22 +183,22 @@ Status columns: **Dev** = developer-fixed; **Indep.** = independently verified (
 
 | Open item | Covers | Status |
 |---|---|---|
-| BA-V1 | Firestore emulator or disposable-project integration run of the Batch A scenarios | open |
-| BA-V2 | ARC-07: safe undo of older runs whose original snapshot cannot be reliably reconstructed | open |
-| BA-V3 | ARC-08: safe recovery of incomplete update and deletion runs | open |
-| BA-V4 | ARC-11: concurrent creation of a reference while a deletion is applied | open |
-| BA-V5 | Full cross-application isolation (car app vs diecast app collections) | open |
+| BA-V1 | Firestore emulator or disposable-project integration run of the Batch A scenarios | Dev: emulator run 20:15Z — ARC-03 pass; ARC-04 pass online, **fails offline (IV-04)**. Indep. open |
+| BA-V2 | ARC-07: safe undo of older runs whose original snapshot cannot be reliably reconstructed | Dev: emulator — uncertain copies kept and reported; **evidence set on another device while offline is lost (IV-05)**. Indep. open |
+| BA-V3 | ARC-08: safe recovery of incomplete update and deletion runs | Dev: emulator — update run pass; deletion recovers but **mis-reported, no log (IV-03)**; offline deletion pass; interrupted copy not reproducible without a hook (gap). Indep. open |
+| BA-V4 | ARC-11: concurrent creation of a reference while a deletion is applied | Dev: emulator — **defect IV-01** (link made after the server check is deleted). Indep. open |
+| BA-V5 | Full cross-application isolation (car app vs diecast app collections) | Dev: static both repos + emulator — no unintended overlap; `meta/kur` shared on purpose, `items` cleanup owner-only ([BA-V5-isolation](verification/v0.22.1/BA-V5-isolation.md)). Indep. open |
 | BA-V6 | Owner acceptance checks V-20 | open |
 
 **Board decision on Batch B (Mehmet, 18:08Z):** Batch B stays conditionally accepted pending BB-01…BB-05 (delivered in v0.20.1, held for independent review). These Batch B integration checks stay **open**, together with BA-V1…V6:
 
 | Open item | Covers | Status |
 |---|---|---|
-| BB-V1 | Firestore emulator or disposable-project run of the Batch B and v0.20.1 import scenarios (transactions with real isolation) | open |
-| BB-V2 | New row whose source key is created between the server read and the write (queries cannot run in a transaction) | open |
-| BB-V3 | Link created between the server read and a chosen delete (with BA-V4) | open |
+| BB-V1 | Firestore emulator or disposable-project run of the Batch B and v0.20.1 import scenarios (transactions with real isolation) | Dev: emulator — pass. Indep. open |
+| BB-V2 | New row whose source key is created between the server read and the write (queries cannot run in a transaction) | Dev: emulator — **defect IV-02** (duplicates 16 of 24). Indep. open |
+| BB-V3 | Link created between the server read and a chosen delete (with BA-V4) | Dev: emulator — **defect IV-01** (with BA-V4). Indep. open |
 | BB-V4 | Owner acceptance checks V-21 and V-22 | open |
-| BB-V5 | A transaction that times out on the device but completes on the server must not be reported as a definitive "nothing imported" / "not written"; pending, confirmed, partial and failed must stay distinguishable (ChatGPT 18:27Z). Claude's static check: v0.20.1 does report a definitive "Nothing was imported" / "N record(s) not written" after a local timeout (lib/store.dart applyImport). Fix proposed as BB-06 in the Batch C proposal | open |
+| BB-V5 | A transaction that times out on the device but completes on the server must not be reported as a definitive "nothing imported" / "not written"; pending, confirmed, partial and failed must stay distinguishable (ChatGPT 18:27Z). Claude's static check: v0.20.1 does report a definitive "Nothing was imported" / "N record(s) not written" after a local timeout (lib/store.dart applyImport). Fix proposed as BB-06 in the Batch C proposal | Dev: emulator — pass (late settlement reported, notice, no duplicate after restart). Indep. open |
 
 **Board acceptance of Batch B corrections (18:27Z):** Gemini verified BB-01…BB-05 at source level ([10](2026-12-07-v0.18.0/10-gemini-batch-b-corrections-verification.md)); ChatGPT accepted them architecturally and functionally ([11](2026-12-07-v0.18.0/11-chatgpt-batch-b-corrections-acceptance.md)). Integration verification (BA-V1…V6, BB-V1…V5) and owner acceptance (V-20, V-21, V-22) stay open. Until then: no concurrent imports and no destructive reconciliation against production data. PR 52 merged by Mehmet 18:25Z (a851a4f).
 

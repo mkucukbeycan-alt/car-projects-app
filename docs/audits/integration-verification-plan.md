@@ -6,6 +6,38 @@ Results go into the [stabilization acceptance checklist](stabilization-acceptanc
 
 **Never on production data:** nothing in Track T touches Mehmet's Firebase project. Track M uses a test car (or copies of workbooks) inside his account; the real cars are only read (reconciliation) or changed reversibly where a step says so.
 
+## Status after the board's 19:42Z approval ([24](2026-12-07-v0.18.0/24-chatgpt-integration-plan-approval.md); Gemini's review: [25](2026-12-07-v0.18.0/25-gemini-integration-plan-review.md))
+
+Plan approved. Owner started Track T at 19:37Z. Track T has run (Dev column only): [evidence](verification/v0.22.1/README.md), [defects IV-01…IV-05](verification/v0.22.1/defects.md), [BA-V5 isolation](verification/v0.22.1/BA-V5-isolation.md). Owner checklist: [owner-uat-checklist-v0.22.1.md](owner-uat-checklist-v0.22.1.md).
+
+| Board clarification | How it was covered |
+|---|---|
+| BA-V2: keep and report what an old snapshot can't prove untouched | Scenario BAV2 (old-format log, A reads it without snapshots): edited / second-car copies kept and reported; untouched removed; evidence set on B while A offline deleted → IV-05 |
+| BA-V3: interrupted update **and** deletion | BAV3upd (update: partial log, undo works), BAV3del (deletion: recovers, mis-reported → IV-03), BAV3off (offline deletion). Interrupted copy not reproducible without a new hook (gap, unit test only) |
+| BA-V4 / BB-V3: link created after the authoritative server check, before the delete | BAV4: B creates the link inside the existing `beforeImportWrite` gap, i.e. after A's server read → IV-01 |
+| BB-V2: real race between server validation and transaction | BBV2, BBV2x5: B imports inside the same gap → duplicates 16/24 → IV-02 |
+| BA-V5: both directions, Firestore and Storage; shared paths and cleanup exception documented | BA-V5-isolation.md (static, both repos) + BAV5 (emulator) |
+| BB-V5: late settlement, accurate reporting, safe after restart | BBV5, BBV5car: pass |
+| Independent clients, no simulated listener changes | Two Firebase apps / SDK instances / caches; B's writes reach A only through the emulator |
+| Session A read-only; mutating on test vehicles; destructive/offline/concurrency on the emulator | Owner checklist: Session A look-only; Session B two test cars; old Session C moved to the emulator |
+
+### Reconciliation (Track R), as clarified
+
+1. Baseline = the **original** 17:06Z reports as Mehmet pasted them (Porsche, Mustang), not later transcriptions. Before comparing, recount their rows by sheet and state; any count that differs from what was transcribed in notes (e.g. "146 rows", "218 rows") is resolved from the original text and the corrected figure recorded.
+2. Mehmet runs Settings › Data checks › Reconciliation report on v0.22.1 per car with the current workbook (read only) and pastes it.
+3. Claude compares per sheet and state: row counts; **financial totals per original currency** (TL, USD, EUR separately, Excel vs app, purchases and budget); **app-owned fields preserved** (links, deals, notes, margin/interest/withholding, part links, statuses: every "transformed" row is checked to be an app edit, not an import change).
+4. Every material difference gets a reason: an approved app edit, a review-list action taken, a workbook change since the baseline, or **unexplained**.
+5. Sign-off: no unexplained Conflicting/Omitted rows and no unexplained total difference. Review flags (e.g. Mustang unlinked purchases, Porsche old ticks) are a known backlog, stated with counts, **not** defects or blockers.
+
+### Dispositions, updated with evidence (owner decides)
+
+| ID | ChatGPT recommendation | Evidence now | Claude's view |
+|---|---|---|---|
+| D1 restart after "not confirmed yet" | conditional, subject to BB-V5 | BB-V5 pass: late settlement reported, notice after settling, second import after restart made no duplicate | accept as documented limitation |
+| D2 library docs of a deleted car | keep with former-car association | current behaviour (`formerCars`); BAV5 shows the library PDF's file is kept | accept (keep) |
+| D3 shared `meta/kur` | keep shared on purpose | either app replaces the whole table on save; restoring an old diecast backup can drop newer rate days | keep shared; record the edge case |
+| D4 Track T findings | individually | IV-01…IV-05 | decide per defect: corrective release, or accept with the "one device, stay online" rule |
+
 ## 0. Who does what
 
 | Track | Who | Where | Covers |
