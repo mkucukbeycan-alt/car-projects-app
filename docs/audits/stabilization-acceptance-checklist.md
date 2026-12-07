@@ -1,5 +1,7 @@
 # Stabilization acceptance checklist (v0.18.0 board audit → v0.22.1)
 
+**Status 19:35Z (board, [23](2026-12-07-v0.18.0/23-chatgpt-stabilization-closure.md)):** stabilization **development closed**. Batches A, B, C and D are accepted at the architectural and source-review level, subject to their documented integration limitations. **Baseline for integration verification: v0.22.1, commit 5626d32.** Development freeze: no Batch E, no new features; only confirmed defects found in §2 or §3 justify a corrective release. Integration verification (§2) and owner acceptance (§3) are **not** complete. How they will be run: [integration-verification-plan.md](integration-verification-plan.md).
+
 Consolidated for the board and the owner, 2026-12-07. Source of truth: the register [README.md](README.md); this page only gathers what is still needed to accept the stabilization. Status columns stay separate: **Dev** = developer-fixed (Claude), **Indep.** = independently verified (Gemini) / board-accepted (ChatGPT), **Owner** = owner-accepted (Mehmet). Only Mehmet fills the Owner column.
 
 Ground rules still in force: no automatic migrations, no bulk production data changes, no new collections, no finance formula changes, no AI integration. Until BA-V1/BB-V1 are done, avoid concurrent imports and destructive reconciliation on production data; run owner checks on test data or a disposable Firebase project where the step says so.
@@ -52,12 +54,12 @@ Ground rules still in force: no automatic migrations, no bulk production data ch
 
 | ID | Finding | Dev | Indep. | Owner |
 |---|---|---|---|---|
-| UX-01 | Car-scoped review entry points | **v0.22.0**; BD-01 v0.22.1 | verified (Gemini, static); accepted in principle (ChatGPT, 19:26Z); see BD-01 | open |
-| UX-02 | Presentation content boundary | **v0.22.0**; BD-02/03 v0.22.1 | verified (Gemini, static); accepted in principle (ChatGPT, 19:26Z); see BD-02, BD-03 | open |
+| UX-01 | Car-scoped review entry points | **v0.22.0**; BD-01 v0.22.1 | verified (Gemini, static); accepted (ChatGPT, 19:35Z); see BD-01 | open |
+| UX-02 | Presentation content boundary | **v0.22.0**; BD-02/03 v0.22.1 | verified (Gemini, static); accepted (ChatGPT, 19:35Z); see BD-02, BD-03 | open |
 | UX-03 | Manufacturer logo drawn on the vehicle illustration | **v0.22.0** | verified (Gemini, static); accepted (ChatGPT, 19:26Z) | open |
-| BD-01 | Unlinked purchases filtered by car title; two cars with the same title mix | **v0.22.1** | open | open |
-| BD-02 | Warning must separate the plate/VIN fields (never shown) from photo/title content (not redacted) | **v0.22.1** | open | open |
-| BD-03 | An unrelated photo edit wrote back an older leaveOut | **v0.22.1** | open | open |
+| BD-01 | Unlinked purchases filtered by car title; two cars with the same title mix | **v0.22.1** | verified (Gemini, static); accepted (ChatGPT, 19:35Z) | open |
+| BD-02 | Warning must separate the plate/VIN fields (never shown) from photo/title content (not redacted) | **v0.22.1** | verified (Gemini, static); accepted (ChatGPT, 19:35Z) | open |
+| BD-03 | An unrelated photo edit wrote back an older leaveOut | **v0.22.1** | verified (Gemini, static; emulator caveat); accepted (ChatGPT, 19:35Z), integration open | open |
 
 ## 2. Open integration verification (independent: Gemini or a disposable-project run)
 
