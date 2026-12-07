@@ -943,6 +943,10 @@ class NoteEntry {
 
 const wishStatuses = ['Open', 'Planned', 'In progress', 'Done', 'Dropped'];
 
+/// Set only by the duplicate review (ADR-10): the item was combined into
+/// another one. Kept, never deleted; hidden from To do and progress.
+const wishMerged = 'Merged';
+
 /// Statuses of work still to do: the wishlist (Open) and planned work.
 const wishActive = {'Open', 'Planned', 'In progress'};
 
@@ -967,10 +971,23 @@ class WishItem {
   /// Seen in the review of imported records and kept as it is.
   final bool reviewed;
 
+  /// The work package it belongs to (ADR-10; one level only).
+  final String parent;
+
+  /// Set when combined into another item (status Merged).
+  final String mergedInto;
+
+  /// Items the owner reviewed as different work (not suggested again).
+  final List<String> distinct;
+
   bool get active => wishActive.contains(status);
+  bool get merged => status == wishMerged;
 
   WishItem(this.id, Map<String, dynamic> m)
     : data = m,
+      parent = _s(m['parent']),
+      mergedInto = _s(m['mergedInto']),
+      distinct = _l(m['distinct']),
       job = _s(m['job']),
       reviewed = m['reviewed'] == true,
       title = _s(m['title']),
@@ -978,7 +995,9 @@ class WishItem {
       why = _s(m['why']),
       parts = _s(m['parts']),
       note = _s(m['note']),
-      status = wishStatuses.contains(_s(m['status']))
+      status =
+          wishStatuses.contains(_s(m['status'])) ||
+              _s(m['status']) == wishMerged
           ? _s(m['status'])
           : 'Open',
       budget = _s(m['budget']),

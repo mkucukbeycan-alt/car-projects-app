@@ -5,6 +5,7 @@
 import 'package:garage_money/garage_money.dart';
 
 import 'models.dart';
+import 'packages.dart';
 import 'systems.dart';
 
 class Progress {
@@ -23,8 +24,7 @@ Progress carProgress(
   Money? m,
 ]) {
   var done = 0, total = 0;
-  for (final w in wishes) {
-    if (w.status == 'Dropped') continue;
+  for (final w in countable(wishes)) {
     total++;
     if (w.status == 'Done') done++;
   }
@@ -90,8 +90,7 @@ Map<String, Progress> areaProgress(
     if (isDone) done[a] = (done[a] ?? 0) + 1;
   }
 
-  for (final w in wishes) {
-    if (w.status == 'Dropped') continue;
+  for (final w in countable(wishes)) {
     add('${w.title} ${w.parts}', w.status == 'Done');
   }
   return {
@@ -169,7 +168,7 @@ String progressText(Progress p) => p.total == 0
 /// are not outstanding work.
 String outstandingText(List<WishItem> wishes) {
   var must = 0, nice = 0, going = 0;
-  for (final w in wishes) {
+  for (final w in countable(wishes)) {
     if (!w.active) continue;
     if (w.status == 'In progress') going++;
     if (w.must) {
@@ -190,7 +189,7 @@ String outstandingText(List<WishItem> wishes) {
 /// notes marked as a task. Questions, diagnostics and missing information
 /// are not work.
 int openWork(List<WishItem> wishes, List<NoteEntry> notes) =>
-    wishes.where((w) => w.active).length +
+    countable(wishes).where((w) => w.active).length +
     notes.where((n) => n.open && n.task).length;
 
 /// Missing or unverified information, kept apart from the work to do.

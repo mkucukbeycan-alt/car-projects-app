@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../edit.dart' show carryOver;
 import '../format.dart';
 import '../models.dart';
+import '../packages.dart';
 import '../notebook_text.dart';
 import '../build.dart' show unclearKey;
 import '../record.dart';
@@ -15,6 +16,7 @@ import '../systems.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'jobs.dart' show JobEditor;
+import 'wish_review.dart';
 
 Color noteColor(String kind) => switch (kind) {
   'Decision' => PL.blue,
@@ -526,11 +528,21 @@ class WishTab extends StatelessWidget {
     final every = st.wishOf(car.id);
     return Searchable(
       hint: 'Search the wishlist',
-      chips: const ['Must do', 'Nice to have', 'Planned', 'Done', 'Dropped'],
+      chips: [
+        'Must do',
+        'Nice to have',
+        'Planned',
+        'Done',
+        'Dropped',
+        if (every.any((w) => w.merged)) 'Merged',
+      ],
       builder: (q, chip) {
+        final flat = q.trim().isNotEmpty || chip.isNotEmpty;
         final all = [
           for (final w in every)
             if (matchesQuery(q, [w.title, w.why, w.parts, w.note]) &&
+                (chip == 'Merged') == w.merged &&
+                (flat || !childOfKnown(w, every)) &&
                 switch (chip) {
                   'Must do' => w.status == 'Open' && w.must,
                   'Nice to have' => w.status == 'Open' && !w.must,
@@ -538,11 +550,12 @@ class WishTab extends StatelessWidget {
                     w.status == 'Planned' || w.status == 'In progress',
                   'Done' => w.status == 'Done',
                   'Dropped' => w.status == 'Dropped',
+                  'Merged' => true,
                   _ => true,
                 })
               w,
         ];
-        return _wishList(context, every, all);
+        return _wishList(context, every, all, nest: !flat);
       },
     );
   }
@@ -550,8 +563,13 @@ class WishTab extends StatelessWidget {
   Widget _wishList(
     BuildContext context,
     List<WishItem> every,
-    List<WishItem> all,
-  ) {
+    List<WishItem> all, {
+    bool nest = false,
+  }) {
+    final kids = nest ? childrenOf(every) : const <String, List<WishItem>>{};
+    Widget tile(WishItem w) => (kids[w.id]?.isNotEmpty ?? false)
+        ? WishPackageTile(car: car, w: w, kids: kids[w.id]!)
+        : _WishTile(car: car, w: w);
     final open = all.where((w) => w.status == 'Open');
     final must = open.where((w) => w.must).toList();
     final nice = open.where((w) => !w.must).toList();
@@ -594,13 +612,16 @@ class WishTab extends StatelessWidget {
           ),
         ),
         if (must.isNotEmpty) const SectionTitle('Must do'),
-        for (final w in must) _WishTile(car: car, w: w),
+        for (final w in must) tile(w),
         if (nice.isNotEmpty) const SectionTitle('Nice to have'),
-        for (final w in nice) _WishTile(car: car, w: w),
+        for (final w in nice) tile(w),
         if (planned.isNotEmpty) const SectionTitle('Planned work'),
-        for (final w in planned) _WishTile(car: car, w: w),
-        if (closed.isNotEmpty) const SectionTitle('Done or dropped'),
-        for (final w in closed) _WishTile(car: car, w: w),
+        for (final w in planned) tile(w),
+        if (closed.isNotEmpty)
+          SectionTitle(
+            all.every((w) => w.merged) ? 'Merged' : 'Done or dropped',
+          ),
+        for (final w in closed) tile(w),
         if (all.isEmpty)
           Empty(
             every.isEmpty
@@ -608,6 +629,49 @@ class WishTab extends StatelessWidget {
                       'paste a vehicle record in the Notebook tab.'
                 : 'Nothing matches.',
           ),
+      ],
+    );
+  }
+}
+
+/// True when [w] is a task of a package that exists.
+bool childOfKnown(WishItem w, List<WishItem> every) =>
+    w.parent.isNotEmpty && every.any((p) => p.id == w.parent && !p.merged);
+
+/// A work package with its tasks, collapsed until opened.
+class WishPackageTile extends StatelessWidget {
+  final Car car;
+  final WishItem w;
+  final List<WishItem> kids;
+  const WishPackageTile({
+    super.key,
+    required this.car,
+    required this.w,
+    required this.kids,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final done = kids.where((k) => k.status == 'Done').length;
+    return ExpansionTile(
+      leading: const Icon(Icons.folder_open_outlined, color: PL.yellow),
+      title: Text(w.title),
+      subtitle: Text(
+        [
+          '$done of ${kids.length} tasks done',
+          if (w.status != 'Open') w.status,
+        ].join(' · '),
+        style: const TextStyle(fontSize: 12),
+      ),
+      childrenPadding: const EdgeInsets.only(left: 24),
+      children: [
+        ListTile(
+          dense: true,
+          leading: const Icon(Icons.edit_outlined, size: 18),
+          title: const Text('Open the package'),
+          onTap: () => openPage(context, WishEditor(car: car, item: w)),
+        ),
+        for (final k in kids) _WishTile(car: car, w: k),
       ],
     );
   }
@@ -676,6 +740,7 @@ class _WishEditorState extends State<WishEditor> {
   late bool must = w?.must ?? false;
   late String status = w?.status ?? 'Open';
   late String budget = w?.budget ?? '';
+  late String parent = w?.parent ?? '';
 
   void _save() {
     if (title.text.trim().isEmpty) return snack(context, 'Name the job.');
@@ -690,6 +755,7 @@ class _WishEditorState extends State<WishEditor> {
         'note': note.text,
         'status': status,
         'budget': budget,
+        'parent': parent,
         'from': w?.from,
         'src': w?.src,
         'ord': w?.ord ?? DateTime.now().millisecondsSinceEpoch,
@@ -706,6 +772,112 @@ class _WishEditorState extends State<WishEditor> {
     parts.dispose();
     note.dispose();
     super.dispose();
+  }
+
+  /// A merged item: where it went, and undo.
+  List<Widget> _mergedBanner(BuildContext context) {
+    if (w == null || !w!.merged) return const [];
+    final st = StoreScope.of(context);
+    final into = st
+        .wishOf(widget.car.id)
+        .where((x) => x.id == w!.mergedInto)
+        .firstOrNull;
+    return [
+      Card(
+        child: ListTile(
+          leading: const Icon(Icons.call_merge, color: PL.yellow),
+          title: Text('Merged into ${into?.title ?? 'another item'}'),
+          subtitle: Text(
+            'Kept for its history and source; not in To do or progress.'
+            '${w!.data['merged'] == null ? '' : ' Since ${w!.data['merged']}.'}',
+          ),
+          trailing: TextButton(
+            onPressed: () async {
+              if (!await confirm(
+                context,
+                'Undo this combine?',
+                'Both items go back to how they were before it.',
+                ok: 'Undo',
+              )) {
+                return;
+              }
+              if (!context.mounted) return;
+              st.undoCombine(widget.car.id, w!);
+              Navigator.pop(context);
+            },
+            child: const Text('Undo'),
+          ),
+        ),
+      ),
+    ];
+  }
+
+  /// A package: its tasks, and the suggestion to close it when all are done.
+  List<Widget> _packageTasks(BuildContext context) {
+    if (w == null) return const [];
+    final st = StoreScope.of(context);
+    final kids = childrenOf(st.wishOf(widget.car.id))[w!.id] ?? const [];
+    if (kids.isEmpty) return const [];
+    final done = kids.where((k) => k.status == 'Done').length;
+    return [
+      Text(
+        'Tasks in this package ($done of ${kids.length} done)',
+        style: const TextStyle(color: PL.muted),
+      ),
+      for (final k in kids)
+        ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(
+            k.status == 'Done'
+                ? Icons.check_box
+                : Icons.check_box_outline_blank,
+            size: 18,
+          ),
+          title: Text(k.title),
+          subtitle: Text(k.status),
+          onTap: () => openPage(context, WishEditor(car: widget.car, item: k)),
+        ),
+      if (suggestPackageDone(w!, kids) && status != 'Done')
+        Card(
+          child: ListTile(
+            title: const Text('All tasks are done or dropped.'),
+            subtitle: const Text('Mark the package Done? (Save to keep it.)'),
+            trailing: TextButton(
+              onPressed: () => setState(() => status = 'Done'),
+              child: const Text('Mark Done'),
+            ),
+          ),
+        ),
+      const Divider(height: 24),
+    ];
+  }
+
+  /// Which package this item belongs to (one level only).
+  List<Widget> _partOf(BuildContext context) {
+    if (w?.merged ?? false) return const [];
+    final st = StoreScope.of(context);
+    final choices = parentChoices(w, st.wishOf(widget.car.id));
+    if (choices.isEmpty && parent.isEmpty) return const [];
+    final ids = {for (final c in choices) c.id};
+    return [
+      DropdownButtonFormField<String>(
+        initialValue: ids.contains(parent) ? parent : '',
+        isExpanded: true,
+        decoration: const InputDecoration(
+          labelText: 'Part of a larger job (optional)',
+        ),
+        items: [
+          const DropdownMenuItem(value: '', child: Text('None')),
+          for (final c in choices)
+            DropdownMenuItem(
+              value: c.id,
+              child: Text(c.title, overflow: TextOverflow.ellipsis),
+            ),
+        ],
+        onChanged: (x) => setState(() => parent = x ?? ''),
+      ),
+    ];
   }
 
   /// Other active planned-work items on the chosen budget line: usually
@@ -768,6 +940,8 @@ class _WishEditorState extends State<WishEditor> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          ..._mergedBanner(context),
+          ..._packageTasks(context),
           tf(title, 'Job, part or upgrade', autofocus: w == null),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
@@ -799,6 +973,25 @@ class _WishEditorState extends State<WishEditor> {
             onChanged: (x) => setState(() => budget = x ?? ''),
           ),
           ..._sameBudget(context),
+          ..._partOf(context),
+          if (w != null && !w!.merged)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                icon: const Icon(Icons.compare_arrows),
+                label: const Text('Compare with another item…'),
+                onPressed: () async {
+                  final o = await pickOtherWish(
+                    context,
+                    w!,
+                    st.wishOf(widget.car.id),
+                  );
+                  if (o == null || !context.mounted) return;
+                  await reviewPair(context, widget.car, w!, o);
+                  if (context.mounted) Navigator.pop(context);
+                },
+              ),
+            ),
           if (w != null && w!.job.isNotEmpty)
             if (StoreScope.of(context)
                     .jobsOf(widget.car.id)

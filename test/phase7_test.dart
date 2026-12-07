@@ -54,7 +54,7 @@ void main() {
       budgets: const [],
       unlinkedPurchases: 0,
     );
-    expect(q['Budget lines on more than one planned-work item'], 1);
+    expect(q['Possible duplicate planned work (same budget line)'], 1);
   });
 
   test('outstanding work counts active items, must and nice apart', () {

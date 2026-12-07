@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../importer.dart';
 import '../inventory.dart';
 import '../models.dart';
+import '../packages.dart';
 import '../progress.dart';
 import '../reconcile.dart';
 import '../reimport.dart';
@@ -17,6 +18,7 @@ import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'import_page.dart';
+import 'wish_review.dart';
 
 Color recColor(RecState s) => switch (s) {
   RecState.imported => PL.green,
@@ -77,7 +79,7 @@ class _ReconcilePageState extends State<ReconcilePage> {
         : reconcile(st.planImport(book!, car.id));
     final counts = recCounts(rows);
     final priced = pricedWithoutWork(st.wishOf(car.id), st.budgetOf(car.id));
-    final shared = sharedBudgetLines(st.wishOf(car.id));
+    final dups = duplicateCandidates(st.wishOf(car.id));
     final queue = reviewQueue(
       wishes: st.wishOf(car.id),
       maint: st.maintOf(car.id),
@@ -255,40 +257,22 @@ class _ReconcilePageState extends State<ReconcilePage> {
                 ),
               ),
           ],
-          if (shared.isNotEmpty) ...[
-            const SectionTitle('Same budget line on more than one item'),
-            const Text(
-              'These planned-work items share a budget line. That is allowed '
-              '(the amount counts once), but it can mean the same work is '
-              'listed twice. Nothing is merged or deleted here.',
-              style: TextStyle(color: PL.muted, fontSize: 12),
+          if (dups.isNotEmpty) ...[
+            const SectionTitle('Possible duplicate planned work'),
+            Text(
+              '${dups.length} pair(s) of items share a budget line. Review '
+              'each: same work, part of the other, or different work.',
+              style: const TextStyle(color: PL.muted, fontSize: 12),
             ),
-            for (final MapEntry(:key, :value) in shared.entries) ...[
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  st
-                          .budgetOf(car.id)
-                          .where((b) => b.id == key)
-                          .firstOrNull
-                          ?.item ??
-                      'Budget line',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                icon: const Icon(Icons.call_merge),
+                label: const Text('Open the duplicate review'),
+                onPressed: () =>
+                    openPage(context, DuplicateReviewPage(carId: car.id)),
               ),
-              for (final w in value)
-                ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(w.title),
-                  subtitle: Text(
-                    [
-                      w.status,
-                      if (w.from.isNotEmpty) 'from ${w.from}',
-                    ].join(' · '),
-                  ),
-                ),
-            ],
+            ),
           ],
         ],
       ),

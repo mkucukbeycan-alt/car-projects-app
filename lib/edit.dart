@@ -302,6 +302,14 @@ const keptFields = [
   'job',
   'reviewed',
   'doneMoved',
+  // work packages and the duplicate review (ADR-10)
+  'parent',
+  'distinct',
+  'also',
+  'mergedInto',
+  'merged',
+  'prevStatus',
+  'keepBefore',
 ];
 
 /// [data] with the [keptFields] of [old] that it does not set itself.

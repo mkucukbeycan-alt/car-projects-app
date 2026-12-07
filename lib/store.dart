@@ -27,6 +27,7 @@ import 'sync.dart';
 import 'edit.dart';
 import 'importer.dart';
 import 'models.dart';
+import 'packages.dart';
 import 'changes.dart';
 import 'build.dart' show forSaving;
 import 'record.dart';
@@ -558,6 +559,80 @@ class Store extends ChangeNotifier {
       car,
       'Maintenance: ${m.item} ${entry.split('|').first} back as an older entry',
       group: m.group.isEmpty ? 'Maintenance' : m.group,
+    );
+    return s;
+  }
+
+  // ---------------- work packages and duplicate review (ADR-10) ----------------
+
+  /// Combines [drop] into [keep] under [title]; one batch. See combineData.
+  Future<SyncState> combineWishes(
+    String car,
+    WishItem keep,
+    WishItem drop, {
+    required String title,
+  }) {
+    final (k, d) = combineData(keep, drop, title: title, today: todayStr());
+    final s = _commit([
+      (b) => b.set(wishRef(car).doc(keep.id), clean(k)),
+      (b) => b.set(wishRef(car).doc(drop.id), clean(d)),
+    ], what: 'Combining ${drop.title} into $title');
+    logChange(
+      car,
+      'Wishlist: ${drop.title} combined into $title',
+      group: 'Wishlist',
+    );
+    return s;
+  }
+
+  /// Undoes a combine: both items as they were before it. One batch.
+  Future<SyncState>? undoCombine(String car, WishItem drop) {
+    final r = uncombineData(drop);
+    if (r == null) return null;
+    final (k, d) = r;
+    final s = _commit([
+      (b) => b.set(wishRef(car).doc(drop.mergedInto), clean(k)),
+      (b) => b.set(wishRef(car).doc(drop.id), clean(d)),
+    ], what: 'Undoing the combine of ${drop.title}');
+    logChange(
+      car,
+      'Wishlist: combine of ${drop.title} undone',
+      group: 'Wishlist',
+    );
+    return s;
+  }
+
+  /// Puts [w] into package [parent] ('' takes it out).
+  void setWishParent(
+    String car,
+    WishItem w,
+    String parent, {
+    String name = '',
+  }) {
+    wishRef(car).doc(w.id).update({'parent': parent}).catchError(_onError);
+    logChange(
+      car,
+      parent.isEmpty
+          ? 'Wishlist: ${w.title} taken out of its package'
+          : 'Wishlist: ${w.title} is now part of $name',
+      group: 'Wishlist',
+    );
+  }
+
+  /// The owner reviewed [a] and [b] as different work.
+  Future<SyncState> keepBothWishes(String car, WishItem a, WishItem b) {
+    final s = _commit([
+      (x) => x.update(wishRef(car).doc(a.id), {
+        'distinct': FieldValue.arrayUnion([b.id]),
+      }),
+      (x) => x.update(wishRef(car).doc(b.id), {
+        'distinct': FieldValue.arrayUnion([a.id]),
+      }),
+    ], what: 'Keeping ${a.title} and ${b.title}');
+    logChange(
+      car,
+      'Wishlist: ${a.title} and ${b.title} kept as different work',
+      group: 'Wishlist',
     );
     return s;
   }
