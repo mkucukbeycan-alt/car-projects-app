@@ -65,17 +65,17 @@ Ground rules still in force: no automatic migrations, no bulk production data ch
 
 | Item | Covers | Status | Done |
 |---|---|---|---|
-| BA-V1 | Firestore emulator or disposable-project integration run of the Batch A scenarios | open | ☐ |
-| BA-V2 | ARC-07: safe undo of older runs whose original snapshot cannot be reliably reconstructed | open | ☐ |
-| BA-V3 | ARC-08: safe recovery of incomplete update and deletion runs | open | ☐ |
-| BA-V4 | ARC-11: concurrent creation of a reference while a deletion is applied | open | ☐ |
-| BA-V5 | Full cross-application isolation (car app vs diecast app collections) | open | ☐ |
+| BA-V1 | Firestore emulator or disposable-project integration run of the Batch A scenarios | Dev: emulator run 20:15Z — ARC-03 pass; ARC-04 pass online, **fails offline (IV-04)**. Indep. open | ☐ |
+| BA-V2 | ARC-07: safe undo of older runs whose original snapshot cannot be reliably reconstructed | Dev: emulator — uncertain copies kept and reported; **evidence set on another device while offline is lost (IV-05)**. Indep. open | ☐ |
+| BA-V3 | ARC-08: safe recovery of incomplete update and deletion runs | Dev: emulator — update run pass; deletion recovers but **mis-reported, no log (IV-03)**; offline deletion pass; interrupted copy not reproducible without a hook (gap). Indep. open | ☐ |
+| BA-V4 | ARC-11: concurrent creation of a reference while a deletion is applied | Dev: emulator — **defect IV-01** (link made after the server check is deleted). Indep. open | ☐ |
+| BA-V5 | Full cross-application isolation (car app vs diecast app collections) | Dev: static both repos + emulator — no unintended overlap; `meta/kur` shared on purpose, `items` cleanup owner-only ([BA-V5-isolation](verification/v0.22.1/BA-V5-isolation.md)). Indep. open | ☐ |
 | BA-V6 | Owner acceptance checks V-20 | open | ☐ |
-| BB-V1 | Firestore emulator or disposable-project run of the Batch B and v0.20.1 import scenarios (transactions with real isolation) | open | ☐ |
-| BB-V2 | New row whose source key is created between the server read and the write (queries cannot run in a transaction) | open | ☐ |
-| BB-V3 | Link created between the server read and a chosen delete (with BA-V4) | open | ☐ |
+| BB-V1 | Firestore emulator or disposable-project run of the Batch B and v0.20.1 import scenarios (transactions with real isolation) | Dev: emulator — pass. Indep. open | ☐ |
+| BB-V2 | New row whose source key is created between the server read and the write (queries cannot run in a transaction) | Dev: emulator — **defect IV-02** (duplicates 16 of 24). Indep. open | ☐ |
+| BB-V3 | Link created between the server read and a chosen delete (with BA-V4) | Dev: emulator — **defect IV-01** (with BA-V4). Indep. open | ☐ |
 | BB-V4 | Owner acceptance checks V-21 and V-22 | open | ☐ |
-| BB-V5 | A transaction that times out on the device but completes on the server must not be reported as a definitive "nothing imported" / "not written"; pending, confirmed, partial and failed must stay distinguishable (ChatGPT 18:27Z). | open | ☐ |
+| BB-V5 | A transaction that times out on the device but completes on the server must not be reported as a definitive "nothing imported" / "not written"; pending, confirmed, partial and failed must stay distinguishable (ChatGPT 18:27Z). | Dev: emulator — pass (late settlement reported, notice, no duplicate after restart). Indep. open | ☐ |
 
 ## 3. Owner acceptance checks (Mehmet, on test data where stated)
 
