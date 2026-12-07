@@ -1,8 +1,9 @@
 // How far a car's restoration has come: planned work done against all
-// planned work (wishlist items and priced budget lines, counted once).
+// planned work (DEF-04, Phase 7). Only the statuses of planned work count:
+// no money, no budget lines. Budget utilisation lives in the Budget tab and
+// documentation completeness is its own indicator.
 import 'package:garage_money/garage_money.dart';
 
-import 'calc.dart';
 import 'models.dart';
 import 'systems.dart';
 
@@ -15,25 +16,30 @@ class Progress {
 }
 
 Progress carProgress(
-  List<WishItem> wishes,
-  List<Budget> budgets,
-  List<Cost> costs,
-  Money m,
-) {
+  List<WishItem> wishes, [
+  // Kept for callers; budget lines no longer count (DEF-04).
+  List<Budget> budgets = const [],
+  List<Cost> costs = const [],
+  Money? m,
+]) {
   var done = 0, total = 0;
-  final linked = <String>{};
   for (final w in wishes) {
     if (w.status == 'Dropped') continue;
-    if (w.budget.isNotEmpty) linked.add(w.budget);
     total++;
     if (w.status == 'Done') done++;
   }
-  for (final b in budgets) {
-    if (b.cancelled || (b.tutar ?? 0) <= 0 || linked.contains(b.id)) continue;
-    total++;
-    if (budgetLine(b, costs, m).done) done++;
-  }
   return Progress(done, total);
+}
+
+/// Priced budget lines that no planned-work item points at: work the
+/// budget knows about but progress does not. The reconciliation offers to
+/// add each as planned work (your choice, one at a time).
+List<Budget> pricedWithoutWork(List<WishItem> wishes, List<Budget> budgets) {
+  final linked = {for (final w in wishes) w.budget}..remove('');
+  return [
+    for (final b in budgets)
+      if (!b.cancelled && (b.tutar ?? 0) > 0 && !linked.contains(b.id)) b,
+  ];
 }
 
 /// The five progress areas of a restoration.
@@ -70,15 +76,9 @@ Map<String, Progress> areaProgress(
     if (isDone) done[a] = (done[a] ?? 0) + 1;
   }
 
-  final linked = <String>{};
   for (final w in wishes) {
     if (w.status == 'Dropped') continue;
-    if (w.budget.isNotEmpty) linked.add(w.budget);
     add('${w.title} ${w.parts}', w.status == 'Done');
-  }
-  for (final b in budgets) {
-    if (b.cancelled || (b.tutar ?? 0) <= 0 || linked.contains(b.id)) continue;
-    add('${b.item} ${b.note}', budgetLine(b, costs, m).done);
   }
   return {
     for (final a in progressAreas)
@@ -132,8 +132,8 @@ String showcaseAreaOf(String system) => switch (system) {
   _ => '',
 };
 
-/// Restoration progress of a car: planned work done (wishlist items and
-/// priced budget lines). Never the number of parts documented or installed.
+/// Restoration progress of a car: planned work done, by status only
+/// (DEF-04). Never money, parts documented or parts installed.
 Progress restorationProgress(
   Car car,
   List<WishItem> wishes,

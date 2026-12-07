@@ -1,0 +1,187 @@
+// Source-to-app reconciliation (Phase 7, ADR-8): how each row of a workbook
+// stands against the live records, using the Phase 2 re-import engine.
+// Read only: nothing here writes. Acting on a row goes through the import
+// preview or the review lists, one record at a time.
+import 'models.dart';
+import 'progress.dart';
+import 'reimport.dart';
+import 'review.dart';
+
+enum RecState {
+  imported('Imported', 'In the app as in Excel'),
+  transformed('Transformed', 'In the app, changed there since the import'),
+  conflicting('Conflicting', 'Excel and the app disagree: needs your choice'),
+  omitted('Omitted', 'In Excel, not in the app'),
+  appOnly('App only', 'Imported earlier, no longer in Excel (kept)');
+
+  final String label, help;
+  const RecState(this.label, this.help);
+}
+
+class RecRow {
+  final XlKind kind;
+  final RecState state;
+  final String label; // what the row is, e.g. "No 102 · Mega fuse 175A x2"
+  final List<String> detail; // field: Excel → app
+  const RecRow(this.kind, this.state, this.label, this.detail);
+}
+
+String _show(Object? v) => switch (v) {
+  null => '–',
+  List l when l.isEmpty => '–',
+  List l => l.join(', '),
+  String s when s.isEmpty => '–',
+  _ => '$v',
+};
+
+String _labelOf(RowPlan r) {
+  final m = r.excel.isNotEmpty ? r.excel : (r.app ?? const {});
+  final what = '${m['item'] ?? m['title'] ?? ''}'.trim();
+  final no = m['no'];
+  return [
+    if (no != null) 'No $no',
+    if (r.kind == XlKind.job && '${m['tarih'] ?? ''}'.isNotEmpty)
+      '${m['tarih']}',
+    what.isEmpty ? r.srcKey : what,
+  ].join(' · ');
+}
+
+/// Every row of [plan], classified.
+List<RecRow> reconcile(ReimportPlan plan) => [
+  for (final r in plan.rows) _classify(r),
+];
+
+RecRow _classify(RowPlan r) {
+  final label = _labelOf(r);
+  switch (r.status) {
+    case RowStatus.added:
+      return RecRow(r.kind, RecState.omitted, label, const []);
+    case RowStatus.gone:
+      return RecRow(r.kind, RecState.appOnly, label, const []);
+    case RowStatus.uncertain:
+      return RecRow(r.kind, RecState.conflicting, label, [
+        'Same source key, different content: is it the same record?',
+      ]);
+    case RowStatus.same:
+    case RowStatus.matched:
+      final listed = {for (final d in r.diffs) d.field};
+      final app = r.app ?? const {};
+      final edited = [
+        for (final f in xlFields[r.kind]!)
+          if (!listed.contains(f) && !sameValue(r.excel[f], app[f]))
+            '$f: Excel ${_show(r.excel[f])} → app ${_show(app[f])}',
+      ];
+      if (r.diffs.isNotEmpty) {
+        return RecRow(r.kind, RecState.conflicting, label, [
+          for (final d in r.diffs)
+            '${d.field}: Excel ${_show(d.excel)} / app ${_show(d.app)}'
+                '${switch (d.kind) {
+                  DiffKind.noBaseline => ' (no import baseline yet)',
+                  DiffKind.fromExcel => ' (Excel changed since the import)',
+                  DiffKind.conflict => ' (changed on both sides)',
+                }}',
+          ...edited,
+        ]);
+      }
+      return RecRow(
+        r.kind,
+        edited.isEmpty ? RecState.imported : RecState.transformed,
+        label,
+        edited,
+      );
+  }
+}
+
+/// Counts by kind and state.
+Map<XlKind, Map<RecState, int>> recCounts(List<RecRow> rows) {
+  final out = <XlKind, Map<RecState, int>>{};
+  for (final r in rows) {
+    final m = out.putIfAbsent(r.kind, () => {});
+    m[r.state] = (m[r.state] ?? 0) + 1;
+  }
+  return out;
+}
+
+/// The open review lists of a car, for the report.
+Map<String, int> reviewQueue({
+  required List<WishItem> wishes,
+  required List<MaintItem> maint,
+  required List<Budget> budgets,
+  required int unlinkedPurchases,
+}) => {
+  'Wishlist items that read like work done': wishes.where(looksDone).length,
+  'Older maintenance ticks not yet Work done': legacyEntries(maint).length,
+  'Priced budget lines with no planned work': pricedWithoutWork(
+    wishes,
+    budgets,
+  ).length,
+  'Purchases not linked to a part or the shelf': unlinkedPurchases,
+};
+
+const _sheetName = {
+  XlKind.cost: 'Harcamalar (costs)',
+  XlKind.budget: 'Bütçe (budget)',
+  XlKind.maint: 'Bakım_Planı (maintenance plan)',
+  XlKind.job: 'Yapılanlar (work done)',
+};
+
+/// The report as Markdown, to share with reviewers (no amounts beyond
+/// what the rows say; it is the owner's own report).
+String reconcileText({
+  required String car,
+  required String file,
+  required String today,
+  required List<RecRow> rows,
+  required Map<String, int> queue,
+  required Map<String, int> aiRecords,
+}) {
+  final b = StringBuffer()
+    ..writeln('# Reconciliation: $car')
+    ..writeln()
+    ..writeln('Workbook: $file · live app records on $today')
+    ..writeln();
+  final counts = recCounts(rows);
+  b.writeln(
+    '| Sheet | ${[for (final s in RecState.values) s.label].join(' | ')} |',
+  );
+  b.writeln('|---|${[for (final _ in RecState.values) '---:'].join('|')}|');
+  for (final k in XlKind.values) {
+    final c = counts[k] ?? const {};
+    b.writeln(
+      '| ${_sheetName[k]} | ${[for (final s in RecState.values) '${c[s] ?? 0}'].join(' | ')} |',
+    );
+  }
+  for (final s in RecState.values.where((s) => s != RecState.imported)) {
+    final l = rows.where((r) => r.state == s).toList();
+    if (l.isEmpty) continue;
+    b
+      ..writeln()
+      ..writeln('## ${s.label} (${l.length}): ${s.help}')
+      ..writeln();
+    for (final r in l) {
+      b.writeln('- ${_sheetName[r.kind]!.split(' ').first}: ${r.label}');
+      for (final d in r.detail) {
+        b.writeln('  - $d');
+      }
+    }
+  }
+  b
+    ..writeln()
+    ..writeln('## Records from AI records (pasted)')
+    ..writeln();
+  if (aiRecords.values.every((n) => n == 0)) {
+    b.writeln('None.');
+  } else {
+    for (final MapEntry(:key, :value) in aiRecords.entries) {
+      if (value > 0) b.writeln('- $key: $value');
+    }
+  }
+  b
+    ..writeln()
+    ..writeln('## Open review lists')
+    ..writeln();
+  for (final MapEntry(:key, :value) in queue.entries) {
+    b.writeln('- $key: $value');
+  }
+  return b.toString();
+}
