@@ -417,6 +417,10 @@ void main() {
     expect(b.confidence, 'Confirmed');
     expect(BuildItem('o', {'place': 'Ordered'}).installStatus, 'Ordered');
     expect(BuildItem('s', {'place': 'Spare'}).installStatus, 'Spare');
+    final nf = BuildItem('n', {'place': 'Not fitted', 'fate': 'For sale'});
+    expect(nf.installStatus, 'Not fitted');
+    expect(nf.isOff, isFalse);
+    expect(nf.fate, '');
     expect(BuildItem('g', {'maker': 'Genuine'}).originality, 'OEM replacement');
     final notes = [
       NoteEntry('q', {

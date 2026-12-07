@@ -544,7 +544,7 @@ class _BuildTile extends StatelessWidget {
 Color installColor(String s) => switch (s) {
   'Installed' => PL.green,
   'Spare' || 'Ordered' => PL.yellow,
-  'Planned' => PL.muted,
+  'Planned' || 'Not fitted' => PL.muted,
   _ => PL.orange,
 };
 
@@ -935,6 +935,15 @@ class _BuildItemPageState extends State<BuildItemPage> {
               'Off the car': 'Removed / spare',
             },
           ),
+          if (place == 'Not fitted')
+            const Padding(
+              padding: EdgeInsets.only(bottom: 12),
+              child: Text(
+                'The car does not have this part (e.g. an option it never '
+                'had). Use Verification to say how sure you are.',
+                style: TextStyle(color: PL.muted, fontSize: 12),
+              ),
+            ),
           if (place == 'Off the car') ...[
             const Text('What happens to it'),
             const SizedBox(height: 6),

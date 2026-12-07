@@ -500,11 +500,24 @@ const confidences = ['Confirmed', 'Hypothesis', 'Unknown'];
 const buildPlaces = ['Fitted', 'Off the car', 'Spare'];
 
 /// Places offered in the editor.
-const buildWhere = ['Fitted', 'Off the car', 'Ordered', 'Planned'];
+const buildWhere = [
+  'Fitted',
+  'Off the car',
+  'Ordered',
+  'Planned',
+  'Not fitted',
+];
 
 /// Installation status, as shown: one of three independent attributes of a
 /// part (with originality and verification).
-const installStatuses = ['Installed', 'Removed', 'Spare', 'Ordered', 'Planned'];
+const installStatuses = [
+  'Installed',
+  'Removed',
+  'Spare',
+  'Ordered',
+  'Planned',
+  'Not fitted', // the car does not have it (e.g. an option it never had)
+];
 
 /// Originality labels for the stored maker values (values stay as stored).
 const makerLabels = {
@@ -560,7 +573,7 @@ class BuildItem {
   /// Installed, Removed, Spare, Ordered or Planned.
   String get installStatus => switch (place) {
     'Fitted' => 'Installed',
-    'Ordered' || 'Planned' => place,
+    'Ordered' || 'Planned' || 'Not fitted' => place,
     _ =>
       fate == 'Keep as spare' || fate == 'Waiting to be fitted'
           ? 'Spare'
@@ -620,7 +633,7 @@ class BuildItem {
     final p = _s(m['place']);
     final place = switch (p) {
       'Off the car' || 'Spare' => 'Off the car',
-      'Ordered' || 'Planned' => p,
+      'Ordered' || 'Planned' || 'Not fitted' => p,
       _ => 'Fitted',
     };
     final f = _s(m['fate']);

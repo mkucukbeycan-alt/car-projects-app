@@ -42,6 +42,7 @@ class DossierPage extends StatelessWidget {
     final build = st.buildOf(car.id);
     final photos = st.photosOf(car.id);
     final off = build.where((b) => b.place == 'Off the car').length;
+    final fitted = build.where((b) => b.place == 'Fitted').length;
     final openJobs = openWork(st.wishOf(car.id), st.notesOf(car.id));
     final changed = car.spec
         .where((l) => l.changed && l.factory.isNotEmpty)
@@ -63,7 +64,7 @@ class DossierPage extends StatelessWidget {
       (
         Icons.assignment_outlined,
         'Build sheet',
-        '${build.length} parts · ${build.length - off} fitted',
+        '${build.length} parts · $fitted fitted',
         () => open(1),
       ),
       (
@@ -153,7 +154,7 @@ class DossierPage extends StatelessWidget {
                 children: [
                   for (final (i, (n, label)) in [
                     (build.length, 'Parts'),
-                    (build.length - off, 'Fitted'),
+                    (fitted, 'Fitted'),
                     (jobsDone, 'Jobs done'),
                     (photos.length, 'Photos'),
                   ].indexed) ...[
