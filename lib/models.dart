@@ -793,10 +793,32 @@ class CarPhoto {
   final String role;
   final String tarih;
   final String caption;
-  final List<String> items;
+  final List<String> items; // build sheet records it shows
+  final List<String> parts; // physical items it shows (ADR-1)
+  final Map<String, String> roles; // per part: purpose when not [role]
+  final String taken; // capture date, as exact as known; '' unknown
+
+  /// The purpose of this photo for part [id] (a build sheet record or an
+  /// item): its own purpose there, else the photo's purpose. One stored
+  /// photo can be After for the steering wheel and Before for the dash.
+  String roleFor(String id) => roles[id] ?? role;
+
+  /// Purposes it has for anything: its own and every per-part one.
+  Set<String> get allRoles => {role, ...roles.values};
+
+  /// When the scene was photographed if known, else when it was uploaded.
+  String get when => taken.isNotEmpty ? taken : tarih;
 
   CarPhoto(this.id, Map<String, dynamic> m)
     : url = _s(m['url']),
+      parts = _l(m['parts']),
+      roles = {
+        if (m['roles'] is Map)
+          for (final e in (m['roles'] as Map).entries)
+            if (photoRoles.contains(photoRoleOf('${e.value}')))
+              '${e.key}': photoRoleOf('${e.value}'),
+      },
+      taken = _s(m['taken']),
       thumb = _s(m['thumb']),
       role = photoRoleOf(_s(m['role'])),
       tarih = _s(m['tarih']),

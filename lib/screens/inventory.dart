@@ -11,6 +11,7 @@ import '../store.dart';
 import '../sync.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'build_sheet.dart' show PhotoPage, PhotoTile;
 
 String _where(Store st, Item i) {
   final car = st.car(i.carId)?.title ?? 'Workshop';
@@ -282,6 +283,7 @@ class _ItemPageState extends State<ItemPage> {
                   },
                 ),
               ),
+            ..._photosOf(context, st, i),
             const SectionTitle('Purchase'),
             if (buy != null)
               ListTile(
@@ -341,6 +343,33 @@ class _ItemPageState extends State<ItemPage> {
       ),
     );
   }
+}
+
+/// Photos that show this physical part (tagged on the photo page).
+List<Widget> _photosOf(BuildContext context, Store st, Item i) {
+  final ph = [
+    for (final c in st.cars)
+      for (final p in st.photosOf(c.id))
+        if (p.parts.contains(i.id)) (c, p),
+  ];
+  if (ph.isEmpty) return const [];
+  return [
+    SectionTitle('Photos (${ph.length})'),
+    Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final (c, p) in ph)
+          Tooltip(
+            message: '${p.roleFor(i.id)} · ${fmtD(p.when)}',
+            child: PhotoTile(
+              p,
+              onTap: () => openPage(context, PhotoPage(car: c, photo: p)),
+            ),
+          ),
+      ],
+    ),
+  ];
 }
 
 /// Picks a build sheet position of [car] (physical parts only).

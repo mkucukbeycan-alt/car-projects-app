@@ -48,7 +48,9 @@ class DossierPage extends StatelessWidget {
     final docs = st.docsOf(car.id);
     final today = DateTime.now();
     final soon = dueSoon(docs, today);
-    final ba = photos.where((p) => p.role == 'Before' || p.role == 'After');
+    final ba = photos.where(
+      (p) => p.allRoles.contains('Before') || p.allRoles.contains('After'),
+    );
     void open(int tab, {int log = 0, bool off = false}) => openPage(
       context,
       CarPage(carId: car.id, initialTab: tab, initialLog: log, offCar: off),
@@ -590,7 +592,7 @@ List<TimelineEntry> timelineOf(Store st, Car car) {
         ),
     for (final p in st.photosOf(car.id))
       TimelineEntry(
-        p.tarih,
+        p.when,
         'Photos',
         p.caption.isEmpty ? p.role : p.caption,
         p.role,

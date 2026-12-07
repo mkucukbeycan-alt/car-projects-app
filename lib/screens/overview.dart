@@ -62,7 +62,7 @@ class _CarOverviewState extends State<CarOverview> {
     final b = t.budgetLeft;
     final parts = st.buildOf(car.id).where((b) => b.isPart).toList();
     final photos = [...st.photosOf(car.id)]
-      ..sort((a, b) => b.tarih.compareTo(a.tarih));
+      ..sort((a, b) => b.when.compareTo(a.when));
     final before = photos.where((p) => p.role == 'Before').lastOrNull;
     final after = photos.where((p) => p.role == 'After').firstOrNull;
     final prog = restorationProgress(
@@ -242,7 +242,7 @@ class _CarOverviewState extends State<CarOverview> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              '$label · ${fmtD(p.tarih)}',
+                              '$label · ${fmtD(p.when)}',
                               style: const TextStyle(fontSize: 12),
                             ),
                           ],
