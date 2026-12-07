@@ -1,6 +1,7 @@
 import 'package:carprojects/calc.dart';
 import 'package:carprojects/importer.dart';
 import 'package:carprojects/models.dart';
+import 'package:carprojects/reimport.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:garage_money/garage_money.dart';
 
@@ -221,5 +222,64 @@ void main() {
     expect(guessType('Motor yağı ve filtre'), CostType.maintenance);
     expect(guessType('Araç'), CostType.purchase);
     expect(guessType('Krom tampon'), isNull);
+  });
+
+  group('re-import (Phase 2)', () {
+    var n = 0;
+    String newId() => 'n${++n}';
+    ReimportPlan again(Map<XlKind, List<AppRecord>> app) => planReimport(
+      budgets: p.budgets,
+      costs: p.costs,
+      maint: p.maint,
+      jobs: p.jobs,
+      appBudgets: app[XlKind.budget] ?? const [],
+      appCosts: app[XlKind.cost] ?? const [],
+      appMaint: app[XlKind.maint] ?? const [],
+      appJobs: app[XlKind.job] ?? const [],
+      newId: newId,
+    );
+
+    test('import, then the same file again: nothing to review', () {
+      final (w, _) = reimportWrites(again(const {}), ReimportChoices());
+      final app = <XlKind, List<AppRecord>>{};
+      for (final x in w) {
+        app.putIfAbsent(x.kind, () => []).add(AppRecord(x.docId, x.data));
+      }
+      final p2 = again(app);
+      expect(p2.rows.every((r) => r.status == RowStatus.same), isTrue);
+      expect(p2.toReview, 0);
+      // Excel totals still match on what was written.
+      final m = Money(p.rates);
+      final car = Car('', {'faiz': p.faiz, 'stopaj': p.stopaj});
+      final written = [for (final r in app[XlKind.cost]!) Cost(r.id, r.data)];
+      final t = carTotals(car, written, const [], m);
+      expect(t.all.usd, closeTo(_usd, 0.01));
+      expect(t.all.eur, closeTo(_eur, 0.01));
+      // The budget link from the Harcanan formula follows the new ids.
+      final carb = written.firstWhere((c) => c.item == 'Karbüratör');
+      final b1 = app[XlKind.budget]!.firstWhere(
+        (b) => b.data['item'] == 'Karbüratör işi',
+      );
+      expect(carb.budget, b1.id);
+    });
+
+    test(
+      'records from an import before Phase 2: unchanged file, no review',
+      () {
+        // What the old importer stored: the sheet rows under x1, b1, ...
+        AppRecord old(Map<String, dynamic> r) =>
+            AppRecord(r['id'] as String, {...r}..remove('id'));
+        final p2 = again({
+          XlKind.cost: [for (final c in p.costs) old(c)],
+          XlKind.budget: [for (final b in p.budgets) old(b)],
+        });
+        expect(p2.rows.every((r) => r.status == RowStatus.same), isTrue);
+        expect(p2.toReview, 0);
+        // Ids stay as they were.
+        expect(p2.of(XlKind.cost).map((r) => r.docId).toSet(), {
+          for (final c in p.costs) c['id'],
+        });
+      },
+    );
   });
 }

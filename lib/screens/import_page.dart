@@ -13,6 +13,8 @@ import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'car_page.dart';
+import 'import_review.dart';
+import '../reimport.dart';
 
 class ImportPage extends StatefulWidget {
   final String? carId;
@@ -28,6 +30,7 @@ class _ImportPageState extends State<ImportPage> {
   String target = ''; // car id, '' = new car
   final name = TextEditingController();
   String currency = 'USD';
+  ReimportChoices choices = ReimportChoices();
 
   Future<void> _pick() async {
     final f = await FilePicker.pickFile(
@@ -42,6 +45,7 @@ class _ImportPageState extends State<ImportPage> {
       final same = st.cars.where((c) => c.importFile == p.fileName);
       setState(() {
         plan = p;
+        choices = ReimportChoices();
         err = null;
         target = widget.carId ?? (same.isEmpty ? '' : same.first.id);
         name.text = p.fileName
@@ -62,9 +66,12 @@ class _ImportPageState extends State<ImportPage> {
     if (target.isEmpty && name.text.trim().isEmpty) {
       return snack(context, 'Name the new car.');
     }
+    final review = st.planImport(p, target.isEmpty ? null : target);
     setState(() => busy = true);
     final r = await st.applyImport(
       p,
+      review,
+      choices,
       carId: target.isEmpty ? null : target,
       newName: name.text.trim(),
       currency: currency,
@@ -78,7 +85,7 @@ class _ImportPageState extends State<ImportPage> {
       context,
       '${r.state == SyncState.pending ? 'Saved on this device (syncs when online): ' : ''}'
       'Imported ${r.costs} costs'
-      '${r.removed > 0 ? ', removed ${r.removed} no longer in the file' : ''}'
+      '${r.removed > 0 ? ', deleted ${r.removed} you ticked' : ''}'
       '${r.rates > 0 ? ', added ${r.rates} rate days' : ''}.',
     );
     Navigator.of(context).pushReplacement(
@@ -110,8 +117,10 @@ class _ImportPageState extends State<ImportPage> {
             'Reads the Harcamalar (costs), Bütçe (budget) and Kur (rates) '
             'sheets. "Araç" is the purchase, "Bakım" tags are maintenance, '
             'other tags such as V8 become projects, everything else is '
-            'restoration & upgrade. Importing the same file again updates the '
-            'imported rows; costs you added in the app stay.',
+            'restoration & upgrade. Importing the same file again shows what '
+            'would change first: changes made in the app are kept, '
+            'differences are listed for you to decide, and nothing is '
+            'deleted unless you tick it.',
             style: TextStyle(color: PL.muted),
           ),
           const SizedBox(height: 16),
@@ -236,8 +245,19 @@ class _ImportPageState extends State<ImportPage> {
               ),
             ),
         ],
-        onChanged: (v) => setState(() => target = v ?? ''),
+        onChanged: (v) => setState(() {
+          target = v ?? '';
+          choices = ReimportChoices();
+        }),
       ),
+      if (target.isNotEmpty)
+        ...importReview(
+          context,
+          st.planImport(p, target),
+          choices,
+          st.linkedRecords(target),
+          () => setState(() {}),
+        ),
       if (target.isEmpty) ...[
         TextField(
           controller: name,

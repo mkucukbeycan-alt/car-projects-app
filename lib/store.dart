@@ -30,6 +30,8 @@ import 'models.dart';
 import 'changes.dart';
 import 'build.dart' show forSaving;
 import 'record.dart';
+import 'reimport.dart';
+import 'integrity.dart' show KeyStep, MigrationLog, parseStepPath;
 
 class Store extends ChangeNotifier {
   final String uid;
@@ -67,6 +69,8 @@ class Store extends ChangeNotifier {
       root.collection('gcosts');
   CollectionReference<Map<String, dynamic>> get libraryRef =>
       root.collection('library');
+  CollectionReference<Map<String, dynamic>> get migrationsRef =>
+      root.collection('migrations');
 
   /// Generic writers for the simple lists (shelf, parts, garage costs,
   /// maintenance items, jobs).
@@ -622,51 +626,66 @@ class Store extends ChangeNotifier {
     return n;
   }
 
-  /// Writes an Excel import into [carId], or into a new car when null.
-  /// Rows that came from an earlier import of the file are replaced; costs
-  /// and budget lines added in the app are left alone.
+  /// How an Excel import would change [carId] (a new car when null): a
+  /// reviewed three-way merge, see reimport.dart. Writes nothing.
+  ReimportPlan planImport(ImportPlan p, String? carId) {
+    List<AppRecord> recs(Iterable<(String, Map<String, dynamic>)> l) => [
+      for (final (id, d) in l) AppRecord(id, d),
+    ];
+    final id = carId ?? '';
+    return planReimport(
+      budgets: p.budgets,
+      costs: p.costs,
+      maint: p.maint,
+      jobs: p.jobs,
+      appBudgets: recs([for (final x in budgetOf(id)) (x.id, x.data)]),
+      appCosts: recs([for (final x in costsOf(id)) (x.id, x.data)]),
+      appMaint: recs([for (final x in maintOf(id)) (x.id, x.data)]),
+      appJobs: recs([for (final x in jobsOf(id)) (x.id, x.data)]),
+      newId: () => carsRef.doc().id,
+    );
+  }
+
+  /// Records of [carId] that something links to; they are never offered
+  /// for deletion.
+  Set<String> linkedRecords(String carId) => linkedIds(
+    costs: [for (final c in costsOf(carId)) c.data],
+    jobs: [for (final j in jobsOf(carId)) j.data],
+    wishes: [
+      for (final w in wishOf(carId)) {'budget': w.budget},
+    ],
+  );
+
+  /// Writes an Excel import into [carId], or into a new car when null, as
+  /// [plan] and your [choices] say (audit RSK-01, ADR-2/3). Only the
+  /// sheet's own fields are written; links, deals and notes set in the app
+  /// stay. Nothing is deleted unless you chose it in the preview.
   Future<ImportOutcome> applyImport(
-    ImportPlan p, {
+    ImportPlan p,
+    ReimportPlan plan,
+    ReimportChoices choices, {
     String? carId,
     String newName = '',
     String currency = 'USD',
   }) async {
     final id = carId ?? carsRef.doc().id;
     final old = car(id);
-    final costIds = {for (final c in p.costs) c['id'] as String};
-    final budgetIds = {for (final b in p.budgets) b['id'] as String};
-    final staleCosts = [
-      for (final c in costsOf(id))
-        if (c.src == 'xlsx' && !costIds.contains(c.id)) c.id,
+    final (writes, deletes) = reimportWrites(
+      plan,
+      choices,
+      newId: () => carsRef.doc().id,
+    );
+    final linked = linkedRecords(id);
+    CollectionReference<Map<String, dynamic>> col(XlKind k) => switch (k) {
+      XlKind.cost => costsRef(id),
+      XlKind.budget => budgetRef(id),
+      XlKind.maint => maintRef(id),
+      XlKind.job => jobsRef(id),
+    };
+    final del = [
+      for (final d in deletes)
+        if (!linked.contains(d.$2)) d,
     ];
-    final staleBudget = [
-      for (final b in budgetOf(id))
-        if (b.src == 'xlsx' && !budgetIds.contains(b.id)) b.id,
-    ];
-    final existingMaint = {for (final x in maintOf(id)) x.id: x};
-    // What was set in the app and the workbook does not hold: a payment
-    // linked to a budget line, and an agreed-price deal on a line.
-    final oldCosts = {for (final c in costsOf(id)) c.id: c};
-    final oldBudgets = {for (final b in budgetOf(id)) b.id: b};
-    Map<String, dynamic> keepLink(Map<String, dynamic> c) {
-      final o = oldCosts[c['id']];
-      if ((c['budget'] ?? '') == '' && o != null && o.budget.isNotEmpty) {
-        return {...c, 'budget': o.budget};
-      }
-      return c;
-    }
-
-    Map<String, dynamic> keepDeal(Map<String, dynamic> x) {
-      final o = oldBudgets[x['id']];
-      if (o == null || !o.agreed) return x;
-      return {
-        ...x,
-        'agreed': true,
-        'who': o.who,
-        if (o.steps.isNotEmpty) 'steps': [for (final m in o.steps) m.toMap()],
-      };
-    }
-
     final ops = <void Function(WriteBatch)>[
       (b) => b.set(carsRef.doc(id), {
         if (old == null) ...{
@@ -682,29 +701,102 @@ class Store extends ChangeNotifier {
         'importFile': p.fileName,
         'importedAt': todayStr(),
       }, SetOptions(merge: true)),
-      for (final c in p.costs)
-        (b) => b.set(costsRef(id).doc(c['id']), clean(keepLink(c))),
-      for (final x in p.budgets)
-        (b) => b.set(budgetRef(id).doc(x['id']), clean(keepDeal(x))),
-      for (final x in p.maint)
-        (b) => b.set(
-          maintRef(id).doc(x['id']),
-          clean({
-            ...x,
-            // Keep what was logged in the app since the last import.
-            'done': {
-              ...?existingMaint[x['id']]?.done,
-              ...(x['done'] as List).cast<String>(),
-            }.toList()..sort(),
-          }),
-        ),
-      for (final x in p.jobs) (b) => b.set(jobsRef(id).doc(x['id']), clean(x)),
-      for (final s in staleCosts) (b) => b.delete(costsRef(id).doc(s)),
-      for (final s in staleBudget) (b) => b.delete(budgetRef(id).doc(s)),
+      for (final w in writes)
+        (b) => b.set(col(w.kind).doc(w.docId), {
+          ...clean(w.data),
+          'xl': w.data['xl'], // nulls kept: "Excel had no value"
+          for (final f in w.clear) f: FieldValue.delete(),
+        }, SetOptions(merge: true)),
+      for (final (k, d) in del) (b) => b.delete(col(k).doc(d)),
     ];
     final state = await _commit(ops, what: 'Excel import');
     final rates = state == SyncState.failed ? 0 : addMissingRates(p.rates);
-    return ImportOutcome(id, p.costs.length, staleCosts.length, rates, state);
+    if (state != SyncState.failed && old != null) {
+      final added = plan.withStatus(RowStatus.added).length;
+      final changed = writes.length - added;
+      logChange(
+        id,
+        'Excel import from ${p.fileName}: $added added, $changed checked or '
+        'updated${del.isEmpty ? '' : ', ${del.length} deleted (your choice)'}',
+      );
+    }
+    return ImportOutcome(id, p.costs.length, del.length, rates, state);
+  }
+
+  CollectionReference<Map<String, dynamic>> _xlRef(String car, XlKind k) =>
+      switch (k) {
+        XlKind.cost => costsRef(car),
+        XlKind.budget => budgetRef(car),
+        XlKind.maint => maintRef(car),
+        XlKind.job => jobsRef(car),
+      };
+
+  /// Migrations run so far, newest first (read once, not watched).
+  Future<List<MigrationLog>> migrations() async {
+    final q = await migrationsRef.get();
+    return [for (final d in q.docs) MigrationLog(d.id, d.data())]
+      ..sort((a, b) => b.at.compareTo(a.at));
+  }
+
+  /// Writes `srcKey` and `fp` on the records in [steps] (two new fields;
+  /// nothing else changes, no id changes). The run is logged first under
+  /// migrations/, with every record it touches, so it can be undone.
+  Future<SyncState> runSourceKeys(List<KeyStep> steps, int skipped) async {
+    final log = migrationsRef.doc();
+    final at = DateTime.now().toIso8601String();
+    final logged = await _commit([
+      (b) => b.set(log, {
+        'kind': 'source-keys',
+        'at': at,
+        'status': 'running',
+        'paths': [for (final s in steps) s.path],
+        'skipped': skipped,
+      }),
+    ], what: 'Migration log');
+    if (logged == SyncState.failed) return logged;
+    final state = await _commit([
+      for (final s in steps)
+        (b) => b.update(_xlRef(s.carId, s.kind).doc(s.docId), {
+          'srcKey': s.srcKey,
+          'fp': s.fp,
+        }),
+    ], what: 'Source keys');
+    if (state != SyncState.failed) {
+      log.update({'status': 'done'}).catchError(_onError);
+      final perCar = <String, int>{};
+      for (final s in steps) {
+        perCar[s.carId] = (perCar[s.carId] ?? 0) + 1;
+      }
+      for (final MapEntry(key: car, value: n) in perCar.entries) {
+        logChange(
+          car,
+          'Data check: source keys added to $n imported records '
+          '(Excel re-import protection)',
+        );
+      }
+    }
+    return state;
+  }
+
+  /// Takes back what [m] wrote: removes `srcKey` and `fp` from its records.
+  Future<SyncState> undoSourceKeys(MigrationLog m) async {
+    final ops = <void Function(WriteBatch)>[];
+    for (final p in m.paths) {
+      final s = parseStepPath(p);
+      if (s == null) continue;
+      final (car, k, id) = s;
+      ops.add(
+        (b) => b.update(_xlRef(car, k).doc(id), {
+          'srcKey': FieldValue.delete(),
+          'fp': FieldValue.delete(),
+        }),
+      );
+    }
+    final state = await _commit(ops, what: 'Undo source keys');
+    if (state != SyncState.failed) {
+      migrationsRef.doc(m.id).update({'status': 'undone'}).catchError(_onError);
+    }
+    return state;
   }
 
   /// Adds pasted build sheet lines to a car, after the ones it has.

@@ -1,0 +1,153 @@
+// Data integrity (ADR plan, Phase 2): a reference checker, and the first
+// previewed, logged and undoable migration (source keys on imported rows).
+import 'reimport.dart';
+import 'store.dart';
+
+/// A link that points at a record that is not there.
+class BrokenLink {
+  final String carId;
+  final String from; // e.g. "Cost: Mega fuse 175A"
+  final String link; // e.g. "budget line b7"
+  const BrokenLink(this.carId, this.from, this.link);
+}
+
+/// Every link between records whose target is missing: cost → budget line,
+/// wish → budget line, job line → cost, photo → part, spare part → car,
+/// library item → car. Reads only.
+List<BrokenLink> brokenLinks(Store st) {
+  final out = <BrokenLink>[];
+  final carIds = {for (final c in st.cars) c.id};
+  for (final c in st.cars) {
+    final id = c.id;
+    final budgets = {for (final b in st.budgetOf(id)) b.id};
+    final costs = {for (final x in st.costsOf(id)) x.id};
+    final parts = {for (final b in st.buildOf(id)) b.id};
+    for (final x in st.costsOf(id)) {
+      if (x.budget.isNotEmpty && !budgets.contains(x.budget)) {
+        out.add(BrokenLink(id, 'Cost: ${x.item}', 'budget line ${x.budget}'));
+      }
+    }
+    for (final w in st.wishOf(id)) {
+      if (w.budget.isNotEmpty && !budgets.contains(w.budget)) {
+        out.add(BrokenLink(id, 'Wish: ${w.title}', 'budget line ${w.budget}'));
+      }
+    }
+    for (final j in st.jobsOf(id)) {
+      for (final l in j.lines) {
+        for (final cid in l.costIds) {
+          if (!costs.contains(cid)) {
+            out.add(BrokenLink(id, 'Job: ${j.title} · ${l.item}', 'cost $cid'));
+          }
+        }
+      }
+    }
+    for (final p in st.photosOf(id)) {
+      for (final i in p.items) {
+        if (!parts.contains(i)) {
+          out.add(
+            BrokenLink(
+              id,
+              'Photo${p.caption.isEmpty ? '' : ': ${p.caption}'}',
+              'part $i',
+            ),
+          );
+        }
+      }
+    }
+  }
+  for (final p in st.parts) {
+    if (p.carId.isNotEmpty && !carIds.contains(p.carId)) {
+      out.add(BrokenLink('', 'Spare part: ${p.name}', 'car ${p.carId}'));
+    }
+  }
+  for (final l in st.library) {
+    for (final c in l.cars) {
+      if (!carIds.contains(c)) {
+        out.add(BrokenLink('', 'Library: ${l.title}', 'car $c'));
+      }
+    }
+  }
+  return out;
+}
+
+/// One record the migration would change.
+class KeyStep {
+  final String carId;
+  final XlKind kind;
+  final String docId;
+  final String srcKey, fp;
+  const KeyStep(this.carId, this.kind, this.docId, this.srcKey, this.fp);
+  String get path => '$carId/${kind.name}/$docId';
+}
+
+/// What the source-key migration would do: [steps] get `srcKey` and `fp`
+/// (two new fields, nothing else changes); [skipped] share a key with
+/// another record of the same car, so they are listed, never guessed.
+class KeyPreview {
+  final List<KeyStep> steps;
+  final List<(KeyStep, String)> skipped;
+  const KeyPreview(this.steps, this.skipped);
+}
+
+/// Works out source keys for imported records that have none yet. Records
+/// already carrying a key are left alone, so running it again is safe.
+KeyPreview previewSourceKeys(Store st) {
+  final steps = <KeyStep>[];
+  final skipped = <(KeyStep, String)>[];
+  for (final c in st.cars) {
+    final kinds = <XlKind, List<(String, Map<String, dynamic>)>>{
+      XlKind.cost: [for (final x in st.costsOf(c.id)) (x.id, x.data)],
+      XlKind.budget: [for (final x in st.budgetOf(c.id)) (x.id, x.data)],
+      XlKind.maint: [for (final x in st.maintOf(c.id)) (x.id, x.data)],
+      XlKind.job: [for (final x in st.jobsOf(c.id)) (x.id, x.data)],
+    };
+    for (final MapEntry(key: k, value: recs) in kinds.entries) {
+      final imported = [
+        for (final (id, d) in recs)
+          if (d['src'] == 'xlsx') (id, d),
+      ];
+      // Keys in use: stored ones, and the ones this run would write.
+      final count = <String, int>{};
+      for (final (_, d) in imported) {
+        final key = '${d['srcKey'] ?? ''}'.isNotEmpty
+            ? '${d['srcKey']}'
+            : srcKeyOf(k, d);
+        count[key] = (count[key] ?? 0) + 1;
+      }
+      for (final (id, d) in imported) {
+        if ('${d['srcKey'] ?? ''}'.isNotEmpty) continue;
+        final s = KeyStep(c.id, k, id, srcKeyOf(k, d), fpOf(k, d));
+        if (count[s.srcKey]! > 1) {
+          skipped.add((s, 'another ${k.name} record has the same key'));
+        } else {
+          steps.add(s);
+        }
+      }
+    }
+  }
+  return KeyPreview(steps, skipped);
+}
+
+/// A finished migration, from users/{uid}/migrations.
+class MigrationLog {
+  final String id;
+  final String kind;
+  final String at;
+  final String status; // running, done, undone
+  final List<String> paths; // carId/kind/docId
+  final int skipped;
+  MigrationLog(this.id, Map<String, dynamic> m)
+    : kind = '${m['kind'] ?? ''}',
+      at = '${m['at'] ?? ''}',
+      status = '${m['status'] ?? ''}',
+      paths = [for (final p in (m['paths'] as List?) ?? const []) '$p'],
+      skipped = (m['skipped'] as num?)?.toInt() ?? 0;
+}
+
+/// Splits a logged path back into its parts.
+(String, XlKind, String)? parseStepPath(String p) {
+  final s = p.split('/');
+  if (s.length != 3) return null;
+  final k = XlKind.values.where((x) => x.name == s[1]);
+  return k.isEmpty ? null : (s[0], k.first, s[2]);
+}
