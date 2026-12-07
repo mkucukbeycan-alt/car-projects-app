@@ -8,8 +8,8 @@ import '../calc.dart';
 import '../format.dart';
 import '../importer.dart';
 import '../models.dart';
-import '../car_files.dart';
 import '../store.dart';
+import '../sync.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'car_page.dart';
@@ -95,7 +95,7 @@ class _ImportPageState extends State<ImportPage> {
       settings: settingsReview,
     );
     if (!mounted) return;
-    if (r.state == SyncState.failed && r.written == 0) {
+    if (r.run == ImportRun.failed && r.written == 0) {
       setState(() => busy = false);
       return snack(
         context,
@@ -104,26 +104,48 @@ class _ImportPageState extends State<ImportPage> {
             : 'The import was not saved: ${st.error}',
       );
     }
-    snack(
-      context,
-      '${r.state == SyncState.pending ? 'Saved on this device (syncs when online): ' : ''}'
-      'Imported ${r.costs} costs'
-      '${r.removed > 0 ? ', deleted ${r.removed} you ticked' : ''}'
-      '${r.rates > 0 ? ', added ${r.rates} rate days' : ''}.',
-    );
+    // Four distinct outcomes (audit BB-06): no answer is never reported
+    // as "nothing imported".
+    snack(context, switch (r.run) {
+      ImportRun.confirmed =>
+        'Imported: ${r.written} records added or updated'
+            '${r.removed > 0 ? ', deleted ${r.removed} you ticked' : ''}'
+            '${r.rates > 0 ? ', added ${r.rates} rate days' : ''}.',
+      ImportRun.partial =>
+        'Partly imported: ${r.written} records confirmed; the rest is '
+            '${r.state == SyncState.failed ? 'listed' : 'not confirmed yet'}.',
+      ImportRun.pending =>
+        'Not confirmed yet: the server has not answered. The import may '
+            'still be saved.',
+      ImportRun.failed => 'The import was not saved.',
+    });
     if (r.skipped.isNotEmpty) {
       await showDialog<void>(
         context: context,
         builder: (d) => AlertDialog(
-          title: Text('Left out (${r.skipped.length})'),
+          title: Text(
+            r.run == ImportRun.confirmed
+                ? 'Left out (${r.skipped.length})'
+                : 'Not all confirmed',
+          ),
           content: SingleChildScrollView(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'These rows were not written, nor the rows that depend on '
-                  'them. Everything else was imported. Import the file again '
-                  'to review them.',
+                Text(
+                  r.run == ImportRun.confirmed
+                      ? 'These rows were not written, nor the rows that depend '
+                            'on them. Everything else was imported. Import the '
+                            'file again to review them.'
+                      : r.run == ImportRun.partial &&
+                            r.state == SyncState.failed
+                      ? 'Partly imported: what is listed as written is '
+                            'saved; the rest was refused or not sent. Run the '
+                            'preview again to finish.'
+                      : 'Not confirmed yet: the server has not answered, so '
+                            'this part may still be saved. Do not import '
+                            'again until the app says the server answered; '
+                            'then check the car and run the preview again.',
                 ),
                 const SizedBox(height: 8),
                 for (final x in r.skipped) Text('• $x'),

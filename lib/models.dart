@@ -150,6 +150,12 @@ const specKeys = [
 ];
 
 /// One line of a car's spec: what the factory built and what it is now.
+/// The change date of a Factory vs now line after "Now" was edited to
+/// [now] (audit AUD-18-02): an empty "Now" means still original, so the
+/// date goes at once, not only on save.
+String specChangeDate(String now, String tarih) =>
+    now.trim().isEmpty ? '' : tarih;
+
 class SpecLine {
   final String key;
   final String factory;

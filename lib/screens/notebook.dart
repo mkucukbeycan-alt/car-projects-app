@@ -15,6 +15,7 @@ import '../store.dart';
 import '../systems.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'cost_editor.dart' show BudgetEditor;
 import 'jobs.dart' show JobEditor;
 import 'project.dart';
 import 'wish_review.dart';
@@ -59,7 +60,8 @@ class _NotebookTabState extends State<NotebookTab> {
 
   bool _match(NoteEntry n, String q) =>
       q.isEmpty ||
-      '${n.title} ${n.group} ${n.why} ${n.outcome} ${n.alt}'
+      '${n.title} ${n.group} ${n.why} ${n.outcome} ${n.alt} '
+              '${n.system} ${n.also.join(' ')}'
           .toLowerCase()
           .contains(q);
 
@@ -185,23 +187,14 @@ class _NotebookTabState extends State<NotebookTab> {
 
   /// Open items grouped by system, so questions about one area sit
   /// together.
-  List<Widget> _bySystem(List<NoteEntry> list) {
-    final g = <String, List<NoteEntry>>{};
-    for (final n in list) {
-      for (final x in {n.system, ...n.also}) {
-        g.putIfAbsent(x, () => []).add(n);
-      }
-    }
-    return [
-      for (final e in [
-        for (final s in systems)
-          if (g[s] != null) MapEntry(s, g[s]!),
-      ]) ...[
-        _head(e.key.toUpperCase(), e.value.length),
-        for (final n in e.value) _NoteTile(car: widget.car, n: n),
-      ],
-    ];
-  }
+  List<Widget> _bySystem(List<NoteEntry> list) => [
+    // Once, under its main system; other systems show as labels on it
+    // (audit AUD-18-03).
+    for (final e in groupByMainSystem(list, (NoteEntry n) => n.system)) ...[
+      _head(e.key.toUpperCase(), e.value.length),
+      for (final n in e.value) _NoteTile(car: widget.car, n: n),
+    ],
+  ];
 
   /// Everything else newest first, under month headings.
   List<Widget> _byMonth(List<NoteEntry> list) {
@@ -284,6 +277,7 @@ class _NoteTile extends StatelessWidget {
       if (n.tarih.isNotEmpty && n.open) fmtD(n.tarih),
       if (n.confidence == 'Hypothesis') 'not confirmed',
       if (n.from.isNotEmpty && n.from != 'app') n.from,
+      if (n.also.isNotEmpty) 'also ${n.also.join(', ')}',
     ].join(' · ');
     return InkWell(
       onTap: () => openPage(context, NoteEditor(car: car, note: n)),
@@ -600,24 +594,26 @@ class WishTab extends StatelessWidget {
             spacing: 22,
             runSpacing: 10,
             children: [
+              // Tasks, not rows: a package is counted by its tasks
+              // (audit AUD-18-04/06).
               Stat(
-                '${every.where((w) => w.status == 'Open' && w.must).length}',
-                'Must do',
+                '${taskCount(every, (w) => w.status == 'Open' && w.must)}',
+                'Must-do tasks',
                 color: PL.red,
               ),
               Stat(
-                '${every.where((w) => w.status == 'Open' && !w.must).length}',
+                '${taskCount(every, (w) => w.status == 'Open' && !w.must)}',
                 'Nice to have',
                 color: PL.blue,
               ),
               Stat(
-                '${every.where((w) => w.status == 'Planned' || w.status == 'In progress').length}',
+                '${taskCount(every, (w) => w.status == 'Planned' || w.status == 'In progress')}',
                 'Planned work',
                 color: PL.yellow,
                 size: 20,
               ),
               Stat(
-                '${every.where((w) => w.status == 'Done').length}',
+                '${taskCount(every, (w) => w.status == 'Done')}',
                 'Done',
                 color: PL.green,
                 size: 20,
@@ -653,27 +649,37 @@ bool childOfKnown(WishItem w, List<WishItem> every) =>
     w.parent.isNotEmpty && every.any((p) => p.id == w.parent && !p.merged);
 
 /// A work package with its tasks, collapsed until opened.
+/// A package and its tasks, the same on the wishlist and the Plan page
+/// (audit AUD-18-04/06): the row says "3 tasks · 1 done", the tasks open
+/// under it. [shown] limits the tasks listed (all by default), [extra] is
+/// added to the summary and [task] draws one task.
 class WishPackageTile extends StatelessWidget {
   final Car car;
   final WishItem w;
   final List<WishItem> kids;
+  final List<WishItem>? shown;
+  final String? extra;
+  final Widget Function(WishItem)? task;
   const WishPackageTile({
     super.key,
     required this.car,
     required this.w,
     required this.kids,
+    this.shown,
+    this.extra,
+    this.task,
   });
 
   @override
   Widget build(BuildContext context) {
-    final done = kids.where((k) => k.status == 'Done').length;
     return ExpansionTile(
       leading: const Icon(Icons.folder_open_outlined, color: PL.yellow),
       title: Text(w.title),
       subtitle: Text(
         [
-          '$done of ${kids.length} tasks done',
+          packageSummary(kids),
           if (w.status != 'Open') w.status,
+          ?extra,
         ].join(' · '),
         style: const TextStyle(fontSize: 12),
       ),
@@ -685,7 +691,8 @@ class WishPackageTile extends StatelessWidget {
           title: const Text('Open the package'),
           onTap: () => openPage(context, WishEditor(car: car, item: w)),
         ),
-        for (final k in kids) _WishTile(car: car, w: k),
+        for (final k in shown ?? kids)
+          task?.call(k) ?? _WishTile(car: car, w: k),
       ],
     );
   }
@@ -828,6 +835,57 @@ class _WishEditorState extends State<WishEditor> {
     ];
   }
 
+  /// What was combined into this item, with links to the budget lines and
+  /// Work done records that came with it (audit ARC-14). Display only.
+  List<Widget> _combinedFrom(BuildContext context) {
+    if (w == null) return const [];
+    final from = combinedFrom(w!);
+    if (from.isEmpty) return const [];
+    final st = StoreScope.of(context);
+    final car = widget.car;
+    return [
+      const Padding(
+        padding: EdgeInsets.only(top: 8),
+        child: Text('Combined from', style: TextStyle(color: PL.muted)),
+      ),
+      for (final f in from) ...[
+        ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.call_merge, size: 18),
+          title: Text(f.title.isEmpty ? 'An item' : f.title),
+          subtitle: f.when.isEmpty ? null : Text('Combined ${f.when}'),
+          onTap: () {
+            final x = st.wishOf(car.id).where((x) => x.id == f.id).firstOrNull;
+            if (x != null) openPage(context, WishEditor(car: car, item: x));
+          },
+        ),
+        if (st.budgetOf(car.id).where((b) => b.id == f.budget).firstOrNull
+            case final b?)
+          ListTile(
+            dense: true,
+            contentPadding: const EdgeInsets.only(left: 32),
+            leading: const Icon(
+              Icons.account_balance_wallet_outlined,
+              size: 18,
+            ),
+            title: Text('Budget line: ${b.item}'),
+            subtitle: const Text('Counted once, on the budget line'),
+            onTap: () => openPage(context, BudgetEditor(car: car, budget: b)),
+          ),
+        if (st.jobsOf(car.id).where((j) => j.id == f.job).firstOrNull
+            case final j?)
+          ListTile(
+            dense: true,
+            contentPadding: const EdgeInsets.only(left: 32),
+            leading: const Icon(Icons.build_outlined, size: 18),
+            title: Text('Work done: ${j.title}'),
+            onTap: () => openPage(context, JobEditor(car: car, job: j)),
+          ),
+      ],
+    ];
+  }
+
   /// A package: its tasks, and the suggestion to close it when all are done.
   List<Widget> _packageTasks(BuildContext context) {
     if (w == null) return const [];
@@ -958,6 +1016,7 @@ class _WishEditorState extends State<WishEditor> {
         children: [
           ..._mergedBanner(context),
           ..._packageTasks(context),
+          ..._combinedFrom(context),
           tf(title, 'Job, part or upgrade', autofocus: w == null),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,

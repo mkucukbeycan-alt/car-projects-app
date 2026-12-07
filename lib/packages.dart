@@ -27,17 +27,56 @@ List<WishItem> topLevel(List<WishItem> wishes) {
   ];
 }
 
+/// Whether [w] may be put into package [parentId] (audit ARC-14): one
+/// level only (package or project -> tasks), never into itself, never into
+/// one of its own tasks or anything below it, never under an item that is
+/// itself in a package, and an item with tasks stays at the top. Also
+/// holds for stored data that already has a loop: walking up stops.
+bool canNest(WishItem? w, String parentId, List<WishItem> wishes) {
+  if (parentId.isEmpty) return true;
+  final byId = {for (final x in wishes) x.id: x};
+  final p = byId[parentId];
+  if (p == null || p.merged) return false;
+  if (w != null) {
+    if (p.id == w.id) return false;
+    if (childrenOf(wishes)[w.id]?.isNotEmpty ?? false) return false;
+    // Walk up from the parent: meeting w means a loop.
+    final seen = <String>{};
+    for (WishItem? x = p; x != null; x = byId[x.parent]) {
+      if (x.id == w.id || !seen.add(x.id)) return false;
+      if (x.parent.isEmpty) break;
+    }
+  }
+  return p.parent.isEmpty || !byId.containsKey(p.parent);
+}
+
 /// Packages [w] may be put into: top-level, not merged, not itself. An item
 /// that already has children cannot go into a package (one level only).
-List<WishItem> parentChoices(WishItem? w, List<WishItem> wishes) {
-  if (w != null && (childrenOf(wishes)[w.id]?.isNotEmpty ?? false)) {
-    return const [];
-  }
-  return [
-    for (final p in wishes)
-      if (p.id != w?.id && !p.merged && p.parent.isEmpty) p,
-  ];
+List<WishItem> parentChoices(WishItem? w, List<WishItem> wishes) => [
+  for (final p in wishes)
+    if (p.parent.isEmpty && canNest(w, p.id, wishes)) p,
+];
+
+/// One "Combined from" entry of a surviving item (audit ARC-14): the item
+/// combined into it, and the budget line and Work done record that came
+/// with it, for display and navigation only (amounts count once, on the
+/// records themselves).
+class CombinedFrom {
+  final String id, title, budget, job, when;
+  const CombinedFrom(this.id, this.title, this.budget, this.job, this.when);
 }
+
+List<CombinedFrom> combinedFrom(WishItem keep) => [
+  for (final a in (keep.data['also'] as List?) ?? const [])
+    if (a is Map)
+      CombinedFrom(
+        '${a['id'] ?? ''}',
+        '${a['title'] ?? ''}',
+        '${a['budget'] ?? ''}',
+        '${a['job'] ?? ''}',
+        '${a['merged'] ?? ''}',
+      ),
+];
 
 /// The package is still open but every task in it is Done or Dropped: the
 /// app suggests marking it Done; the owner decides.
@@ -57,6 +96,19 @@ List<WishItem> countable(List<WishItem> wishes) {
           !(kids[w.id]?.isNotEmpty ?? false))
         w,
   ];
+}
+
+/// How many tasks pass [test] (audit AUD-18-04/06): a package is not a
+/// task, its tasks are, and merged or dropped items never count. Every
+/// counter uses this, so counters and lists agree.
+int taskCount(List<WishItem> wishes, bool Function(WishItem) test) =>
+    countable(wishes).where(test).length;
+
+/// "3 tasks · 1 done" for a package row (audit AUD-18-04/06).
+String packageSummary(List<WishItem> kids) {
+  final n = kids.where((k) => !k.merged).toList();
+  final done = n.where((k) => k.status == 'Done').length;
+  return '${n.length} ${n.length == 1 ? 'task' : 'tasks'} · $done done';
 }
 
 /// A pair the owner may want to review as possibly the same work.

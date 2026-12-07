@@ -210,3 +210,22 @@ String subcomponentOf(String system, String text) {
   }
   return '';
 }
+
+/// Groups [items] under their main system only, in [systems] order (audit
+/// AUD-18-03): an item that also concerns other systems is listed once,
+/// and the others are shown on it as labels, so counts are not doubled.
+List<MapEntry<String, List<T>>> groupByMainSystem<T>(
+  Iterable<T> items,
+  String Function(T) main,
+) {
+  final g = <String, List<T>>{};
+  for (final n in items) {
+    g.putIfAbsent(main(n), () => []).add(n);
+  }
+  return [
+    for (final s in systems)
+      if (g[s] != null) MapEntry(s, g[s]!),
+    for (final e in g.entries)
+      if (!systems.contains(e.key)) e,
+  ];
+}

@@ -14,7 +14,7 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'cost_editor.dart';
 import 'maint.dart';
-import 'notebook.dart' show WishEditor, childOfKnown;
+import 'notebook.dart' show WishEditor, WishPackageTile, childOfKnown;
 
 class PlanTab extends StatelessWidget {
   final Car car;
@@ -66,9 +66,7 @@ class PlanTab extends StatelessWidget {
             (isMust(w) || (w.active && (kids[w.id]?.any(isMust) ?? false))))
           w,
     ];
-    final mustCount = wishes
-        .where((w) => isMust(w) && !(kids[w.id]?.isNotEmpty ?? false))
-        .length;
+    final mustCount = taskCount(wishes, isMust); // tasks, not rows
     String? left(WishItem w) {
       final l = lines[w.budget];
       if (l == null || l.left <= 0.005) return null;
@@ -104,7 +102,7 @@ class PlanTab extends StatelessWidget {
                 'Due this year',
                 color: PL.orange,
               ),
-              Stat('$mustCount', 'Must do', color: PL.yellow),
+              Stat('$mustCount', 'Must-do tasks', color: PL.yellow),
               Stat('${open.length}', 'Open budget lines'),
             ],
           ),
@@ -112,34 +110,21 @@ class PlanTab extends StatelessWidget {
         ...section(DueState.overdue, 'Overdue'),
         ...section(DueState.thisYear, 'Due this year'),
         if (must.isNotEmpty) ...[
-          SectionTitle('Must do ($mustCount)'),
+          SectionTitle(
+            'Must do ($mustCount ${mustCount == 1 ? 'task' : 'tasks'})',
+          ),
           for (final w in must)
             if (kids[w.id]?.isNotEmpty ?? false)
-              ExpansionTile(
-                leading: const Icon(
-                  Icons.folder_open_outlined,
-                  color: PL.yellow,
-                ),
-                title: Text(w.title),
-                subtitle: Text(
-                  [
-                    '${kids[w.id]!.where((k) => k.status == 'Done').length} '
-                        'of ${kids[w.id]!.length} tasks done',
-                    ?left(w),
-                  ].join(' · '),
-                  style: const TextStyle(fontSize: 12),
-                ),
-                childrenPadding: const EdgeInsets.only(left: 24),
-                children: [
-                  ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.edit_outlined, size: 18),
-                    title: const Text('Open the package'),
-                    onTap: () => openPage(context, WishEditor(car: c, item: w)),
-                  ),
+              WishPackageTile(
+                car: c,
+                w: w,
+                kids: kids[w.id]!,
+                shown: [
                   for (final k in kids[w.id]!)
-                    if (k.active) _mustTile(context, c, k, left(k)),
+                    if (k.active) k,
                 ],
+                extra: left(w),
+                task: (k) => _mustTile(context, c, k, left(k)),
               )
             else
               _mustTile(context, c, w, left(w)),
