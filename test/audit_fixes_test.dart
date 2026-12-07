@@ -8,8 +8,11 @@ import 'package:carprojects/car_files.dart';
 import 'package:carprojects/edit.dart';
 import 'package:carprojects/importer.dart';
 import 'package:carprojects/models.dart';
+import 'package:carprojects/net_photo.dart';
 import 'package:carprojects/plan.dart';
 import 'package:carprojects/sync.dart';
+import 'package:flutter/widgets.dart'
+    show Directionality, TextDirection, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:garage_money/garage_money.dart';
 
@@ -298,5 +301,17 @@ void main() {
         expect(r, [('2026-12-02', 42.3715, 49.2065)]);
       },
     );
+  });
+
+  testWidgets('UAT thumbnails: each photo image is keyed by its URL', (
+    t,
+  ) async {
+    await t.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: NetPhoto(imageUrl: 'https://store/a_t.jpg'),
+      ),
+    );
+    expect(find.byKey(const ValueKey('https://store/a_t.jpg')), findsOneWidget);
   });
 }

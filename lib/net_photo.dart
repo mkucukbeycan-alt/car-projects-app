@@ -23,8 +23,14 @@ class NetPhoto extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Keyed by URL (UAT thumbnail defect): when a list reuses this spot for
+    // another photo, a new image element is made instead of the old one
+    // being kept. In the browser the old <img> otherwise stayed on screen
+    // while the record underneath was a different photo.
+    final key = ValueKey(imageUrl);
     if (!kIsWeb) {
       return CachedNetworkImage(
+        key: key,
         imageUrl: imageUrl,
         fit: fit,
         width: width,
@@ -35,6 +41,7 @@ class NetPhoto extends StatelessWidget {
     }
     return Image.network(
       imageUrl,
+      key: key,
       fit: fit,
       width: width,
       height: height,
