@@ -413,7 +413,7 @@ Each phase is reviewed (ChatGPT and Gemini) and merged before the next starts.
 - The Porsche Documents page looks as before.
 - Search finds them.
 
-### Phase 5b: work packages and duplicate review (UAT-JOB-01, ADR-10) (approval needed)
+### Phase 5b: work packages and duplicate review (UAT-JOB-01, ADR-10) (approved 15:41Z, built in v0.16.0)
 
 **Scope**
 - `parent` on planned work; expandable To do; the "all children done" suggestion.

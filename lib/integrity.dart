@@ -27,9 +27,18 @@ List<BrokenLink> brokenLinks(Store st) {
         out.add(BrokenLink(id, 'Cost: ${x.item}', 'budget line ${x.budget}'));
       }
     }
+    final wishIds = {for (final w in st.wishOf(id)) w.id};
     for (final w in st.wishOf(id)) {
       if (w.budget.isNotEmpty && !budgets.contains(w.budget)) {
         out.add(BrokenLink(id, 'Wish: ${w.title}', 'budget line ${w.budget}'));
+      }
+      if (w.parent.isNotEmpty && !wishIds.contains(w.parent)) {
+        out.add(BrokenLink(id, 'Wish: ${w.title}', 'package ${w.parent}'));
+      }
+      if (w.mergedInto.isNotEmpty && !wishIds.contains(w.mergedInto)) {
+        out.add(
+          BrokenLink(id, 'Wish: ${w.title}', 'merged into ${w.mergedInto}'),
+        );
       }
     }
     for (final j in st.jobsOf(id)) {

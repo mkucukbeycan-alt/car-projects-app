@@ -3,6 +3,7 @@
 // Read only: nothing here writes. Acting on a row goes through the import
 // preview or the review lists, one record at a time.
 import 'models.dart';
+import 'packages.dart';
 import 'progress.dart';
 import 'reimport.dart';
 import 'review.dart';
@@ -127,8 +128,9 @@ Map<String, int> reviewQueue({
     wishes,
     budgets,
   ).length,
-  'Budget lines on more than one planned-work item': sharedBudgetLines(wishes)
-      .length,
+  'Possible duplicate planned work (same budget line)': duplicateCandidates(
+    wishes,
+  ).length,
   'Purchases not linked to a part or the shelf': unlinkedPurchases,
 };
 

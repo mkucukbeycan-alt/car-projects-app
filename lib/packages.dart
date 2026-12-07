@@ -1,0 +1,162 @@
+// Work packages and the duplicate review of planned work (ADR-10, Phase 5b).
+//
+// A planned-work item may belong to one package (`parent`, one level only).
+// Two items that may be the same work are reviewed by the owner, one pair at
+// a time: combine (the other item is kept with status Merged), make one part
+// of the other, or keep both. Nothing here is decided from wording.
+import 'models.dart';
+
+/// Children of each package, leaving out merged items.
+Map<String, List<WishItem>> childrenOf(List<WishItem> wishes) {
+  final ids = {for (final w in wishes) w.id};
+  final by = <String, List<WishItem>>{};
+  for (final w in wishes) {
+    if (w.merged || w.parent.isEmpty || !ids.contains(w.parent)) continue;
+    (by[w.parent] ??= []).add(w);
+  }
+  return by;
+}
+
+/// Items that are not inside a (known) package, leaving out merged items.
+List<WishItem> topLevel(List<WishItem> wishes) {
+  final ids = {for (final w in wishes) w.id};
+  return [
+    for (final w in wishes)
+      if (!w.merged && (w.parent.isEmpty || !ids.contains(w.parent))) w,
+  ];
+}
+
+/// Packages [w] may be put into: top-level, not merged, not itself. An item
+/// that already has children cannot go into a package (one level only).
+List<WishItem> parentChoices(WishItem? w, List<WishItem> wishes) {
+  if (w != null && (childrenOf(wishes)[w.id]?.isNotEmpty ?? false)) {
+    return const [];
+  }
+  return [
+    for (final p in wishes)
+      if (p.id != w?.id && !p.merged && p.parent.isEmpty) p,
+  ];
+}
+
+/// The package is still open but every task in it is Done or Dropped: the
+/// app suggests marking it Done; the owner decides.
+bool suggestPackageDone(WishItem p, List<WishItem> kids) =>
+    p.active &&
+    kids.isNotEmpty &&
+    kids.every((k) => k.status == 'Done' || k.status == 'Dropped');
+
+/// What progress and the outstanding counts are made of: no merged or
+/// dropped items, and a package with tasks counts through its tasks.
+List<WishItem> countable(List<WishItem> wishes) {
+  final kids = childrenOf(wishes);
+  return [
+    for (final w in wishes)
+      if (!w.merged &&
+          w.status != 'Dropped' &&
+          !(kids[w.id]?.isNotEmpty ?? false))
+        w,
+  ];
+}
+
+/// A pair the owner may want to review as possibly the same work.
+class DupPair {
+  final WishItem a;
+  final WishItem b;
+  final String budget; // the budget line they share
+  const DupPair(this.a, this.b, this.budget);
+}
+
+/// Active items that share a budget line and have not been reviewed as
+/// different work or placed in the same package. Structural only: similar
+/// titles (or the same work in two languages) are never matched.
+List<DupPair> duplicateCandidates(List<WishItem> wishes) {
+  final by = <String, List<WishItem>>{};
+  for (final w in wishes) {
+    if (w.budget.isEmpty || !w.active) continue;
+    (by[w.budget] ??= []).add(w);
+  }
+  bool related(WishItem x, WishItem y) =>
+      x.parent == y.id ||
+      y.parent == x.id ||
+      (x.parent.isNotEmpty && x.parent == y.parent) ||
+      x.distinct.contains(y.id) ||
+      y.distinct.contains(x.id);
+  return [
+    for (final MapEntry(:key, :value) in by.entries)
+      for (var i = 0; i < value.length; i++)
+        for (var j = i + 1; j < value.length; j++)
+          if (!related(value[i], value[j])) DupPair(value[i], value[j], key),
+  ];
+}
+
+const _mergeFields = ['mergedInto', 'merged', 'prevStatus', 'keepBefore'];
+
+/// Combines [drop] into [keep] (the owner chose both and the [title]).
+/// Returns the new stored maps of (keep, drop). Nothing is lost:
+/// - keep gains drop's notes with their source, its budget line and Work
+///   done link where keep has none, must-do if either is, and an `also`
+///   entry with drop's provenance;
+/// - drop is kept with status Merged, a link to keep, its previous status
+///   and keep's previous data (for undo). Its own source keys stay, so a
+///   re-import still matches it and does not create it again.
+(Map<String, dynamic>, Map<String, dynamic>) combineData(
+  WishItem keep,
+  WishItem drop, {
+  required String title,
+  required String today,
+}) {
+  final carried = [
+    if (drop.why.isNotEmpty) drop.why,
+    if (drop.parts.isNotEmpty) 'Parts: ${drop.parts}',
+    if (drop.note.isNotEmpty) drop.note,
+  ].join('\n');
+  final source = [if (drop.from.isNotEmpty) drop.from, today].join(', ');
+  final note = [
+    if (keep.note.isNotEmpty) keep.note,
+    if (drop.title != title || carried.isNotEmpty)
+      'From “${drop.title}” ($source)'
+          '${carried.isEmpty ? '' : ':\n$carried'}',
+  ].join('\n\n');
+  final also = [
+    ...?(keep.data['also'] as List?),
+    {
+      'id': drop.id,
+      'title': drop.title,
+      if (drop.from.isNotEmpty) 'from': drop.from,
+      if (drop.src.isNotEmpty) 'src': drop.src,
+      if ('${drop.data['srcKey'] ?? ''}'.isNotEmpty)
+        'srcKey': drop.data['srcKey'],
+      if (drop.budget.isNotEmpty) 'budget': drop.budget,
+      if (drop.job.isNotEmpty) 'job': drop.job,
+      'merged': today,
+    },
+  ];
+  final k = <String, dynamic>{
+    ...keep.data,
+    'title': title,
+    'note': note,
+    'must': keep.must || drop.must,
+    if (keep.budget.isEmpty && drop.budget.isNotEmpty) 'budget': drop.budget,
+    if (keep.job.isEmpty && drop.job.isNotEmpty) 'job': drop.job,
+    'also': also,
+  };
+  final d = <String, dynamic>{
+    ...drop.data,
+    'status': wishMerged,
+    'mergedInto': keep.id,
+    'merged': today,
+    'prevStatus': drop.status,
+    'keepBefore': keep.data,
+  };
+  return (k, d);
+}
+
+/// Undo of [combineData]: (keep's map before the merge, drop's map before
+/// the merge). Null when [drop] was not merged.
+(Map<String, dynamic>, Map<String, dynamic>)? uncombineData(WishItem drop) {
+  if (!drop.merged || drop.data['keepBefore'] is! Map) return null;
+  final keep = Map<String, dynamic>.from(drop.data['keepBefore'] as Map);
+  final d = {...drop.data}..removeWhere((k, _) => _mergeFields.contains(k));
+  d['status'] = '${drop.data['prevStatus'] ?? 'Open'}';
+  return (keep, d);
+}

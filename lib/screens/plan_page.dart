@@ -7,13 +7,14 @@ import 'package:material_ui/material_ui.dart';
 import '../calc.dart';
 import '../format.dart';
 import '../models.dart';
+import '../packages.dart';
 import '../plan.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'cost_editor.dart';
 import 'maint.dart';
-import 'notebook.dart' show WishEditor;
+import 'notebook.dart' show WishEditor, childOfKnown;
 
 class PlanTab extends StatelessWidget {
   final Car car;
@@ -36,12 +37,43 @@ class PlanTab extends StatelessWidget {
     }
 
     final costs = st.costsOf(c.id);
-    final open = <BudgetLine>[
+    final wishes = st.wishOf(c.id);
+    // A budget line that planned work points at is shown on that work, not
+    // as a task of its own (UAT-JOB-01).
+    final linked = {
+      for (final w in wishes)
+        if (w.active) w.budget,
+    }..remove('');
+    final lines = <String, BudgetLine>{
       for (final b in st.budgetOf(c.id))
-        if (!b.cancelled)
-          if (budgetLine(b, costs, m) case final l when l.left > 0.005) l,
+        if (!b.cancelled) b.id: budgetLine(b, costs, m),
+    };
+    final open = <BudgetLine>[
+      for (final l in lines.values)
+        if (l.left > 0.005 && !linked.contains(l.b.id)) l,
     ];
-    final must = st.wishOf(c.id).where((w) => w.must && w.active).toList();
+    final kids = childrenOf(wishes);
+    bool isMust(WishItem w) => w.must && w.active;
+    // Packages show with their open must-do tasks under them; a must-do task
+    // whose package is not itself listed shows on its own.
+    bool underActive(WishItem w) =>
+        childOfKnown(w, wishes) &&
+        wishes.any((p) => p.id == w.parent && p.active);
+    final must = [
+      for (final w in wishes)
+        if (!w.merged &&
+            !underActive(w) &&
+            (isMust(w) || (w.active && (kids[w.id]?.any(isMust) ?? false))))
+          w,
+    ];
+    final mustCount = wishes
+        .where((w) => isMust(w) && !(kids[w.id]?.isNotEmpty ?? false))
+        .length;
+    String? left(WishItem w) {
+      final l = lines[w.budget];
+      if (l == null || l.left <= 0.005) return null;
+      return '${amt(l.left, l.b.pb)} ${l.b.agreed ? 'owed' : 'left'}';
+    }
 
     List<Widget> section(DueState s, String title) {
       final l = byState[s] ?? const [];
@@ -72,7 +104,7 @@ class PlanTab extends StatelessWidget {
                 'Due this year',
                 color: PL.orange,
               ),
-              Stat('${must.length}', 'Must do', color: PL.yellow),
+              Stat('$mustCount', 'Must do', color: PL.yellow),
               Stat('${open.length}', 'Open budget lines'),
             ],
           ),
@@ -80,22 +112,37 @@ class PlanTab extends StatelessWidget {
         ...section(DueState.overdue, 'Overdue'),
         ...section(DueState.thisYear, 'Due this year'),
         if (must.isNotEmpty) ...[
-          SectionTitle('Must do (${must.length})'),
+          SectionTitle('Must do ($mustCount)'),
           for (final w in must)
-            ListTile(
-              onTap: () => openPage(context, WishEditor(car: c, item: w)),
-              leading: Container(width: 4, height: 36, color: PL.yellow),
-              minLeadingWidth: 4,
-              title: Text(w.title),
-              subtitle: w.why.isEmpty
-                  ? null
-                  : Text(
-                      w.why,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12),
-                    ),
-            ),
+            if (kids[w.id]?.isNotEmpty ?? false)
+              ExpansionTile(
+                leading: const Icon(
+                  Icons.folder_open_outlined,
+                  color: PL.yellow,
+                ),
+                title: Text(w.title),
+                subtitle: Text(
+                  [
+                    '${kids[w.id]!.where((k) => k.status == 'Done').length} '
+                        'of ${kids[w.id]!.length} tasks done',
+                    ?left(w),
+                  ].join(' · '),
+                  style: const TextStyle(fontSize: 12),
+                ),
+                childrenPadding: const EdgeInsets.only(left: 24),
+                children: [
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.edit_outlined, size: 18),
+                    title: const Text('Open the package'),
+                    onTap: () => openPage(context, WishEditor(car: c, item: w)),
+                  ),
+                  for (final k in kids[w.id]!)
+                    if (k.active) _mustTile(context, c, k, left(k)),
+                ],
+              )
+            else
+              _mustTile(context, c, w, left(w)),
         ],
         ...section(DueState.soon, 'Due next year'),
         ...section(DueState.unknown, 'Never logged'),
@@ -122,6 +169,22 @@ class PlanTab extends StatelessWidget {
     );
   }
 }
+
+Widget _mustTile(BuildContext context, Car c, WishItem w, String? left) =>
+    ListTile(
+      onTap: () => openPage(context, WishEditor(car: c, item: w)),
+      leading: Container(width: 4, height: 36, color: PL.yellow),
+      minLeadingWidth: 4,
+      title: Text(w.title),
+      subtitle: w.why.isEmpty && left == null
+          ? null
+          : Text(
+              [if (w.why.isNotEmpty) w.why, ?left].join('\n'),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12),
+            ),
+    );
 
 class _DueTile extends StatelessWidget {
   final Car car;
