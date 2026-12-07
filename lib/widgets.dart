@@ -374,11 +374,13 @@ class Searchable extends StatefulWidget {
   final String hint;
   final List<String> chips;
   final Widget Function(String query, String chip) builder;
+  final String chip; // chip picked when it opens ('' = All)
   const Searchable({
     super.key,
     required this.hint,
     this.chips = const [],
     required this.builder,
+    this.chip = '',
   });
   @override
   State<Searchable> createState() => _SearchableState();
@@ -386,7 +388,7 @@ class Searchable extends StatefulWidget {
 
 class _SearchableState extends State<Searchable> {
   final ctl = TextEditingController();
-  String chip = '';
+  late String chip = widget.chips.contains(widget.chip) ? widget.chip : '';
 
   @override
   void dispose() {

@@ -885,7 +885,12 @@ class CarPhoto {
       system = systemName(_s(m['system'])),
       also = alsoSystems(m['also'], systemName(_s(m['system']))),
       partNo = _s(m['partNo']),
-      note = _s(m['note']);
+      note = _s(m['note']),
+      leaveOut = m['leaveOut'] == true;
+
+  /// UX-02: the owner chose to keep this photo out of presentation mode
+  /// (for example a plate or a face in the picture). Shown everywhere else.
+  final bool leaveOut;
 
   final String system; // one of systems, or '' when not picked
   final List<String> also; // other systems it belongs to

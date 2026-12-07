@@ -51,6 +51,7 @@ Map<String, dynamic> photoData(CarPhoto p) => {
   'parts': p.parts,
   'roles': p.roles,
   'taken': p.taken,
+  if (p.leaveOut) 'leaveOut': true,
 };
 
 /// Picks a photo, uploads it and files it under [items] (inbox if nothing
@@ -149,6 +150,23 @@ class PhotoTile extends StatelessWidget {
               child: Text(
                 _short[p.role] ?? p.role,
                 style: const TextStyle(fontSize: 10, color: Colors.white),
+              ),
+            ),
+          ),
+        if (p.leaveOut)
+          const Positioned(
+            right: 4,
+            top: 4,
+            child: Tooltip(
+              message: 'Left out of presentation',
+              child: CircleAvatar(
+                radius: 10,
+                backgroundColor: Colors.black54,
+                child: Icon(
+                  Icons.visibility_off_outlined,
+                  size: 13,
+                  color: Colors.white,
+                ),
               ),
             ),
           ),
@@ -1304,6 +1322,7 @@ class _PhotoPageState extends State<PhotoPage> {
   late final parts = {...widget.photo.parts};
   late final roles = {...widget.photo.roles};
   late String taken = widget.photo.taken;
+  late bool leaveOut = widget.photo.leaveOut;
   String q = '';
 
   void _save(Store st) {
@@ -1326,7 +1345,20 @@ class _PhotoPageState extends State<PhotoPage> {
       'taken': taken,
       'partNo': partNo.text.trim(),
       'note': note.text.trim(),
+      'leaveOut': leaveOut ? true : null,
     }, id: p.id);
+    if (leaveOut != p.leaveOut) {
+      final what = caption.text.trim().isEmpty
+          ? 'a photo of ${fmtD(p.tarih)}'
+          : 'photo "${caption.text.trim()}"';
+      st.logChange(
+        widget.car.id,
+        leaveOut
+            ? 'Left $what out of presentation'
+            : 'Put $what back in presentation',
+        group: 'Photos',
+      );
+    }
   }
 
   @override
@@ -1464,6 +1496,17 @@ class _PhotoPageState extends State<PhotoPage> {
           tf(caption, 'Caption', help: 'e.g. engine mounts'),
           tf(partNo, 'Part number', help: 'as stamped or on the label'),
           tf(note, 'Notes'),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: leaveOut,
+            title: const Text('Leave out of presentation'),
+            subtitle: const Text(
+              'For a plate, a face or anything private in the picture. '
+              'The photo stays in the gallery and records; only '
+              'presentation mode skips it.',
+            ),
+            onChanged: (v) => setState(() => leaveOut = v),
+          ),
           SectionTitle('Parts in this photo (${items.length})'),
           TextField(
             decoration: const InputDecoration(

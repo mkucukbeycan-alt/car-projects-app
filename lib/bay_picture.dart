@@ -8,7 +8,6 @@ import 'package:flutter/foundation.dart' show compute;
 import 'package:image/image.dart' as im;
 import 'package:material_ui/material_ui.dart';
 
-import 'logos.dart';
 import 'models.dart';
 import 'net_photo.dart';
 import 'silhouettes.dart';
@@ -77,26 +76,18 @@ class BayPicture extends StatelessWidget {
       fit: BoxFit.contain,
       alignment: Alignment.bottomCenter,
     );
-    final brand = kind == 'body' ? Logos.forCar(car.logo, car.make) : null;
-    return LayoutBuilder(
-      builder: (context, box) => Stack(
-        fit: StackFit.expand,
-        children: [
-          img(file),
-          if (paint != null && canPaint)
-            ColorFiltered(
-              colorFilter: ColorFilter.mode(Color(paint), BlendMode.modulate),
-              child: img('${file}_paint'),
-            ),
-          // Logo mode: the maker's badge on the door of a body style.
-          if (brand != null)
-            Positioned(
-              left: box.maxWidth / 2 - box.maxHeight * .07,
-              bottom: box.maxHeight * .3,
-              child: LogoBadge(brand, size: box.maxHeight * .14),
-            ),
-        ],
-      ),
+    // UX-03: no maker's badge on the drawing; the logo stays on the
+    // information cards (plaque, dossier header, car page).
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        img(file),
+        if (paint != null && canPaint)
+          ColorFiltered(
+            colorFilter: ColorFilter.mode(Color(paint), BlendMode.modulate),
+            child: img('${file}_paint'),
+          ),
+      ],
     );
   }
 }

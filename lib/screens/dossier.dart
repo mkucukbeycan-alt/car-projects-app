@@ -24,6 +24,7 @@ import 'maint.dart';
 import 'notebook.dart' show NoteEditor;
 import 'part_record.dart';
 import 'photos_tab.dart';
+import 'review_strip.dart';
 import 'showcase.dart';
 import 'spec.dart';
 
@@ -132,10 +133,7 @@ class DossierPage extends StatelessWidget {
           IconButton(
             tooltip: 'Present (no costs, no notes)',
             icon: const Icon(Icons.slideshow_outlined),
-            onPressed: () => openPage(
-              context,
-              ShowcasePage(carId: car.id, presentation: true),
-            ),
+            onPressed: () => startPresentation(context, st, car),
           ),
           IconButton(
             tooltip: 'Edit car',
@@ -171,6 +169,7 @@ class DossierPage extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 18),
+              ReviewStrip(car: car),
               LayoutBuilder(
                 builder: (context, box) {
                   final cols = box.maxWidth >= 640 ? 3 : 2;
