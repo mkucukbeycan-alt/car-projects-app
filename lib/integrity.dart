@@ -41,6 +41,26 @@ List<BrokenLink> brokenLinks(Store st) {
         }
       }
     }
+    final maint = {for (final m in st.maintOf(id)) m.id};
+    for (final j in st.jobsOf(id)) {
+      for (final m in j.maint) {
+        if (!maint.contains(m)) {
+          out.add(BrokenLink(id, 'Work done: ${j.title}', 'plan item $m'));
+        }
+      }
+    }
+    for (final l in c.spec) {
+      for (final b in l.parts) {
+        if (!parts.contains(b)) {
+          out.add(BrokenLink(id, 'Factory vs now: ${l.key}', 'part $b'));
+        }
+      }
+      for (final e in l.evidence) {
+        if (!evidenceExists(st, id, e)) {
+          out.add(BrokenLink(id, 'Factory vs now: ${l.key}', 'evidence $e'));
+        }
+      }
+    }
     for (final p in st.photosOf(id)) {
       for (final i in p.items) {
         if (!parts.contains(i)) {
@@ -233,4 +253,18 @@ DiecastCleanup diecastCleanup(Map<String, Map<String, dynamic>> docs) {
     }
   }
   return DiecastCleanup(parts, touched);
+}
+
+/// Whether evidence reference [ref] ('doc:', 'photo:', 'lib:') of car
+/// [carId] points at a record that exists.
+bool evidenceExists(Store st, String carId, String ref) {
+  final i = ref.indexOf(':');
+  if (i < 1) return false;
+  final id = ref.substring(i + 1);
+  return switch (ref.substring(0, i)) {
+    'doc' => st.docsOf(carId).any((x) => x.id == id),
+    'photo' => st.photosOf(carId).any((x) => x.id == id),
+    'lib' => st.library.any((x) => x.id == id),
+    _ => false,
+  };
 }

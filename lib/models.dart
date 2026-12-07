@@ -154,12 +154,24 @@ class SpecLine {
   final String now; // empty = same as the factory
   final String tarih; // when it changed
   final String note;
+
+  /// Build sheet records the line is about (ADR-6), e.g. AWD → RWD: the
+  /// front differential, the front drive shafts, the transfer parts. Their
+  /// detail is shown from the records, never typed twice.
+  final List<String> parts;
+
+  /// Existing documents, photos or library items that prove it:
+  /// `doc:<id>`, `photo:<id>`, `lib:<id>` (lib/screens/evidence.dart).
+  final List<String> evidence;
+
   SpecLine(Map<String, dynamic> m)
     : key = _s(m['key']),
       factory = _s(m['factory']),
       now = _s(m['now']),
       tarih = _s(m['tarih']),
-      note = _s(m['note']);
+      note = _s(m['note']),
+      parts = _l(m['parts']),
+      evidence = _l(m['evidence']);
   bool get changed => now.isNotEmpty && now != factory;
   Map<String, dynamic> toMap() => {
     'key': key,
@@ -167,6 +179,8 @@ class SpecLine {
     'now': now,
     'tarih': tarih,
     'note': note,
+    if (parts.isNotEmpty) 'parts': parts,
+    if (evidence.isNotEmpty) 'evidence': evidence,
   };
 }
 
