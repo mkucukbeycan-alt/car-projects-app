@@ -88,7 +88,7 @@ There are two record types, linked to each other.
 | Layer | Record | Holds |
 |---|---|---|
 | **Policy** | MaintItem (existing) | What and how often: interval years / km (owner-defined text kept as written), `basis` (Manufacturer / Owner), `condition` (condition-based items), group |
-| **Planned occurrences** | MaintItem `planned: [years]` | Years marked to be done. Imported from the **green** cells and editable. **Light pink** means no intervention planned, so nothing is stored. **Yellow** is stored as `flagged` years until Mehmet confirms what it means. |
+| **Planned occurrences** | MaintItem `planned: [years]` | Years marked to be done. Imported from the **green** cells and editable. **Light pink** means no intervention planned, so nothing is stored. **Yellow** has no meaning (Mehmet, 7 Dec 2026: only a visual aid for the current and past years), so it is ignored. |
 | **Actual events** | Job, shown as **Work done** | The one authoritative completion: historical date, km, linked policy items (`maint: [ids]`), parts/items, photos, documents, costs (job lines) |
 
 - **One source of truth:** a policy item's "done" history is **derived** from the Work done records that link to it. Correcting a job's date or km therefore changes the next due date everywhere, with nothing else to update.
@@ -233,14 +233,14 @@ Each phase is reviewed (ChatGPT and Gemini) and merged before the next starts.
 ### Phase 5: maintenance lifecycle (approval needed)
 
 **Scope**
-- ADR-5: `basis`, `condition`, `planned` and `flagged` years.
+- ADR-5: `basis`, `condition` and `planned` years.
 - A year grid like Bakım_Planı (green planned, ✓ done, pink none).
 - Work done ↔ policy links.
 - Derived done history.
 - Open / Planned / In progress / Done / Dropped statuses.
 - The review queue (ADR-8) for misclassified records.
 
-**Migration:** legacy done entries become Work done records or links (previewed per item, approved). Re-reading the green and yellow cells from the workbook goes through the Phase 2 import preview.
+**Migration:** legacy done entries become Work done records or links (previewed per item, approved). Re-reading the green cells and ticks from the workbook goes through the Phase 2 import preview.
 
 **Risks**
 - Duplicate service events when a Yapılanlar job and a tick describe the same service: the preview proposes the link and you confirm it.
@@ -288,5 +288,5 @@ Each phase is reviewed (ChatGPT and Gemini) and merged before the next starts.
 
 ## Open questions
 
-1. **Yellow cells in Bakım_Planı:** what do they mean? Until you confirm, they are kept as "flagged" years and not interpreted.
+1. **Yellow cells in Bakım_Planı:** answered 7 Dec 2026. They have no meaning (a visual aid for the current and past years) and are ignored.
 2. **Phase 2 onwards:** approve the plan as a whole, or phase by phase?
