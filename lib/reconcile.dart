@@ -26,8 +26,16 @@ class RecRow {
   const RecRow(this.kind, this.state, this.label, this.detail);
 }
 
+/// Same value for the report: amounts that differ only by the editor's
+/// rounding to 4 decimals (27.62973 vs 27.6297) are the same amount.
+bool sameForReport(Object? a, Object? b) {
+  if (a is num && b is num) return (a - b).abs() <= 0.00005 + 1e-9;
+  return sameValue(a, b);
+}
+
 String _show(Object? v) => switch (v) {
   null => '–',
+  double d => d.toStringAsFixed(4).replaceFirst(RegExp(r'\.?0+$'), ''),
   List l when l.isEmpty => '–',
   List l => l.join(', '),
   String s when s.isEmpty => '–',
@@ -68,12 +76,16 @@ RecRow _classify(RowPlan r) {
       final app = r.app ?? const {};
       final edited = [
         for (final f in xlFields[r.kind]!)
-          if (!listed.contains(f) && !sameValue(r.excel[f], app[f]))
+          if (!listed.contains(f) && !sameForReport(r.excel[f], app[f]))
             '$f: Excel ${_show(r.excel[f])} → app ${_show(app[f])}',
       ];
-      if (r.diffs.isNotEmpty) {
+      final diffs = [
+        for (final d in r.diffs)
+          if (!sameForReport(d.excel, d.app)) d,
+      ];
+      if (diffs.isNotEmpty) {
         return RecRow(r.kind, RecState.conflicting, label, [
-          for (final d in r.diffs)
+          for (final d in diffs)
             '${d.field}: Excel ${_show(d.excel)} / app ${_show(d.app)}'
                 '${switch (d.kind) {
                   DiffKind.noBaseline => ' (no import baseline yet)',

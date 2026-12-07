@@ -98,4 +98,17 @@ void main() {
     expect(text, contains('## Conflicting (2)'));
     expect(text, contains('- Build sheet: 101'));
   });
+
+  test('rounding to 4 decimals is not a change', () {
+    final ex = {'no': 27, 'item': 'Fren padi sensörü', 'tutar': 27.62973};
+    final rows = reconcile(
+      ReimportPlan([
+        row(RowStatus.same, excel: ex, app: {...ex, 'tutar': 27.6297}),
+        row(RowStatus.same, excel: ex, app: {...ex, 'tutar': 27.63}),
+      ]),
+    );
+    expect(rows[0].state, RecState.imported);
+    expect(rows[1].state, RecState.transformed);
+    expect(rows[1].detail.single, 'tutar: Excel 27.6297 → app 27.63');
+  });
 }
