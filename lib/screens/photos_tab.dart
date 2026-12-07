@@ -2,6 +2,7 @@
 // and every photo by month, filterable by kind, system and words.
 import 'package:material_ui/material_ui.dart';
 
+import '../hdate.dart';
 import '../models.dart';
 import '../store.dart';
 import '../systems.dart';
@@ -200,6 +201,7 @@ class _PhotosTabState extends State<PhotosTab> {
   ];
 
   String _month(String d) {
+    if (d.length == 4) return d; // year only
     if (d.length < 7) return 'No date';
     final m = int.tryParse(d.substring(5, 7)) ?? 0;
     return m < 1 || m > 12 ? d : '${_months[m - 1]} ${d.substring(0, 4)}';
@@ -210,12 +212,15 @@ class _PhotosTabState extends State<PhotosTab> {
     final car = widget.car;
     final st = StoreScope.of(context);
     final parts = {for (final b in st.buildOf(car.id)) b.id: b};
+    // By when the scene was taken when known, else when it was uploaded.
     final all = [...st.photosOf(car.id)]
-      ..sort((a, b) => b.tarih.compareTo(a.tarih));
+      ..sort((a, b) => histSortKey(b.when).compareTo(histSortKey(a.when)));
     final words = q.toLowerCase().split(RegExp(r'\s+'))..remove('');
     final shown = all.where((p) {
       if (role == 'Inbox' && !p.inInbox) return false;
-      if (role.isNotEmpty && role != 'Inbox' && p.role != role) return false;
+      if (role.isNotEmpty && role != 'Inbox' && !p.allRoles.contains(role)) {
+        return false;
+      }
       if (sys.isNotEmpty &&
           photoSystem(p, parts) != sys &&
           !p.also.contains(sys)) {
@@ -237,11 +242,11 @@ class _PhotosTabState extends State<PhotosTab> {
     }).toList();
     final byMonth = <String, List<CarPhoto>>{};
     for (final p in shown) {
-      byMonth.putIfAbsent(_month(p.tarih), () => []).add(p);
+      byMonth.putIfAbsent(_month(p.when), () => []).add(p);
     }
     int count(String r) => r == 'Inbox'
         ? all.where((p) => p.inInbox).length
-        : all.where((p) => p.role == r).length;
+        : all.where((p) => p.allRoles.contains(r)).length;
     Widget chip(String label, bool sel, VoidCallback tap, {IconData? icon}) =>
         Padding(
           padding: const EdgeInsets.only(right: 6),

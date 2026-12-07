@@ -96,7 +96,8 @@ Map<String, Progress> documentation(
   final withNo = parts.where((b) => b.number.trim().isNotEmpty).length;
   final ba = <String, Set<String>>{};
   for (final p in photos) {
-    if (p.role != 'Before' && p.role != 'After') continue;
+    final rs = p.allRoles.where((r) => r == 'Before' || r == 'After');
+    if (rs.isEmpty) continue;
     final sys = p.system.isNotEmpty
         ? p.system
         : build
@@ -105,7 +106,7 @@ Map<String, Progress> documentation(
                   .firstOrNull ??
               '';
     if (sys.isEmpty) continue;
-    ba.putIfAbsent(showcaseAreaOf(sys), () => {}).add(p.role);
+    ba.putIfAbsent(showcaseAreaOf(sys), () => {}).addAll(rs);
   }
   return {
     'Parts photographed': Progress(

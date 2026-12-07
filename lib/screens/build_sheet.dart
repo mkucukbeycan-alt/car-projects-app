@@ -8,6 +8,7 @@ import 'package:garage_money/garage_money.dart' show todayStr;
 import 'package:material_ui/material_ui.dart';
 
 import '../build.dart';
+import '../photo_meta.dart';
 import '../format.dart';
 import '../models.dart';
 import '../net_photo.dart';
@@ -47,6 +48,9 @@ Map<String, dynamic> photoData(CarPhoto p) => {
   'items': p.items,
   'partNo': p.partNo,
   'note': p.note,
+  'parts': p.parts,
+  'roles': p.roles,
+  'taken': p.taken,
 };
 
 /// Picks a photo, uploads it and files it under [items] (inbox if nothing
@@ -82,12 +86,15 @@ Future<void> addPhoto(
           : 'Uploading ${done + 1} of ${picked.length}…',
     );
     try {
+      // Read before upload: the stored copy is resized and loses EXIF.
+      final taken = captureDate(bytes);
       final (url, thumb) = await uploadCarPhoto(st.uid, car.id, bytes);
       st.saveDoc(st.photosRef(car.id), {
         'url': url,
         'thumb': thumb,
         'role': role,
-        'tarih': todayStr(),
+        'tarih': todayStr(), // uploaded
+        if (taken.isNotEmpty) 'taken': taken,
         'system': system,
         'caption': caption,
         'items': items,
@@ -1294,6 +1301,9 @@ class _PhotoPageState extends State<PhotoPage> {
   late final partNo = TextEditingController(text: widget.photo.partNo);
   late final note = TextEditingController(text: widget.photo.note);
   late final items = {...widget.photo.items};
+  late final parts = {...widget.photo.parts};
+  late final roles = {...widget.photo.roles};
+  late String taken = widget.photo.taken;
   String q = '';
 
   void _save(Store st) {
@@ -1305,6 +1315,15 @@ class _PhotoPageState extends State<PhotoPage> {
       'also': alsoToSave(also, system),
       'caption': caption.text.trim(),
       'items': items.toList(),
+      'parts': parts.toList(),
+      // Only parts still tagged keep a purpose of their own.
+      'roles': {
+        for (final e in roles.entries)
+          if ((items.contains(e.key) || parts.contains(e.key)) &&
+              e.value != role)
+            e.key: e.value,
+      },
+      'taken': taken,
       'partNo': partNo.text.trim(),
       'note': note.text.trim(),
     }, id: p.id);
@@ -1318,6 +1337,54 @@ class _PhotoPageState extends State<PhotoPage> {
     super.dispose();
   }
 
+  /// The purpose for one tagged part: the photo's own unless changed.
+  Widget _rolePick(String id) => Padding(
+    padding: const EdgeInsets.fromLTRB(56, 0, 16, 8),
+    child: DropdownButtonFormField<String>(
+      key: ValueKey('$id/$role'),
+      initialValue: roles[id] ?? '',
+      isDense: true,
+      decoration: const InputDecoration(
+        labelText: 'Purpose for this part',
+        isDense: true,
+      ),
+      items: [
+        DropdownMenuItem(value: '', child: Text('Same as the photo ($role)')),
+        for (final r in photoRoles) DropdownMenuItem(value: r, child: Text(r)),
+      ],
+      onChanged: (v) => setState(
+        () => v == null || v.isEmpty ? roles.remove(id) : roles[id] = v,
+      ),
+    ),
+  );
+
+  /// Physical parts (inventory items) of this car or the workshop.
+  List<Widget> _physical(Store st) {
+    final mine = st.items
+        .where((i) => i.carId == widget.car.id || parts.contains(i.id))
+        .toList();
+    if (mine.isEmpty) return const [];
+    return [
+      SectionTitle('Physical parts in this photo (${parts.length})'),
+      for (final i in mine)
+        Column(
+          children: [
+            CheckboxListTile(
+              value: parts.contains(i.id),
+              title: Text(i.name),
+              subtitle: Text(
+                [i.partNo, i.state].where((x) => x.isNotEmpty).join(' · '),
+              ),
+              onChanged: (v) => setState(
+                () => v == true ? parts.add(i.id) : parts.remove(i.id),
+              ),
+            ),
+            if (parts.contains(i.id)) _rolePick(i.id),
+          ],
+        ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
@@ -1325,7 +1392,11 @@ class _PhotoPageState extends State<PhotoPage> {
     final build = st.buildOf(widget.car.id);
     return Scaffold(
       appBar: AppBar(
-        title: Text(fmtD(p.tarih)),
+        title: Text(
+          taken.isNotEmpty
+              ? 'Taken ${fmtD(taken)}'
+              : 'Uploaded ${fmtD(p.tarih)}',
+        ),
         actions: [
           IconButton(
             tooltip: 'Delete photo',
@@ -1351,6 +1422,32 @@ class _PhotoPageState extends State<PhotoPage> {
                 child: NetPhoto(imageUrl: p.url, fit: BoxFit.contain),
               ),
             ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              InputChip(
+                avatar: const Icon(Icons.photo_camera_outlined, size: 16),
+                label: Text(
+                  taken.isEmpty ? 'Taken: not known' : 'Taken ${fmtD(taken)}',
+                ),
+                onPressed: () async {
+                  final d = await pickHistDate(
+                    context,
+                    taken,
+                    title: 'When was it taken?',
+                  );
+                  if (d != null) setState(() => taken = d);
+                },
+              ),
+              Text(
+                'Uploaded ${fmtD(p.tarih)}',
+                style: const TextStyle(color: PL.muted, fontSize: 12),
+              ),
+            ],
           ),
           const SizedBox(height: 12),
           const Text('Purpose'),
@@ -1388,16 +1485,22 @@ class _PhotoPageState extends State<PhotoPage> {
                             .contains(q)),
             ),
           ])
-            CheckboxListTile(
-              value: items.contains(b.id),
-              title: Text(b.name),
-              subtitle: Text(b.unit),
-              onChanged: (v) => setState(
-                () => v == true ? items.add(b.id) : items.remove(b.id),
-              ),
+            Column(
+              children: [
+                CheckboxListTile(
+                  value: items.contains(b.id),
+                  title: Text(b.name),
+                  subtitle: Text(b.unit),
+                  onChanged: (v) => setState(
+                    () => v == true ? items.add(b.id) : items.remove(b.id),
+                  ),
+                ),
+                if (items.contains(b.id)) _rolePick(b.id),
+              ],
             ),
           if (build.isEmpty)
             const Empty('No build sheet items yet to tag this photo with.'),
+          ..._physical(st),
           const SizedBox(height: 16),
           FilledButton(
             onPressed: () {

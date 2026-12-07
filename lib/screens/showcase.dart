@@ -27,11 +27,12 @@ class BeforeAfter {
 Map<String, List<BeforeAfter>> showcaseOf(Store st, Car car) {
   final parts = {for (final b in st.buildOf(car.id)) b.id: b};
   final photos = [...st.photosOf(car.id)]
-    ..sort((a, b) => a.tarih.compareTo(b.tarih));
+    ..sort((a, b) => a.when.compareTo(b.when));
+  bool ba(String r) => r == 'Before' || r == 'After';
   final out = <String, List<BeforeAfter>>{};
   for (final area in showcaseAreas) {
     final mine = photos.where((p) {
-      if (p.role != 'Before' && p.role != 'After') return false;
+      if (!p.allRoles.any(ba)) return false;
       return {
         photoSystem(p, parts),
         ...p.also,
@@ -40,10 +41,16 @@ Map<String, List<BeforeAfter>> showcaseOf(Store st, Car car) {
     if (mine.isEmpty) continue;
     final pairs = <BeforeAfter>[];
     final used = <String>{};
+    // Pairs per part, by the purpose each photo has for that part: one
+    // photo can be After for one part and Before for another.
     for (final id in {for (final p in mine) ...p.items}) {
-      final b = mine.where((p) => p.role == 'Before' && p.items.contains(id));
-      final a = mine.where((p) => p.role == 'After' && p.items.contains(id));
-      if (b.isEmpty || a.isEmpty) continue;
+      final b = mine.where(
+        (p) => p.items.contains(id) && p.roleFor(id) == 'Before',
+      );
+      final a = mine.where(
+        (p) => p.items.contains(id) && p.roleFor(id) == 'After',
+      );
+      if (b.isEmpty || a.isEmpty || b.first.id == a.last.id) continue;
       pairs.add(BeforeAfter(parts[id]?.name ?? area, b.first, a.last));
       used
         ..add(b.first.id)
@@ -52,15 +59,12 @@ Map<String, List<BeforeAfter>> showcaseOf(Store st, Car car) {
     // Photos without a matching part are shown on their own, never
     // paired with an unrelated picture.
     for (final p in mine.where((p) => !used.contains(p.id))) {
+      final r = ba(p.role) ? p.role : p.roles.values.firstWhere(ba);
       final title = p.caption.isNotEmpty
           ? p.caption
           : p.items.map((i) => parts[i]?.name).nonNulls.firstOrNull ?? area;
       pairs.add(
-        BeforeAfter(
-          title,
-          p.role == 'Before' ? p : null,
-          p.role == 'After' ? p : null,
-        ),
+        BeforeAfter(title, r == 'Before' ? p : null, r == 'After' ? p : null),
       );
     }
     out[area] = pairs;
@@ -207,14 +211,14 @@ class _PairCard extends StatelessWidget {
                 Expanded(
                   child: AspectRatio(
                     aspectRatio: 4 / 3,
-                    child: _One(b, 'BEFORE · ${fmtD(b.tarih)}'),
+                    child: _One(b, 'BEFORE · ${fmtD(b.when)}'),
                   ),
                 ),
                 const SizedBox(width: 4),
                 Expanded(
                   child: AspectRatio(
                     aspectRatio: 4 / 3,
-                    child: _One(a, 'AFTER · ${fmtD(a.tarih)}'),
+                    child: _One(a, 'AFTER · ${fmtD(a.when)}'),
                   ),
                 ),
               ],
@@ -230,8 +234,8 @@ class _PairCard extends StatelessWidget {
             title: Text(pair.title),
             subtitle: Text(
               [
-                if (b != null) 'Before ${fmtD(b.tarih)}',
-                if (a != null) 'After ${fmtD(a.tarih)}',
+                if (b != null) 'Before ${fmtD(b.when)}',
+                if (a != null) 'After ${fmtD(a.when)}',
               ].join(' · '),
             ),
             trailing: presentation ? null : const Icon(Icons.chevron_right),
