@@ -295,9 +295,10 @@ void main() {
     expect(rowOf(p, 'x102').status, RowStatus.uncertain);
     var (w, _) = reimportWrites(p, ReimportChoices());
     expect(w, isEmpty, reason: 'nothing written until you say');
+    final r = rowOf(p, 'x102');
     final ch = ReimportChoices()
-      ..confirmed.add('x102')
-      ..fields['x102/tutar'] = true;
+      ..pick(r, 'x102')
+      ..fields[fieldKey(r, 'tutar')] = true;
     (w, _) = reimportWrites(make(), ch);
     expect(w.single.data['tutar'], 12.0);
   });

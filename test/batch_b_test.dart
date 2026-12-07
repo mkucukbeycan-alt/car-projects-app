@@ -280,7 +280,7 @@ void main() {
       var out = importApply(p, ReimportChoices());
       expect(out.writes, isEmpty);
       expect(out.skipped.single, contains('not decided'));
-      out = importApply(p, ReimportChoices()..confirmed.add('b'));
+      out = importApply(p, ReimportChoices()..pick(r, 'b'));
       expect(out.writes.single.docId, 'b');
       expect(out.skipped, isEmpty);
     });
@@ -311,7 +311,7 @@ void main() {
       // Picked: the cost follows the record you picked.
       out = importApply(
         p,
-        ReimportChoices()..confirmed.add('bb'),
+        ReimportChoices()..pick(p.withStatus(RowStatus.uncertain).single, 'bb'),
         newId: () => 'n',
       );
       final adv = out.writes.firstWhere(
@@ -380,7 +380,11 @@ void main() {
           AppRecord('d2', imported(XlKind.cost, d)),
         ],
       );
-      final out = importApply(p2, ReimportChoices()..confirmed.add('d1'));
+      final out = importApply(
+        p2,
+        ReimportChoices()
+          ..pick(p2.withStatus(RowStatus.uncertain).single, 'd1'),
+      );
       expect(out.writes.map((w) => w.docId).toList()..sort(), ['d1', 'd2']);
     });
 

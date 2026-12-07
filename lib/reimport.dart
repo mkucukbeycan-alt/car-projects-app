@@ -175,6 +175,10 @@ class RowPlan {
   /// Other app records this row may be, when several share its source key
   /// (audit ARC-15). Each is a plan against that record; the owner picks.
   final List<RowPlan> alternatives;
+
+  /// Names this sheet row within the plan, also when two rows carry the
+  /// same id or key; its alternatives share it (audit BB-02).
+  final String rowId;
   const RowPlan({
     required this.kind,
     required this.status,
@@ -187,6 +191,7 @@ class RowPlan {
     required this.srcKey,
     required this.fp,
     this.alternatives = const [],
+    this.rowId = '',
   });
 
   RowPlan withAlternatives(List<RowPlan> alts) => RowPlan(
@@ -201,6 +206,7 @@ class RowPlan {
     srcKey: srcKey,
     fp: fp,
     alternatives: alts,
+    rowId: rowId,
   );
 
   /// This plan and its alternatives: one per candidate record.
@@ -225,18 +231,46 @@ class AppRecord {
 /// What you decided in the preview. A field you did not decide keeps the
 /// app's value and stays listed next time.
 class ReimportChoices {
-  /// docId/field -> true = take Excel's value, false = keep the app's.
+  /// [fieldKey] -> true = take Excel's value, false = keep the app's; car
+  /// settings use [SettingPlan.choiceKey].
   final Map<String, bool> fields = {};
 
-  /// Uncertain rows you confirmed as the same record (docId).
-  final Set<String> confirmed = {};
+  /// Uncertain rows: which app record each one is, by row ([RowPlan.rowId]
+  /// -> docId). One row's answer never counts for another (audit BB-02).
+  final Map<String, String> picked = {};
 
-  /// Uncertain rows you said are a different record: added as new (inId).
+  /// Uncertain rows you said are a different record: added as new (rowId).
   final Set<String> addAsNew = {};
 
   /// Gone rows you chose to delete (docId). Only unlinked ones are offered.
   final Set<String> delete = {};
+
+  /// Job lines you take from Excel although cost links would be removed:
+  /// your separate acknowledgment, by [fieldKey] (audit BB-05).
+  final Set<String> linksAck = {};
+
+  /// Row [r] is app record [docId] (null: undecided).
+  void pick(RowPlan r, String? docId) {
+    addAsNew.remove(r.rowId);
+    docId == null ? picked.remove(r.rowId) : picked[r.rowId] = docId;
+  }
+
+  /// Row [r] is a different record: added as new (false: undecided).
+  void setNew(RowPlan r, bool on) {
+    picked.remove(r.rowId);
+    on ? addAsNew.add(r.rowId) : addAsNew.remove(r.rowId);
+  }
+
+  String? pickOf(RowPlan r) => picked[r.rowId];
+  bool isNew(RowPlan r) => addAsNew.contains(r.rowId);
 }
+
+/// The choices key of field [f] of [r]. A candidate of an uncertain row is
+/// named by its row and record together, so a choice made for one row
+/// never applies to another row offered the same record (audit BB-02).
+String fieldKey(RowPlan r, String f) => r.status == RowStatus.uncertain
+    ? '${r.rowId}>${r.docId}/$f'
+    : '${r.docId}/$f';
 
 class ReimportPlan {
   final List<RowPlan> rows;
@@ -270,17 +304,18 @@ List<RowPlan> _match(
     byKey.putIfAbsent(keyOf(a), () => []).add(a);
   }
   final used = <String>{};
-  final pending = <Map<String, dynamic>>[];
+  final pending = <(String, Map<String, dynamic>)>[];
 
-  for (final raw in sheet) {
+  for (final (i, raw) in sheet.indexed) {
     final r = remap(raw);
+    final rowId = '${k.name}#$i';
     final key = srcKeyOf(k, r), fp = fpOf(k, r);
     final same = [
       for (final a in byKey[key] ?? const <AppRecord>[])
         if (!used.contains(a.id)) a,
     ];
     if (same.isEmpty) {
-      pending.add(r);
+      pending.add((rowId, r));
       continue;
     }
     final exact = [
@@ -290,18 +325,18 @@ List<RowPlan> _match(
     if (exact.length == 1 || (same.length == 1 && exact.isEmpty)) {
       final a = exact.isNotEmpty ? exact.first : same.first;
       used.add(a.id);
-      out.add(_row(k, r, a, key, fp, uncertain: exact.isEmpty));
+      out.add(_row(k, r, a, key, fp, rowId, uncertain: exact.isEmpty));
     } else {
       // Several records share the key and none or several say the same:
       // every candidate is offered and the owner picks one (audit ARC-15).
       final cands = exact.isNotEmpty ? exact : same;
       final a = cands.first;
       used.add(a.id);
-      final first = _row(k, r, a, key, fp, uncertain: true);
+      final first = _row(k, r, a, key, fp, rowId, uncertain: true);
       out.add(
         first.withAlternatives([
           for (final c in cands.skip(1))
-            _row(k, r, c, key, fp, uncertain: true),
+            _row(k, r, c, key, fp, rowId, uncertain: true),
         ]),
       );
     }
@@ -309,16 +344,16 @@ List<RowPlan> _match(
 
   // Rows whose source key is new: the same content under a new key (e.g. a
   // renumbered No) when exactly one unmatched record says the same.
-  for (final r in pending) {
+  for (final (rowId, r) in pending) {
     final key = srcKeyOf(k, r), fp = fpOf(k, r);
     final same = [
       for (final a in cands)
         if (!used.contains(a.id) && fpApp(a) == fp) a,
     ];
-    final sheetSame = pending.where((x) => fpOf(k, x) == fp).length;
+    final sheetSame = pending.where((x) => fpOf(k, x.$2) == fp).length;
     if (same.length == 1 && sheetSame == 1) {
       used.add(same.first.id);
-      out.add(_row(k, r, same.first, key, fp, renumbered: true));
+      out.add(_row(k, r, same.first, key, fp, rowId, renumbered: true));
     } else {
       out.add(
         RowPlan(
@@ -329,6 +364,7 @@ List<RowPlan> _match(
           excel: r,
           srcKey: key,
           fp: fp,
+          rowId: rowId,
         ),
       );
     }
@@ -352,6 +388,7 @@ List<RowPlan> _match(
         app: a.data,
         srcKey: keyOf(a),
         fp: fpApp(a),
+        rowId: '${k.name}#gone:${a.id}',
       ),
     );
   }
@@ -363,7 +400,8 @@ RowPlan _row(
   Map<String, dynamic> r,
   AppRecord a,
   String key,
-  String fp, {
+  String fp,
+  String rowId, {
   bool uncertain = false,
   bool renumbered = false,
 }) {
@@ -412,6 +450,7 @@ RowPlan _row(
     renumbered: renumbered,
     srcKey: key,
     fp: fp,
+    rowId: rowId,
   );
 }
 
@@ -473,8 +512,22 @@ class XlWrite {
   final String docId;
   final Map<String, dynamic> data;
   final List<String> clear;
-  const XlWrite(this.kind, this.docId, this.data, [this.clear = const []]);
+
+  /// Records this write links to because the sheet says so (a cost's
+  /// budget line, a job line's costs), as written. Links carried over from
+  /// the app are not in it (audit BB-03).
+  final Set<String> deps;
+  const XlWrite(
+    this.kind,
+    this.docId,
+    this.data, [
+    this.clear = const [],
+    this.deps = const {},
+  ]);
 }
+
+/// The key of a record in [ImportApply.expected].
+String xlRecordKey(XlKind k, String docId) => '${k.name}/$docId';
 
 /// The baseline: every field the sheet owns, null when it had no value.
 /// (A field missing from `xl` has no baseline yet.)
@@ -500,13 +553,25 @@ class ImportApply {
 
   /// Rows left out: "row: reason".
   final List<String> skipped;
-  const ImportApply(this.writes, this.deletes, this.skipped);
+
+  /// Each record written or deleted ([xlRecordKey]) as it must still be
+  /// when the write lands: the record the preview showed, or null for a
+  /// new record that must not exist yet (audit BB-04).
+  final Map<String, Map<String, dynamic>?> expected;
+  const ImportApply(
+    this.writes,
+    this.deletes,
+    this.skipped, [
+    this.expected = const {},
+  ]);
 }
 
 /// The writes for [plan] with your [choices], checked at apply time (audit
-/// ARC-15):
-/// - an uncertain row is written only to the one record you picked, or as
-///   new when you said so; undecided, it is left out;
+/// ARC-15, BB-02, BB-03, BB-05):
+/// - an uncertain row is written only to the one record you picked for
+///   that row, or as new when you said so; undecided, it is left out. A
+///   record picked for two rows, or one another row already updates, is
+///   written by neither of them (one row, one record);
 /// - a row whose record changed since the preview ([current] differs from
 ///   what the preview saw, or a new row whose source key now exists,
 ///   [keyTaken]) is left out and listed "changed since the preview";
@@ -514,7 +579,12 @@ class ImportApply {
 /// - a row that points at a left-out row (a cost at its budget line, a
 ///   job line at its cost) is left out too, so no link goes to the wrong or
 ///   a missing record; rows that do not depend on it go ahead;
-/// - references to an uncertain row follow the record you picked.
+/// - references the sheet makes to an uncertain row follow the record you
+///   picked. Links that were already in the app (carried over to the new
+///   lines) are never redirected (BB-03);
+/// - job lines that would lose cost links are taken only with your
+///   separate acknowledgment ([ReimportChoices.linksAck]); without it the
+///   lines stay as they are and the row says so (BB-05).
 ImportApply importApply(
   ReimportPlan plan,
   ReimportChoices choices, {
@@ -525,9 +595,24 @@ ImportApply importApply(
   final writes = <XlWrite>[];
   final deletes = <(XlKind, String)>[];
   final skipped = <String>[];
+  final expected = <String, Map<String, dynamic>?>{};
   final blocked = <String>{}; // planned doc ids left out
   final redirect = <String, String>{}; // planned doc id -> record written
   final targets = <String>{};
+
+  // One row, one record (BB-02): what each record is claimed by.
+  final claims = <String, int>{};
+  for (final r in plan.rows) {
+    if (r.status == RowStatus.same || r.status == RowStatus.matched) {
+      claims['${r.kind.name}/${r.docId}'] = 99; // the row that matched it
+    }
+  }
+  for (final r in plan.withStatus(RowStatus.uncertain)) {
+    final p = choices.picked[r.rowId];
+    if (p == null || choices.addAsNew.contains(r.rowId)) continue;
+    final k = '${r.kind.name}/$p';
+    claims[k] = (claims[k] ?? 0) + 1;
+  }
 
   String label(RowPlan r) =>
       '${xlSheet[r.kind]} ${r.excel['no'] ?? ''} ${r.title}'.trim();
@@ -549,28 +634,45 @@ ImportApply importApply(
     'xl': _owned(r.kind, r.excel),
   };
 
-  // Rows that point at others: rewrite to the record actually written, or
-  // leave the row out when what it points at was left out.
+  // Rows that point at others: rewrite the sheet's links to the record
+  // actually written, or leave the row out when what it points at was left
+  // out. Only the sheet's own links: a link carried over from the app
+  // names a record the owner chose and stays exactly as it is (BB-03).
   XlWrite? resolve(RowPlan r, XlWrite w) {
     final d = {...w.data};
+    final deps = <String>{};
     String? bad;
     final b = '${d['budget'] ?? ''}';
     if (b.isNotEmpty) {
       if (blocked.contains(b)) bad = 'its budget line was left out';
       d['budget'] = redirect[b] ?? b;
+      deps.add('${XlKind.budget.name}/${d['budget']}');
     }
     if (d['lines'] is List) {
+      final exLines = [
+        for (final e in (r.excel['lines'] as List?) ?? const [])
+          if (e is Map) e,
+      ];
       final lines = <Object?>[];
-      for (final l in d['lines'] as List) {
+      for (final (i, l) in (d['lines'] as List).indexed) {
         if (l is Map && l['costIds'] is List) {
-          final ids = [for (final id in l['costIds'] as List) '$id'];
-          if (ids.any(blocked.contains)) {
-            bad ??= 'a cost on one of its lines was left out';
+          final fromSheet = i < exLines.length
+              ? {for (final id in (exLines[i]['costIds'] as List?) ?? []) '$id'}
+              : const <String>{};
+          final out = <String>[];
+          for (final id in [for (final x in l['costIds'] as List) '$x']) {
+            if (!fromSheet.contains(id)) {
+              out.add(id); // the app's own link: untouched
+              continue;
+            }
+            if (blocked.contains(id)) {
+              bad ??= 'a cost on one of its lines was left out';
+            }
+            final to = redirect[id] ?? id;
+            deps.add('${XlKind.cost.name}/$to');
+            out.add(to);
           }
-          lines.add({
-            ...l,
-            'costIds': [for (final id in ids) redirect[id] ?? id],
-          });
+          lines.add({...l, 'costIds': out});
         } else {
           lines.add(l);
         }
@@ -585,7 +687,13 @@ ImportApply importApply(
       skip(r, 'another row already updates the same record', w.docId);
       return null;
     }
-    return XlWrite(w.kind, w.docId, d, w.clear);
+    return XlWrite(w.kind, w.docId, d, w.clear, deps);
+  }
+
+  void held(RowPlan r, List<String> notes) {
+    for (final n in notes) {
+      skipped.add('${label(r)}: $n');
+    }
   }
 
   for (final r in plan.rows) {
@@ -596,6 +704,7 @@ ImportApply importApply(
         } else if (resolve(r, XlWrite(r.kind, r.docId, fresh(r)))
             case final w?) {
           writes.add(w);
+          expected[xlRecordKey(r.kind, w.docId)] = null;
         }
       case RowStatus.gone:
         if (!choices.delete.contains(r.docId)) break;
@@ -603,47 +712,66 @@ ImportApply importApply(
           skip(r, 'changed since the preview, run it again');
         } else {
           deletes.add((r.kind, r.docId));
+          expected[xlRecordKey(r.kind, r.docId)] = r.app;
           blocked.add(r.docId);
         }
       case RowStatus.uncertain:
-        final picked = [
-          for (final c in r.candidates)
-            if (choices.confirmed.contains(c.docId)) c,
-        ];
-        if (choices.addAsNew.contains(r.inId) && newId != null) {
+        final want = choices.picked[r.rowId];
+        if (choices.addAsNew.contains(r.rowId) && newId != null) {
           final id = newId();
           redirect[r.docId] = id;
           if (resolve(r, XlWrite(r.kind, id, fresh(r))) case final w?) {
             writes.add(w);
+            expected[xlRecordKey(r.kind, id)] = null;
           } else {
             blocked.add(r.docId);
           }
-        } else if (picked.length == 1) {
-          final c = picked.single;
+        } else if (want == null) {
+          skip(r, 'not decided which record it is');
+        } else if (r.candidates.where((c) => c.docId == want).firstOrNull
+            case final c?) {
+          final n = claims['${r.kind.name}/$want'] ?? 0;
+          if (n > 1) {
+            skip(
+              r,
+              n >= 99
+                  ? 'the record you picked is already matched to another '
+                        'row; nothing written'
+                  : 'the record you picked is picked for another row too; '
+                        'neither is written',
+            );
+            continue;
+          }
           redirect[r.docId] = c.docId;
+          final notes = <String>[];
           if (stale(c)) {
             skip(c, 'changed since the preview, run it again');
             blocked.add(r.docId);
-          } else if (resolve(c, _merge(c, choices)) case final w?) {
+          } else if (resolve(c, _merge(c, choices, notes)) case final w?) {
             writes.add(w);
+            expected[xlRecordKey(c.kind, c.docId)] = c.app;
+            held(c, notes);
           } else {
             blocked.add(r.docId);
           }
         } else {
-          skip(r, 'not decided which record it is');
+          skip(r, 'the record picked is not one this row could be');
         }
       case RowStatus.same || RowStatus.matched:
+        final notes = <String>[];
         if (stale(r)) {
           skip(r, 'changed since the preview, run it again');
-        } else if (resolve(r, _merge(r, choices)) case final w?) {
+        } else if (resolve(r, _merge(r, choices, notes)) case final w?) {
           writes.add(w);
+          expected[xlRecordKey(r.kind, r.docId)] = r.app;
+          held(r, notes);
         }
     }
   }
-  return ImportApply(writes, deletes, skipped);
+  return ImportApply(writes, deletes, skipped, expected);
 }
 
-XlWrite _merge(RowPlan r, ReimportChoices choices) {
+XlWrite _merge(RowPlan r, ReimportChoices choices, [List<String>? notes]) {
   final app = r.app ?? const {};
   final old = app['xl'];
   final xl = <String, dynamic>{if (old is Map) ...old.cast<String, dynamic>()};
@@ -668,17 +796,30 @@ XlWrite _merge(RowPlan r, ReimportChoices choices) {
       xl[f] = ex;
       continue;
     }
-    final pick = d.needsChoice ? choices.fields['${r.docId}/$f'] : true;
+    final pick = d.needsChoice ? choices.fields[fieldKey(r, f)] : true;
     if (pick == null) continue; // undecided: untouched, listed again
-    if (pick) take(f);
-    if (pick && f == 'lines' && data['lines'] is List) {
+    if (pick && f == 'lines') {
       // Cost links added in the app stay on the lines Excel still has
-      // (audit ARC-09).
-      data['lines'] = mergeLineLinks(
-        data['lines'] as List,
+      // (audit ARC-09). Links that would be removed need a separate
+      // acknowledgment (BB-05): without it the lines stay as they are.
+      final m = mergeLineLinks(
+        ex is List ? ex : const [],
         (app['lines'] as List?) ?? const [],
-      ).lines;
+      );
+      if (!m.safe && !choices.linksAck.contains(fieldKey(r, f))) {
+        notes?.add(
+          'lines not updated: Excel\'s lines would remove '
+          '${m.lost.length + m.ambiguous.length} cost link(s); confirm that '
+          'separately to take them',
+        );
+        continue;
+      }
+      take(f);
+      if (data['lines'] is List) data['lines'] = m.lines;
+      xl[f] = ex;
+      continue;
     }
+    if (pick) take(f);
     xl[f] = ex;
   }
   for (final f in xlQuiet[r.kind]!) {
@@ -843,6 +984,34 @@ List<SettingPlan> settingsPlan(
     if (take) out[s.field] = s.excel;
   }
   return (out, base);
+}
+
+/// The settings you reviewed ([reviewed], the preview's plan) checked
+/// against the car as it is now, [carNow] (audit BB-01). A setting whose
+/// value or last-import baseline changed after the preview is neither
+/// written nor re-baselined: it is returned in the third list and asked
+/// again next time. Nothing is worked out again from the current car, so
+/// what is written is exactly what you confirmed.
+(Map<String, dynamic>, Map<String, dynamic>, List<String>) settingsApply(
+  List<SettingPlan> reviewed,
+  Map<String, dynamic>? carNow,
+  ReimportChoices choices,
+) {
+  final (w, base) = settingsWrites(reviewed, choices);
+  final baseNow = carNow?['xlSettings'] is Map
+      ? Map<String, dynamic>.from(carNow!['xlSettings'] as Map)
+      : const <String, dynamic>{};
+  final stale = <String>[];
+  for (final s in reviewed) {
+    if (!w.containsKey(s.field) && !base.containsKey(s.field)) continue;
+    if (!sameValue(carNow?[s.field], s.app) ||
+        !sameValue(baseNow[s.field], s.base)) {
+      w.remove(s.field);
+      base.remove(s.field);
+      stale.add(s.field);
+    }
+  }
+  return (w, base, stale);
 }
 
 /// A record named by kind, car and id, e.g. `cost:p1:c5` (audit ARC-11):

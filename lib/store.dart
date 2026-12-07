@@ -1201,10 +1201,26 @@ class Store extends ChangeNotifier {
   List<String> linkedFrom(String carId, XlKind k, String id) =>
       incomingRefs()[refKey(k, carId, id)] ?? const [];
 
+  /// Runs after the server check of an import and before its writes. Tests
+  /// use it to change records in that gap (audit BB-04).
+  @visibleForTesting
+  Future<void> Function()? beforeImportWrite;
+
   /// Writes an Excel import into [carId], or into a new car when null, as
   /// [plan] and your [choices] say (audit RSK-01, ADR-2/3). Only the
   /// sheet's own fields are written; links, deals and notes set in the app
   /// stay. Nothing is deleted unless you chose it in the preview.
+  ///
+  /// [settings] is the car settings plan you reviewed; it is applied as
+  /// shown, and a setting changed since is left out (audit BB-01).
+  ///
+  /// Checked against the server (audit BB-04): the car's records and what
+  /// links to them are read from the server, never from this device's
+  /// copy; when they cannot be read, nothing is written. The writes then go
+  /// in transactions that read each record again and write it only when it
+  /// is still as the preview showed it (a new record: when it does not
+  /// exist yet); a record changed in between is left out with the rows that
+  /// depend on it.
   Future<ImportOutcome> applyImport(
     ImportPlan p,
     ReimportPlan plan,
@@ -1212,92 +1228,267 @@ class Store extends ChangeNotifier {
     String? carId,
     String newName = '',
     String currency = 'USD',
+    List<SettingPlan>? settings,
   }) async {
     final id = carId ?? carsRef.doc().id;
     final old = car(id);
-    // Checked now against the records as they are (audit ARC-15): rows
-    // changed since the preview, undecided rows and the rows that depend
-    // on them are left out and listed; the rest goes ahead.
+    final reviewed = settings ?? settingsPlanFor(p, old);
+    ImportOutcome stop(String why, {int written = 0}) => ImportOutcome.withKept(
+      id,
+      0,
+      0,
+      0,
+      SyncState.failed,
+      keptLinked: 0,
+      skipped: [why],
+      written: written,
+    );
+
+    // 1. The records as the server has them (BB-04).
+    final _ImportView view;
+    try {
+      view = carId == null ? _ImportView.empty() : await _importView(id);
+    } catch (e) {
+      _onError(SyncError('Checking the import', e));
+      return stop(
+        'Nothing was imported: the records could not be checked against '
+        'the server ($e). Nothing in the app changed; run the import again '
+        'when you are online.',
+      );
+    }
+    // 2. Checked against them (audit ARC-15): rows changed since the
+    // preview, undecided rows and the rows that depend on them are left out
+    // and listed; the rest goes ahead.
     final ImportApply a = importApply(
       plan,
       choices,
       newId: () => carsRef.doc().id,
-      current: (k, docId) => _xlRecord(id, k, docId),
+      current: (k, docId) => view.records[k]![docId],
       keyTaken: (k, key) =>
-          _xlRecords(id, k).any((d) => '${d['srcKey'] ?? ''}' == key),
+          view.records[k]!.values.any((d) => '${d['srcKey'] ?? ''}' == key),
     );
-    final writes = a.writes, deletes = a.deletes;
-    // Car settings: three-way, the app's edits win (audit ARC-09).
-    final (settings, settingsBase) = settingsWrites(
-      settingsPlanFor(p, old),
-      choices,
-    );
-    // Checked again now, not only in the preview: something may have been
-    // linked since (audit ARC-11).
-    final links = incomingRefs();
-    CollectionReference<Map<String, dynamic>> col(XlKind k) => switch (k) {
-      XlKind.cost => costsRef(id),
-      XlKind.budget => budgetRef(id),
-      XlKind.maint => maintRef(id),
-      XlKind.job => jobsRef(id),
-    };
+    final skipped = [...a.skipped];
+    // Deleting only what nothing links to, on the server (audit ARC-11).
     final del = [
-      for (final d in deletes)
-        if (links[refKey(d.$1, id, d.$2)] == null) d,
+      for (final d in a.deletes)
+        if (view.links[refKey(d.$1, id, d.$2)] == null) d,
     ];
-    final keptLinked = deletes.length - del.length;
-    final ops = <void Function(WriteBatch)>[
-      (b) => b.set(carsRef.doc(id), {
-        if (old == null) ...{
+    final keptLinked = a.deletes.length - del.length;
+
+    await beforeImportWrite?.call();
+
+    // 3. The car, its settings checked again in the transaction (BB-01).
+    var stale = <String>[];
+    var taken = <String, dynamic>{};
+    final carRef = carsRef.doc(id);
+    final carTx = db.runTransaction((t) async {
+      final snap = await t.get(carRef);
+      if (old == null && carId == null) {
+        if (snap.exists) throw StateError('the new car id is taken');
+        t.set(carRef, {
           'name': newName,
           'currency': currency,
           'status': CarStatus.garage.key,
           'ord': cars.fold<num>(0, (m, c) => c.ord > m ? c.ord : m) + 1,
-        },
-        if (old == null) ...{
           'faiz': ?p.faiz,
           'margin': ?p.margin,
           'stopaj': p.stopaj,
-        } else
-          ...settings,
-        if (settingsBase.isNotEmpty) 'xlSettings': settingsBase,
-        'projects': {...?old?.projects, ...p.projects}.toList(),
+          'projects': p.projects,
+          'importFile': p.fileName,
+          'importedAt': todayStr(),
+        });
+        return (<String, dynamic>{}, <String>[]);
+      }
+      if (!snap.exists) throw StateError('the car is not on the server');
+      final now = snap.data()!;
+      final (w, base, st) = settingsApply(reviewed, now, choices);
+      // update, with one path per baseline field: only what changes is
+      // touched (the other baselines and fields stay).
+      t.update(carRef, {
+        ...w,
+        for (final MapEntry(:key, :value) in base.entries)
+          'xlSettings.$key': value,
+        'projects': {
+          ...[for (final x in (now['projects'] as List?) ?? const []) '$x'],
+          ...p.projects,
+        }.toList(),
         'importFile': p.fileName,
         'importedAt': todayStr(),
-      }, SetOptions(merge: true)),
-      for (final w in writes)
-        (b) => b.set(col(w.kind).doc(w.docId), {
-          ...clean(w.data),
-          'xl': w.data['xl'], // nulls kept: "Excel had no value"
-          for (final f in w.clear) f: FieldValue.delete(),
-        }, SetOptions(merge: true)),
-      for (final (k, d) in del) (b) => b.delete(col(k).doc(d)),
+      });
+      return (w, st);
+    });
+    final (carState, carErr) = await settle(
+      carTx.then((r) {
+        (taken, stale) = r;
+      }),
+      wait: syncWait * 3,
+      onLateError: (e) => _onError(SyncError('Excel import', e)),
+    );
+    if (carState != SyncState.confirmed) {
+      if (carErr != null) _onError(SyncError('Excel import', carErr));
+      return stop(
+        carState == SyncState.failed
+            ? 'Nothing was imported: $carErr. Nothing in the app changed.'
+            : 'Nothing was imported: no answer from the server. Run the '
+                  'import again when you are online.',
+      );
+    }
+    for (final f in stale) {
+      skipped.add(
+        'Car setting $f: changed since the preview, not updated; run the '
+        'import again to review it',
+      );
+    }
+
+    // 4. The records, in transactions that read each one again (BB-04).
+    CollectionReference<Map<String, dynamic>> col(XlKind k) => _xlRef(id, k);
+    final ops = <(XlKind, String, XlWrite?)>[
+      for (final w in a.writes) (w.kind, w.docId, w),
+      for (final (k, d) in del) (k, d, null),
     ];
-    final state = await _commit(ops, what: 'Excel import');
-    final rates = state == SyncState.failed ? 0 : addMissingRates(p.rates);
-    if (state != SyncState.failed && old != null) {
+    final lost = <String>{}; // records left out at save time
+    var written = 0, deleted = 0;
+    const size = 100;
+    var state = SyncState.confirmed;
+    for (var i = 0; i < ops.length; i += size) {
+      final part = ops.skip(i).take(size).toList();
+      final before = {...lost};
+      final f = db.runTransaction((t) async {
+        final out = <String>{};
+        final why = <String>[];
+        final snaps = [for (final o in part) await t.get(col(o.$1).doc(o.$2))];
+        var w = 0, d = 0;
+        for (final (j, (k, docId, x)) in part.indexed) {
+          final key = xlRecordKey(k, docId);
+          final exp = a.expected[key];
+          final s = snaps[j];
+          final still = exp == null
+              ? !s.exists
+              : s.exists && _sameMap(s.data()!, exp);
+          final dep = x?.deps.where(
+            (k) => before.contains(k) || out.contains(k),
+          );
+          if (!still || (dep?.isNotEmpty ?? false)) {
+            out.add(key);
+            why.add(
+              '${xlSheet[k]} ${x?.data['no'] ?? ''} '
+                      '${x?.data['item'] ?? x?.data['title'] ?? docId}: '
+                      '${!still ? 'changed while importing, after the check; '
+                                'run it again' : 'a record it links to was left out'}'
+                  .replaceAll(RegExp(r'\s+'), ' '),
+            );
+            continue;
+          }
+          if (x == null) {
+            t.delete(col(k).doc(docId));
+            d++;
+          } else {
+            final data = {
+              ...clean(x.data),
+              'xl': x.data['xl'], // nulls kept: "Excel had no value"
+            };
+            if (exp == null) {
+              t.set(col(k).doc(docId), data); // new: checked not to exist
+            } else {
+              // An existing record: only the sheet's fields are touched.
+              t.update(col(k).doc(docId), {
+                ...data,
+                for (final f in x.clear) f: FieldValue.delete(),
+              });
+            }
+            w++;
+          }
+        }
+        return (out, why, w, d);
+      });
+      final (s, err) = await settle(
+        f.then((r) {
+          lost.addAll(r.$1);
+          skipped.addAll(r.$2);
+          written += r.$3;
+          deleted += r.$4;
+        }),
+        wait: syncWait * 3,
+        onLateError: (e) => _onError(SyncError('Excel import', e)),
+      );
+      if (s != SyncState.confirmed) {
+        if (err != null) _onError(SyncError('Excel import', err));
+        state = s;
+        final left = ops.length - i;
+        skipped.add(
+          '$left record(s) not written: '
+          '${s == SyncState.failed ? '$err' : 'no answer from the server'}. '
+          'Run the import again to finish; what was written stays.',
+        );
+        break;
+      }
+    }
+    final rates = written + deleted == 0 && a.writes.isNotEmpty
+        ? 0
+        : addMissingRates(p.rates);
+    if (old != null) {
       final added = plan.withStatus(RowStatus.added).length;
-      final changed = writes.length - added;
       logChange(
         id,
-        'Excel import from ${p.fileName}: $added added, $changed checked or '
-        'updated${del.isEmpty ? '' : ', ${del.length} deleted (your choice)'}'
+        'Excel import from ${p.fileName}: $written records added or '
+        'updated ($added new rows in the sheet)'
+        '${deleted == 0 ? '' : ', $deleted deleted (your choice)'}'
         '${keptLinked == 0 ? '' : ', $keptLinked kept because something '
                   'links to them now'}'
-        '${a.skipped.isEmpty ? '' : ', ${a.skipped.length} left out (see '
+        '${skipped.isEmpty ? '' : ', ${skipped.length} left out (see '
                   'the import result)'}'
-        '${settings.isEmpty ? '' : ', settings taken from Excel: '
-                  '${settings.keys.join(', ')}'}',
+        '${taken.isEmpty ? '' : ', settings taken from Excel: '
+                  '${taken.keys.join(', ')}'}',
       );
     }
     return ImportOutcome.withKept(
       id,
       p.costs.length,
-      del.length,
+      deleted,
       rates,
       state,
       keptLinked: keptLinked,
-      skipped: a.skipped,
+      skipped: skipped,
+      written: written,
+    );
+  }
+
+  /// The records of [car] an import writes, and what links to them, read
+  /// from the server (audit BB-04). Throws when the server cannot be read.
+  Future<_ImportView> _importView(String car) async {
+    Future<Map<String, Map<String, dynamic>>> read(
+      Query<Map<String, dynamic>> q,
+    ) async => {for (final d in (await serverGet(q)).docs) d.id: d.data()};
+    final costs = await read(costsRef(car));
+    final budget = await read(budgetRef(car));
+    final maint = await read(maintRef(car));
+    final jobs = await read(jobsRef(car));
+    final wish = await read(wishRef(car));
+    final items = await read(itemsRef);
+    final shelf = await read(shelfRef);
+    final library = await read(libraryRef);
+    return _ImportView(
+      {
+        XlKind.cost: costs,
+        XlKind.budget: budget,
+        XlKind.maint: maint,
+        XlKind.job: jobs,
+      },
+      incomingLinks(
+        carIds: [car],
+        costs: {car: costs.values},
+        jobs: {car: jobs.values},
+        wishes: {car: wish.values},
+        maint: {car: maint.values},
+        items: items.values,
+        shelf: shelf.values,
+        library: [
+          for (final l in library.values)
+            if (((l['cars'] as List?) ?? const []).isEmpty ||
+                ((l['cars'] as List?) ?? const []).contains(car))
+              l,
+        ],
+      ),
     );
   }
 
@@ -1308,27 +1499,6 @@ class Store extends ChangeNotifier {
     old?.data,
     {'faiz': p.faiz, 'margin': p.margin, 'stopaj': null},
   );
-
-  Iterable<Map<String, dynamic>> _xlRecords(String car, XlKind k) =>
-      switch (k) {
-        XlKind.cost => costsOf(car).map((x) => x.data),
-        XlKind.budget => budgetOf(car).map((x) => x.data),
-        XlKind.maint => maintOf(car).map((x) => x.data),
-        XlKind.job => jobsOf(car).map((x) => x.data),
-      };
-
-  Map<String, dynamic>? _xlRecord(
-    String car,
-    XlKind k,
-    String docId,
-  ) => switch (k) {
-    XlKind.cost => costsOf(car).where((x) => x.id == docId).firstOrNull?.data,
-    XlKind.budget => budgetOf(
-      car,
-    ).where((x) => x.id == docId).firstOrNull?.data,
-    XlKind.maint => maintOf(car).where((x) => x.id == docId).firstOrNull?.data,
-    XlKind.job => jobsOf(car).where((x) => x.id == docId).firstOrNull?.data,
-  };
 
   CollectionReference<Map<String, dynamic>> _xlRef(String car, XlKind k) =>
       switch (k) {
@@ -2021,6 +2191,9 @@ class ImportOutcome {
 
   /// Rows left out at apply time, "row: reason" (audit ARC-15).
   final List<String> skipped;
+
+  /// Records written (added or updated) (audit BB-04).
+  final int written;
   const ImportOutcome(
     this.carId,
     this.costs,
@@ -2028,7 +2201,8 @@ class ImportOutcome {
     this.rates, [
     this.state = SyncState.confirmed,
   ]) : keptLinked = 0,
-       skipped = const [];
+       skipped = const [],
+       written = 0;
   const ImportOutcome.withKept(
     this.carId,
     this.costs,
@@ -2037,7 +2211,22 @@ class ImportOutcome {
     this.state, {
     required this.keptLinked,
     this.skipped = const [],
+    this.written = 0,
   });
+}
+
+/// What an import is checked against (audit BB-04): the car's Excel-owned
+/// records by kind and id, and what links to them, as on the server.
+class _ImportView {
+  final Map<XlKind, Map<String, Map<String, dynamic>>> records;
+  final Map<String, List<String>> links;
+  const _ImportView(this.records, this.links);
+  factory _ImportView.empty() => const _ImportView({
+    XlKind.cost: {},
+    XlKind.budget: {},
+    XlKind.maint: {},
+    XlKind.job: {},
+  }, {});
 }
 
 /// Makes a [Store] available to the widget tree.
