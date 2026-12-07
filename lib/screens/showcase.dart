@@ -85,9 +85,12 @@ Map<String, List<BeforeAfter>> showcaseOf(
 /// photographed, what is never shown, and how many photos are left out.
 String presentationWarning(int leftOut) => [
   'Presentation shows big photos, the car\'s name, part names and Work '
-      'done titles exactly as entered. Nothing is blurred: a number plate, '
-      'a face or private text inside a photo or a title will be visible.',
-  'Costs, invoices, notes, the plate and the VIN are never shown.',
+      'done titles exactly as entered.',
+  'The registration (plate) and VIN fields, costs, invoices and notes are '
+      'never displayed.',
+  'Information inside a photo or typed into a title is not automatically '
+      'redacted: a number plate, a VIN, a face or private text there will be '
+      'visible. Nothing is blurred.',
   leftOut == 0
       ? 'No photos are left out. To leave one out, open it and switch on '
             '"Leave out of presentation".'

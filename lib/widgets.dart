@@ -375,12 +375,14 @@ class Searchable extends StatefulWidget {
   final List<String> chips;
   final Widget Function(String query, String chip) builder;
   final String chip; // chip picked when it opens ('' = All)
+  final String Function(String chip)? chipLabel; // shown text; default chip
   const Searchable({
     super.key,
     required this.hint,
     this.chips = const [],
     required this.builder,
     this.chip = '',
+    this.chipLabel,
   });
   @override
   State<Searchable> createState() => _SearchableState();
@@ -428,7 +430,9 @@ class _SearchableState extends State<Searchable> {
                 Padding(
                   padding: const EdgeInsets.only(right: 6),
                   child: ChoiceChip(
-                    label: Text(c.isEmpty ? 'All' : c),
+                    label: Text(
+                      c.isEmpty ? 'All' : (widget.chipLabel?.call(c) ?? c),
+                    ),
                     selected: chip == c,
                     onSelected: (_) => setState(() => chip = c),
                   ),

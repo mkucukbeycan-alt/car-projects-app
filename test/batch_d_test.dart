@@ -201,7 +201,7 @@ void main() {
       final w0 = presentationWarning(0);
       expect(w0, contains('Nothing is blurred'));
       expect(w0, contains('number plate'));
-      expect(w0, contains('never shown'));
+      expect(w0, contains('never displayed'));
       expect(w0, contains('Leave out of presentation'));
       expect(presentationWarning(1), contains('1 photo is left out'));
       expect(presentationWarning(3), contains('3 photos are left out'));
@@ -247,6 +247,7 @@ void main() {
         ..carsLoaded = true
         ..cars = store().cars;
       final p = photo('a', 'Before', '2025-01-01', caption: 'Rear plate');
+      await db.doc('users/u/garage/p/photos/${p.id}').set(photoData(p));
       await show(t, st, PhotoPage(car: st.cars.first, photo: p), h: 2400);
       await t.tap(find.text('Leave out of presentation'));
       await t.pump();
@@ -276,6 +277,7 @@ void main() {
         ..carsLoaded = true
         ..cars = store().cars;
       final p = photo('a', 'Before', '2025-01-01', leaveOut: true);
+      await db.doc('users/u/garage/p/photos/${p.id}').set(photoData(p));
       await show(t, st, PhotoPage(car: st.cars.first, photo: p), h: 2400);
       await t.tap(find.text('Leave out of presentation'));
       await t.pump();
@@ -300,6 +302,7 @@ void main() {
         ..carsLoaded = true
         ..cars = store().cars;
       final p = photo('a', 'Before', '2025-01-01', leaveOut: true);
+      await db.doc('users/u/garage/p/photos/${p.id}').set(photoData(p));
       await show(t, st, PhotoPage(car: st.cars.first, photo: p), h: 2400);
       await t.ensureVisible(find.text('Save'));
       await t.tap(find.text('Save'));
@@ -361,7 +364,7 @@ void main() {
       );
       final u = reviewPageOf(ReviewKind.purchases, car);
       expect(u, isA<UnlinkedPurchasesPage>());
-      expect((u as UnlinkedPurchasesPage).carTitle, car.title);
+      expect((u as UnlinkedPurchasesPage).carId, car.id);
     });
 
     testWidgets('hidden when clear', (t) async {

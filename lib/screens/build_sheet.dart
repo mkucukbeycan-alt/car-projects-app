@@ -4,6 +4,7 @@
 // the inbox.
 import 'dart:typed_data';
 
+import 'package:cloud_firestore/cloud_firestore.dart' show FieldValue;
 import 'package:garage_money/garage_money.dart' show todayStr;
 import 'package:material_ui/material_ui.dart';
 
@@ -911,10 +912,9 @@ class _BuildItemPageState extends State<BuildItemPage> {
                   return;
                 }
                 for (final p in ph) {
-                  st.saveDoc(st.photosRef(car.id), {
-                    ...photoData(p),
+                  st.updatePhoto(car.id, p.id, {
                     'items': [...p.items]..remove(b!.id),
-                  }, id: p.id);
+                  });
                 }
                 st.deleteBuild(car.id, b!);
                 if (context.mounted) Navigator.pop(context);
@@ -1300,7 +1300,7 @@ class PhotoInbox extends StatelessWidget {
 void _toggle(Store st, Car car, CarPhoto p, String item) {
   final items = [...p.items];
   items.contains(item) ? items.remove(item) : items.add(item);
-  st.saveDoc(st.photosRef(car.id), {...photoData(p), 'items': items}, id: p.id);
+  st.updatePhoto(car.id, p.id, {'items': items});
 }
 
 class PhotoPage extends StatefulWidget {
@@ -1327,8 +1327,8 @@ class _PhotoPageState extends State<PhotoPage> {
 
   void _save(Store st) {
     final p = widget.photo;
-    st.saveDoc(st.photosRef(widget.car.id), {
-      ...photoData(p),
+    // Only what this page edits; leaveOut only when switched here (BD-03).
+    st.updatePhoto(widget.car.id, p.id, {
       'role': role,
       'system': system,
       'also': alsoToSave(also, system),
@@ -1345,8 +1345,9 @@ class _PhotoPageState extends State<PhotoPage> {
       'taken': taken,
       'partNo': partNo.text.trim(),
       'note': note.text.trim(),
-      'leaveOut': leaveOut ? true : null,
-    }, id: p.id);
+      if (leaveOut != p.leaveOut)
+        'leaveOut': leaveOut ? true : FieldValue.delete(),
+    });
     if (leaveOut != p.leaveOut) {
       final what = caption.text.trim().isEmpty
           ? 'a photo of ${fmtD(p.tarih)}'
