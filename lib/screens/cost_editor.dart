@@ -10,7 +10,8 @@ import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
-import 'inventory.dart' show ItemTile, createPartsFromPurchase;
+import 'inventory.dart' show ItemTile, createPartsFromPurchase, shelfPreset;
+import 'workshop.dart' show ShelfEditor;
 
 class CostEditor extends StatefulWidget {
   final Car car;
@@ -276,7 +277,17 @@ List<Widget> _parts(BuildContext context, Car car, Cost c) {
   return [
     const SectionTitle('Physical parts'),
     for (final i in linked) ItemTile(i),
-    if (linked.isEmpty && cur.inv != 'none')
+    for (final x in st.shelf.where(
+      (x) => x.costCar == car.id && x.cost == c.id,
+    ))
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.shelves),
+        title: Text(x.name),
+        subtitle: Text('On the shelf · ${x.kind}'),
+        onTap: () => openPage(context, ShelfEditor(item: x)),
+      ),
+    if (linked.isEmpty && cur.inv.isEmpty)
       Wrap(
         spacing: 8,
         children: [
@@ -285,9 +296,17 @@ List<Widget> _parts(BuildContext context, Car car, Cost c) {
             label: const Text('Make parts from this purchase'),
             onPressed: () => createPartsFromPurchase(context, car.id, cur),
           ),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.shelves),
+            label: const Text('Put on the shelf'),
+            onPressed: () => openPage(
+              context,
+              ShelfEditor(preset: shelfPreset(car.id, cur)),
+            ),
+          ),
         ],
       ),
-    if (linked.isEmpty)
+    if (linked.isEmpty && cur.inv != 'shelf')
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
         title: const Text('Not a part (labour, shipping, service)'),

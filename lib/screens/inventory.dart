@@ -12,6 +12,7 @@ import '../sync.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'build_sheet.dart' show PhotoPage, PhotoTile;
+import 'workshop.dart' show ShelfEditor;
 
 String _where(Store st, Item i) {
   final car = st.car(i.carId)?.title ?? 'Workshop';
@@ -635,6 +636,11 @@ class UnlinkedPurchasesPage extends StatelessWidget {
                           await createPartsFromPurchase(context, car, c);
                         case 'none':
                           st.setCostInv(car, c.id, 'none');
+                        case 'shelf':
+                          await openPage(
+                            context,
+                            ShelfEditor(preset: shelfPreset(car, c)),
+                          );
                         case 'link':
                           final i = await _pickItem(context, st, c.item);
                           if (i == null) return;
@@ -663,6 +669,10 @@ class UnlinkedPurchasesPage extends StatelessWidget {
                         child: Text('Link to a part I have…'),
                       ),
                       PopupMenuItem(
+                        value: 'shelf',
+                        child: Text('Put on the shelf (wax, fluid, tool…)'),
+                      ),
+                      PopupMenuItem(
                         value: 'none',
                         child: Text('Not a part (labour, shipping…)'),
                       ),
@@ -677,6 +687,15 @@ class UnlinkedPurchasesPage extends StatelessWidget {
     );
   }
 }
+
+/// A shelf item made from purchase [c] of car [car], linked to it.
+Map<String, dynamic> shelfPreset(String car, Cost c) => {
+  'name': nameWithoutQty(c.item),
+  'kind': shelfKindOf(c.item),
+  'note': 'Bought ${c.tarih}',
+  'costCar': car,
+  'cost': c.id,
+};
 
 Future<Item?> _pickItem(BuildContext context, Store st, String near) =>
     showDialog<Item>(

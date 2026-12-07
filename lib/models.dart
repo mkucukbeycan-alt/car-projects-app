@@ -405,6 +405,7 @@ const shelfKinds = [
 /// Something on the garage shelf, shared by all cars.
 class ShelfItem {
   final String id;
+  final Map<String, dynamic> data; // as stored
   final String name;
   final String brand;
   final String kind;
@@ -412,9 +413,14 @@ class ShelfItem {
   final String place;
   final String usedOn; // which cars and jobs used it
   final String note;
+  final String costCar; // car whose costs hold the purchase
+  final String cost; // the purchase (cost id), '' when not known
 
   ShelfItem(this.id, Map<String, dynamic> m)
-    : name = _s(m['name']),
+    : data = m,
+      costCar = _s(m['costCar']),
+      cost = _s(m['cost']),
+      name = _s(m['name']),
       brand = _s(m['brand']),
       kind = _s(m['kind']).isEmpty ? 'Other' : _s(m['kind']),
       qty = _s(m['qty']),
