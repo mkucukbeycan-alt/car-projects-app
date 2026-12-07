@@ -69,6 +69,13 @@ Future<void> checkForUpdate(BuildContext context, {bool quiet = true}) async {
           headers: {'Accept': 'application/vnd.github+json'},
         )
         .timeout(const Duration(seconds: 15));
+    if (res.statusCode == 404) {
+      say(
+        'Updates can\'t be checked while the app\'s GitHub repository is '
+        'private.',
+      );
+      return;
+    }
     if (res.statusCode != 200) {
       say('Could not check for updates (${res.statusCode}).');
       return;
