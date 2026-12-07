@@ -326,6 +326,15 @@ void main() {
     final st = _store();
     final areas = showcaseOf(st, st.cars.first);
     expect(areas.keys, containsAll(['Engine bay', 'Exterior']));
+    // Only photos of the same part are paired; the rest stand alone.
+    for (final pair in areas.values.expand((x) => x)) {
+      if (pair.before != null && pair.after != null) {
+        expect(
+          pair.before!.items.toSet().intersection(pair.after!.items.toSet()),
+          isNotEmpty,
+        );
+      }
+    }
     await _show(t, st, const ShowcasePage(carId: 'c1', presentation: true));
     expect(find.text('ENGINE BAY'), findsOneWidget);
     expect(find.textContaining('€'), findsNothing);
