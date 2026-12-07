@@ -95,6 +95,7 @@ Decisions are Mehmet's, from 2026-12-07 at 07:41Z (part 1) and 07:48Z (parts 2�
 - **V-22 (Batch B corrections):** see docs/audits/2026-12-07-v0.20.1-batch-b-corrections-change-report.md, "How to verify": stale setting not overwritten, per-row candidate picks, app job-line link kept, offline import writes nothing, link removal needs its own tick.
 - **V-24 (Batch D):** see docs/audits/2026-12-07-v0.22.0-batch-d-change-report.md, "How to verify": no logo on the drawings, photo switch and notebook entry, warning before presenting and photo absent from presentation, review card with one-tap filtered lists; plus steps 5–7 in docs/audits/2026-12-07-v0.22.1-batch-d-corrections-change-report.md (BD-01…03).
 - **V-23 (Batch C):** see docs/audits/2026-12-07-v0.21.0-batch-c-change-report.md, "How to verify": done dialog dates and km, project progress unchanged by outside items, Combined from links, change date cleared, notes once, task counts, dialogs, import outcomes; plus steps 9–11 in docs/audits/2026-12-07-v0.21.1-batch-c-corrections-change-report.md (BC-01…03).
+- **V-25 (v0.22.2 corrective):** see docs/audits/2026-12-07-v0.22.2-corrective-change-report.md, "How to verify": strict links offline, maintenance Done offline, interrupted deletion Finish/Cancel, same row imported on two devices, offline undo refused.
 - **V-20 (Batch A):** see docs/audits/2026-12-07-v0.19.0-batch-a-change-report.md, "How to verify": combine undo after an edit, maintenance undo after adding km, partly undone copy, offline car deletion keeps files, re-import guard names what uses a row.
 
 ## 2026-12-07, v0.18.0 (commit eabde36): AI board audit, Batch A in v0.19.0
@@ -129,17 +130,21 @@ Source documents are in [2026-12-07-v0.18.0/](2026-12-07-v0.18.0/):
 26. [Gemini's independent audit of Track T](2026-12-07-v0.18.0/26-gemini-track-t-verification.md): IV-01…IV-05 confirmed; copy interruption a gap.
 27. [ChatGPT board decision on Track T](2026-12-07-v0.18.0/27-chatgpt-track-t-decision.md) (20:19Z): correct all five in one release v0.22.2, subject to the owner; `xlkeys` recommended as a freeze exception; BA-V5 partly verified (diecast execution and real Storage outstanding); technical and usability acceptance tracked separately. Proposal: [v0.22.2-corrective-proposal.md](v0.22.2-corrective-proposal.md), awaiting board review and owner authorisation.
 
-**RSK-KUR-01** (recorded separately, 20:19Z): restoring an older diecast backup replaces the shared `meta/kur` rate table, removing rate days added since; the car app then uses the latest earlier rate for those days. Status: open, owner decision with D3.
+28. [Gemini's review of the v0.22.2 proposal](2026-12-07-v0.18.0/28-gemini-v0222-proposal-review.md).
+29. [ChatGPT board approval of the v0.22.2 specification](2026-12-07-v0.18.0/29-chatgpt-v0222-approval.md) (20:26Z), after the owner's authorisation (20:23Z, strict offline links). Conditions: fresh protection and validation on resume, live-mark check in the final transaction, expiry/cancel/slow-run tests, outcome semantics, claim rules (surviving members, renumbering, separate rows, unclaimed records, interrupted imports), strict linking that keeps typed entries, the manual single-delete limitation stated, RSK-KUR-01 separate from D3, technical and usability acceptance separate.
+30. **v0.22.2 corrective release** (Claude, Dev only): [change report](2026-12-07-v0.22.2-corrective-change-report.md), [evidence](verification/v0.22.2/README.md). 312 tests; 22 emulator scenarios pass, incl. the diecast app's own code and the Storage emulator (BA-V5 remainder). Independent review and owner acceptance (V-25) open.
 
-**Integration defects (found 20:15Z, not fixed; development freeze holds):**
+**RSK-KUR-01** (recorded separately, 20:19Z): restoring an older diecast backup replaces the shared `meta/kur` rate table, removing rate days added since; the car app then uses the latest earlier rate for those days. Reproduced by running the diecast app's own importer on the emulator (BAV5dc, v0.22.2 evidence: 2 rows → 1). Not changed in v0.22.2. Status: open, owner decision (kept separate from D3).
+
+**Integration defects (found 20:15Z; corrected in v0.22.2, the one authorised corrective release):**
 
 | ID | Item | Defect | Severity | Proposed correction | Status |
 |---|---|---|---|---|---|
-| IV-01 | BA-V4 / BB-V3 | Re-import deletes a purchase linked on another device after the server check | Medium | two-step delete with `deleting` mark; link actions refuse marked targets | confirmed (Gemini 26); correction proposed for v0.22.2 |
-| IV-02 | BB-V2 | Same new row imported on two devices at once becomes two records | Medium | per-key claim document in the write transaction | confirmed (Gemini 26); correction proposed for v0.22.2 |
-| IV-03 | BA-V3 | Interrupted car deletion reported "not deleted" though partly deleted; no run log | Low | log first, per-batch status, "stopped part way" message | confirmed (Gemini 26); correction proposed for v0.22.2 |
-| IV-04 | BA-V1 (ARC-04) | Offline maintenance undo deletes a Work done record edited on another device | Medium | undo in a server-reading transaction; refuse offline | confirmed (Gemini 26); correction proposed for v0.22.2 |
-| IV-05 | BA-V2 (ARC-07) | Offline copy undo deletes a library copy set as evidence on another device | Low–Medium | server read at start + per-copy transaction; refuse offline | confirmed (Gemini 26); correction proposed for v0.22.2 |
+| IV-01 | BA-V4 / BB-V3 | Re-import deletes a purchase linked on another device after the server check | Medium | two-step delete with `deleting` mark; link actions refuse marked targets | confirmed (Gemini 26); fixed v0.22.2 (protected deletion); Dev: test + emulator BAV4, V22live, V22expire pass; Indep. open; Owner open |
+| IV-02 | BB-V2 | Same new row imported on two devices at once becomes two records | Medium | per-key claim document in the write transaction | confirmed (Gemini 26); fixed v0.22.2 (`xlkeys` claims); Dev: test + emulator BBV2, BBV2x5 pass; Indep. open; Owner open |
+| IV-03 | BA-V3 | Interrupted car deletion reported "not deleted" though partly deleted; no run log | Low | log first, per-batch status, "stopped part way" message | confirmed (Gemini 26); fixed v0.22.2 (logged car delete, partial outcome, Finish deleting); Dev: test + emulator BAV3del pass; Indep. open; Owner open |
+| IV-04 | BA-V1 (ARC-04) | Offline maintenance undo deletes a Work done record edited on another device | Medium | undo in a server-reading transaction; refuse offline | confirmed (Gemini 26); fixed v0.22.2 (protected undo, refused offline); Dev: test + emulator BAV1maint pass; Indep. open; Owner open |
+| IV-05 | BA-V2 (ARC-07) | Offline copy undo deletes a library copy set as evidence on another device | Low–Medium | server read at start + per-copy transaction; refuse offline | confirmed (Gemini 26); fixed v0.22.2 (protected undo, server read, refused offline); Dev: test + emulator BAV2, V22chunk pass; Indep. open; Owner open |
 
 Owner decisions, 17:24Z:
 - Margin and interest on re-import: the app's value wins. Batch B.

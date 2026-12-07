@@ -18,8 +18,8 @@ Needs: Flutter (3.50), Node 18+, Java 21, Chromium + Playwright (`require('playw
 # 1. Emulators (firebase-tools 15.38.1, Firestore emulator 1.22.0)
 mkdir -p /tmp/emu && cd /tmp/emu && npm i firebase-tools@15.38.1
 npm pack firebase@13.3.0 && tar xzf firebase-13.3.0.tgz   # -> /tmp/emu/package
-cp <repo>/tool/emulator/firebase.json .   # fix the rules path to <repo>/firestore.rules
-npx firebase emulators:start --only firestore,auth --project demo-garage &
+cp <repo>/tool/emulator/firebase.json .   # fix the rules paths to <repo>/firestore.rules and storage.rules
+npx firebase emulators:start --only firestore,auth,storage --project demo-garage &
 
 # 2. Build the harness page; the Firebase JS SDK 13.3.0 comes from the npm
 #    package (no CDN needed)
@@ -37,3 +37,9 @@ preloads them, so `firebase_core_web` does not fetch them from gstatic.
 Each scenario signs a fresh e-mail user in on both clients, so scenarios do
 not see each other's data. A scenario passes when all its checks hold; the
 `notes` say what was observed.
+
+## v0.22.2 additions
+
+- Storage emulator on port 9199 (`storage.rules` of this repo); the harness points device A's default `FirebaseStorage` at it (scenario `BAV5st`).
+- `tool/emulator/diecast/`: the diecast app's own `Store` and backup importer, built from a read-only clone of `diecast-inventory-app` (`build.sh <clone> <firebase package> <out>`), served on another port and run with the same `run.js` (scenario `BAV5dc`).
+- Evidence: `docs/audits/verification/v0.22.2/`.

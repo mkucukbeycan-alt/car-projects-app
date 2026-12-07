@@ -6,6 +6,7 @@
 // two steps of the app's code, the app's own test hooks run device B's real
 // write in that moment. Nothing here talks to a real Firebase project.
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:carprojects/car_files.dart';
 import 'package:carprojects/importer.dart';
@@ -15,6 +16,7 @@ import 'package:carprojects/packages.dart';
 import 'package:carprojects/reimport.dart';
 import 'package:carprojects/store.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 
 class Env {
   final FirebaseFirestore dbA, dbB;
@@ -762,10 +764,21 @@ final scenarios = <Scenario>[
       ],
     });
     await e.dbB.waitForPendingWrites();
+    // v0.22.2 (IV-05): an undo started offline is refused as a whole.
     final undo = a.undoDocCopy(log);
     await e.settle(300);
     await e.dbA.enableNetwork();
-    final (us, kept) = await undo;
+    final (off, offWhy) = await undo;
+    await e.dbA.waitForPendingWrites();
+    await e.settle(800);
+    final libOff = {
+      for (final d in await e.serverAll('users/${e.uid}/library')) d.id,
+    };
+    check(off.name == 'failed', 'offline undo refused (${off.name})');
+    check(libOff.length == 4, 'offline undo changed nothing: $libOff');
+    // Online, it runs with every check on the server.
+    log = (await a.migrations()).firstWhere((l) => l.id == logId);
+    final (us, kept) = await a.undoDocCopy(log);
     await e.dbA.waitForPendingWrites();
     await e.settle(800);
     final lib = {
@@ -778,7 +791,9 @@ final scenarios = <Scenario>[
     b.dispose();
     return [
       'copy ${s0.name}; snapshot removed from the log to make it old-format',
-      'undo (A offline at the time): ${us.name}; kept: ${kept.join(' / ')}',
+      'undo started offline: ${off.name}: ${offWhy.join(' / ')}',
+      'library after the offline try: ${libOff.toList()..sort()}',
+      'undo online: ${us.name}; kept: ${kept.join(' / ')}',
       'library after: ${lib.toList()..sort()}',
     ];
   }),
@@ -869,6 +884,270 @@ final scenarios = <Scenario>[
       'diecast documents changed: ${changed.isEmpty ? 'none' : changed}',
       'files the car deletion removed: ${files.deleted}',
       'collections with data afterwards: ${roots.toList()..sort()}',
+    ];
+  }),
+  // ---------------- v0.22.2: protected deletion on two devices ----------
+  Scenario('V22live', 'link refused while a deletion holds its mark', (
+    e,
+  ) async {
+    await e.root.collection('garage').doc('p').set({'name': '997'});
+    await e.root.collection('garage/p/budget').doc('b1').set({
+      'item': 'Paint',
+      'tutar': 100,
+    });
+    final a = await e.device(e.dbA), b = await e.device(e.dbB);
+    await e.until(() => b.budgetOf('p').isNotEmpty, 'B sees the line');
+    // A's deletion pauses after marking, while it reads the links; B tries
+    // to link a payment to the line in that moment.
+    LinkSave? bTry;
+    a.serverGet = (q) async {
+      bTry ??= await b.saveCostChecked('p', {
+        'item': 'Deposit',
+        'tutar': 50,
+        'pb': 'USD',
+        'tarih': '2026-12-07',
+        'budget': 'b1',
+      });
+      return q.get(const GetOptions(source: Source.server));
+    };
+    final r = await a.protectedDelete(
+      [
+        DelTarget(
+          ref: a.budgetRef('p').doc('b1'),
+          key: refKey(XlKind.budget, 'p', 'b1'),
+          label: 'Paint',
+          keep: (_) => const [],
+        ),
+      ],
+      of: 'scenario',
+      what: 'Deleting',
+    );
+    await e.settle(500);
+    final costs = await e.serverAll('users/${e.uid}/garage/p/costs');
+    final line = await e.server('users/${e.uid}/garage/p/budget/b1');
+    check(bTry != null && !bTry!.ok, 'B\'s link refused');
+    check(costs.isEmpty, 'nothing half-saved on B');
+    check(r.deleted.length == 1 && line == null, 'A deleted the free line');
+    b.dispose();
+    return [
+      'B: ${bTry?.ok == true ? 'saved' : 'refused: ${bTry?.message}'}',
+      'A: ${r.state.name}: ${r.message}',
+    ];
+  }),
+
+  Scenario('V22expire', 'slow run: marks expire, B links, Finish keeps it', (
+    e,
+  ) async {
+    await e.root.collection('garage').doc('p').set({'name': '997'});
+    await e.root.collection('garage/p/budget').doc('b1').set({
+      'item': 'Paint',
+      'tutar': 100,
+    });
+    final a = await e.device(e.dbA), b = await e.device(e.dbB);
+    a.protectTtl = const Duration(seconds: 2);
+    b.protectTtl = const Duration(seconds: 2);
+    await e.until(() => b.budgetOf('p').isNotEmpty, 'B sees the line');
+    // A's link read takes longer than the protection lasts.
+    a.serverGet = (q) async {
+      await Future<void>.delayed(const Duration(seconds: 3));
+      return q.get(const GetOptions(source: Source.server));
+    };
+    final first = await a.protectedDelete(
+      [
+        DelTarget(
+          ref: a.budgetRef('p').doc('b1'),
+          key: refKey(XlKind.budget, 'p', 'b1'),
+          label: 'Paint',
+          keep: (_) => const [],
+        ),
+      ],
+      of: 'scenario',
+      what: 'Deleting',
+    );
+    a.serverGet = (q) => q.get(const GetOptions(source: Source.server));
+    // After expiry and before anyone resumes: B links a payment.
+    final l = await b.saveCostChecked('p', {
+      'item': 'Deposit',
+      'tutar': 50,
+      'pb': 'USD',
+      'tarih': '2026-12-07',
+      'budget': 'b1',
+    });
+    await e.settle(500);
+    final log = (await a.migrations()).firstWhere((m) => m.id == first.run);
+    final interrupted = a.isInterrupted(log);
+    final fin = await a.finishProtected(log);
+    // A second Finish of the same run must not start a competing run.
+    final again = await b.finishProtected(log);
+    await e.settle(500);
+    final line = await e.server('users/${e.uid}/garage/p/budget/b1');
+    final old = await e.server('users/${e.uid}/migrations/${first.run}');
+    check(first.deleted.isEmpty, 'nothing deleted after expiry');
+    check(interrupted, 'shown as interrupted in Data checks');
+    check(l.ok, 'B could link after expiry');
+    check(line != null && line['deleting'] == null, 'line kept, unmarked');
+    check(fin.deleted.isEmpty, 'Finish re-checked and kept the line');
+    check(old?['status'] == 'superseded', 'old run superseded');
+    check(
+      again.deleted.isEmpty && again.state.name == 'failed',
+      'second Finish refused',
+    );
+    b.dispose();
+    return [
+      'first run: ${first.state.name}: ${first.message}',
+      'B link after expiry: ${l.ok ? 'saved' : l.message}',
+      'Finish: ${fin.state.name}: ${fin.message}',
+      'second Finish: ${again.state.name}: ${again.message}',
+    ];
+  }),
+
+  Scenario('V22cancel', 'interrupted run cancelled on the other device', (
+    e,
+  ) async {
+    await e.root.collection('garage').doc('p').set({'name': '997'});
+    await e.root.collection('garage/p/budget').doc('b1').set({
+      'item': 'Paint',
+      'tutar': 100,
+    });
+    final a = await e.device(e.dbA), b = await e.device(e.dbB);
+    a.protectTtl = const Duration(seconds: 1);
+    a.serverGet = (q) async {
+      await Future<void>.delayed(const Duration(seconds: 2));
+      return q.get(const GetOptions(source: Source.server));
+    };
+    final first = await a.protectedDelete(
+      [
+        DelTarget(
+          ref: a.budgetRef('p').doc('b1'),
+          key: refKey(XlKind.budget, 'p', 'b1'),
+          label: 'Paint',
+          keep: (_) => const [],
+        ),
+      ],
+      of: 'scenario',
+      what: 'Deleting',
+    );
+    a.serverGet = (q) => q.get(const GetOptions(source: Source.server));
+    final log = (await b.migrations()).firstWhere((m) => m.id == first.run);
+    final c = await b.cancelProtected(log);
+    final fin = await a.finishProtected(log);
+    await e.settle(500);
+    final line = await e.server('users/${e.uid}/garage/p/budget/b1');
+    final st = await e.server('users/${e.uid}/migrations/${first.run}');
+    check(c.name == 'confirmed', 'cancel confirmed');
+    check(st?['status'] == 'cancelled', 'run cancelled');
+    check(line != null && line['deleting'] == null, 'line kept, no mark');
+    check(fin.deleted.isEmpty, 'Finish after Cancel deletes nothing');
+    b.dispose();
+    return [
+      'cancel: ${c.name}',
+      'Finish after cancel: ${fin.state.name}: ${fin.message}',
+    ];
+  }),
+
+  Scenario('V22chunk', 'document copy stopped after chunk 1, then undone', (
+    e,
+  ) async {
+    await e.root.collection('garage').doc('p').set({'name': '997'});
+    final w = e.dbA.batch();
+    for (var i = 0; i < 250; i++) {
+      w.set(e.root.collection('garage/p/docs').doc('d$i'), {
+        'kind': 'Manual',
+        'title': 'Manual $i',
+        'url': 'https://store/users/u/cars/p/docs/d$i.pdf',
+      });
+    }
+    await w.commit();
+    final a = await e.device(e.dbA);
+    await e.until(() => a.carDocsOf('p').length == 250, 'A sees 250 docs');
+    a.onCopyChunk = (n) async {
+      if (n == 1) throw StateError('connection lost');
+    };
+    final (s, why) = await a.runDocCopy(
+      docCopyPlan('p', a.carDocsOf('p'), a.library),
+    );
+    a.onCopyChunk = null;
+    await e.dbA.waitForPendingWrites();
+    await e.settle(3000);
+    final copied = (await e.serverAll('users/${e.uid}/library')).length;
+    final log = (await a.migrations()).firstWhere(
+      (m) => m.kind == 'docs-to-library',
+    );
+    final (us, kept) = await a.undoDocCopy(log);
+    await e.dbA.waitForPendingWrites();
+    await e.settle(800);
+    final after = (await e.serverAll('users/${e.uid}/library')).length;
+    final old = (await e.serverAll('users/${e.uid}/garage/p/docs')).length;
+    check(s.name != 'confirmed', 'copy reported as not complete (${s.name})');
+    check(copied == 200, 'chunk 1 landed, chunk 2 did not ($copied)');
+    check(after == 0, 'undo removed the copies that landed ($after left)');
+    check(old == 250, 'old car records untouched ($old)');
+    return [
+      'copy: ${s.name} ${why.take(2).join(' / ')}; log ${log.status} '
+          'ok ${log.data['ok']} failed ${log.data['failed']}',
+      'library after copy: $copied; undo: ${us.name}, kept ${kept.length}; '
+          'library after undo: $after',
+    ];
+  }),
+  // ---------------- BA-V5 remainder: real Storage (emulator) ----------
+  Scenario('BAV5st', 'car delete on real Storage keeps diecast pictures', (
+    e,
+  ) async {
+    final fs = FirebaseStorage.instance;
+    final u = 'users/${e.uid}';
+    final jpg = SettableMetadata(contentType: 'image/jpeg');
+    final pdf = SettableMetadata(contentType: 'application/pdf');
+    final bytes = Uint8List.fromList(List.filled(64, 7));
+    Future<String> put(String path, SettableMetadata m) async {
+      final r = fs.ref(path);
+      await r.putData(bytes, m);
+      // The emulator hands out http://127.0.0.1 URLs; the app stores the
+      // production form, so the records get that (same bucket and path).
+      return 'https://firebasestorage.googleapis.com/v0/b/'
+          '${r.bucket}/o/${Uri.encodeComponent(path)}?alt=media&token=t';
+    }
+
+    // Diecast pictures (as the diecast app names them) and car files.
+    await put('$u/images/dc1.jpg', jpg);
+    await put('$u/images/dc1_t.jpg', jpg);
+    final own = await put('$u/cars/x/photos/a.jpg', jpg);
+    final shared = await put('$u/cars/x/docs/dx.pdf', pdf);
+    final other = await put('$u/cars/p/photos/b.jpg', jpg);
+    await e.root.collection('items').doc('dc1').set({
+      'name': 'Porsche 911 1:18',
+      'imgUrl': 'https://example.invalid/images/dc1.jpg',
+    });
+    await e.root.collection('garage').doc('x').set({'name': 'UAT 997'});
+    await e.root.collection('garage').doc('p').set({'name': '997'});
+    await e.root.collection('garage/x/photos').doc('a').set({'url': own});
+    await e.root.collection('garage/p/photos').doc('b').set({'url': other});
+    // A library document the deleted car shares with car p.
+    await e.root.collection('library').doc('dx').set({
+      'kind': 'Manual',
+      'title': 'Manual',
+      'url': shared,
+      'cars': ['x', 'p'],
+    });
+    final a = await e.device(e.dbA);
+    await e.until(() => a.car('x') != null, 'A loads');
+    final store = FirebaseFileStore(fs);
+    check(store.pathOf(own) == '$u/cars/x/photos/a.jpg', 'URL maps to path');
+    final r = await a.deleteCar('x', files: store);
+    await e.settle(800);
+    final left = <String>{
+      ...await store.listAll('$u/images'),
+      ...await store.listAll('$u/cars'),
+    };
+    check(r.records.name == 'confirmed', 'car deleted (${r.records.name})');
+    check(left.contains('$u/images/dc1.jpg'), 'diecast picture kept');
+    check(left.contains('$u/images/dc1_t.jpg'), 'diecast thumbnail kept');
+    check(!left.contains('$u/cars/x/photos/a.jpg'), 'car\'s own photo removed');
+    check(left.contains('$u/cars/x/docs/dx.pdf'), 'shared library file kept');
+    check(left.contains('$u/cars/p/photos/b.jpg'), 'other car\'s photo kept');
+    return [
+      'deleteCar: ${r.records.name}; removed ${r.filesRemoved}; '
+          'left ${r.filesLeft}; kept note: ${r.filesKept}',
+      'Storage afterwards: ${left.toList()..sort()}',
     ];
   }),
 ];

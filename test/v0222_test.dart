@@ -323,6 +323,29 @@ void main() {
       return 'run1';
     }
 
+    test('marks that expire during a slow run leave it interrupted', () async {
+      final (db, st) = await withBudget();
+      st.protectTtl = const Duration(milliseconds: 50);
+      st.serverGet = (q) async {
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+        return q.get();
+      };
+      final r = await st.protectedDelete(
+        [budgetTarget(st, 'b1')],
+        of: 'test',
+        what: 'Deleting',
+      );
+      expect(r.deleted, isEmpty);
+      expect(r.kept.single, contains('protection expired'));
+      await settleDown();
+      final log = (await st.migrations()).firstWhere((m) => m.id == r.run);
+      expect(st.isInterrupted(log), isTrue);
+      st.serverGet = (q) => q.get();
+      st.protectTtl = markTtl;
+      final f = await st.finishProtected(log);
+      expect(f.deleted, ['Budget b1']);
+    });
+
     test('a link to a record being deleted is refused, entries kept', () async {
       final (db, st) = await withBudget();
       await interrupted(db, ageMin: 1);

@@ -494,6 +494,9 @@ extension ProtectedStore on Store {
         notSent: targets.length,
         error: s0 == SyncState.pending
             ? 'the server did not answer, so the deletion did not start'
+            : '$e0'.contains('no longer interrupted')
+            ? 'that deletion is no longer interrupted (it was finished or '
+                  'cancelled, here or on another device)'
             : 'this needs a connection ($e0)',
       );
     }
@@ -734,7 +737,13 @@ extension ProtectedStore on Store {
         break;
       }
     }
-    if (state == SyncState.confirmed) {
+    // A mark that expired before its deletion leaves the run interrupted:
+    // Data checks offers Finish (fresh protection, every check again) or
+    // Cancel for what is left.
+    final expired = kept.any((k) => k.contains('protection expired'));
+    if (state == SyncState.confirmed && expired) {
+      log.update({'kept': kept}).catchError(_onError);
+    } else if (state == SyncState.confirmed) {
       _finishLog(log, kept.isEmpty ? 'done' : 'partly done', kept: kept);
     } else if (state == SyncState.failed && deleted.isNotEmpty) {
       _finishLog(log, 'partial', kept: kept);
