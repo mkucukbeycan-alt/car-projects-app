@@ -1,0 +1,292 @@
+# MK's Garage: architectural decisions and phased implementation plan
+
+- **Status:** Phase 1 is in progress (it was accepted as immediate improvements). **Phases 2–7 wait for Mehmet's approval.**
+- **Date:** 2026-12-07.
+- **Supersedes:** the proposals in [2026-12-07-record-relationships-review.md](2026-12-07-record-relationships-review.md). That document stays unchanged as the original assessment.
+- **Inputs:**
+  - the original assessment (PR 30)
+  - the independent reviews by ChatGPT and Gemini, relayed by Mehmet
+  - Mehmet's decisions of 2026-12-07 12:50Z
+  - the audit register in [../audits/README.md](../audits/README.md)
+- **IDs kept:** every UAT (UAT-1…7, UAT-T1) and audit ID (DEF-, RSK-, IMP-, S2-, ARC-) keeps its meaning.
+
+**Ground rules for every phase**
+- No structural migration or bulk data change runs without Mehmet's explicit approval of that specific run.
+- Each migration first shows a preview of what it would change. It is reversible: the old fields are kept until a later, separately approved clean-up.
+- Nothing is re-imported, overwritten, deleted or reclassified automatically.
+- Money keeps strict dates and Excel-parity formulas (DEF-02, IMP-01).
+- No AI integration, and no unrelated features.
+
+---
+
+## Part A: architectural decisions
+
+### ADR-1: Physical items and configuration are different records (UAT-1, UAT-2)
+
+**Decision**
+
+There are two record types, linked to each other.
+
+| | **Configuration record** (existing build sheet, `garage/{car}/build`) | **Physical item** (new, `users/{uid}/items`) |
+|---|---|---|
+| Describes | A component position or feature **of a car**: what the car has, had from the factory, or does not have | **One physical object** you own: a fuse, a caliper, an engine |
+| Examples | "Front brake calipers", "Steering wheel", "Rear spoiler: Not fitted", "Drive: AWD (factory)" | "Mega fuse 175 A #1", "Mega fuse 175 A #2", "Carbon 991 steering wheel" |
+| Fields kept | unit, name, number, maker, tags, confidence, installation status (incl. Not fitted), factory info, system, position | — |
+| New fields | `items: [itemId]`: the physical item(s) fitted in this position, optional | `carId` ('' = workshop), `state` (Ordered / In stock / Fitted / Removed / For sale / Sold / Scrapped / Lost), `location` (free text: "Workshop shelf B"), `slot` (config record id while fitted), `cost` and `unitCost` (purchase link), partNo, brand, name, note, `src`, `createdAt` |
+
+- **One authoritative record per physical object.** Moving an item from the workshop to a car changes **fields** (`carId`, `state`, `slot`, `location`). The record never moves between collections, so every purchase, photo, document and job reference to it stays valid. This is Mehmet's decision 1.
+- **Why a user-level collection:** an item can belong to no car, or move between cars. Firestore paths are fixed once a document is created, so an item kept under one car would have to be copied to change car, which breaks identity. Security is unchanged, because `users/{uid}/**` is already owner-only. Queries by `carId` and `state` are simple single-field queries.
+- **Configuration records are not inventory.** "Not fitted", factory and absent components are never items and are never counted as stock (same rule as v0.9.6).
+- **Existing data:**
+  - **Spare parts (`users/{uid}/parts`)** become items **with the same document ids**. That is a copy into `items`; the old docs are kept, read-only, until a separately approved clean-up.
+  - **Build-sheet records** stay configuration records. Items for fitted parts are created only when you want them, for example from a purchase. No bulk conversion.
+  - **Shelf** stays for consumables and tools (litres, packs). It gets a `cost` link and is not split into units.
+
+**Rejected alternative: build-sheet records as items.** It mixes "position on the car" with "object". It cannot represent a garage-wide spare without moving records, and a spare would disappear from the car's history when moved.
+
+### ADR-2: Immutable identities and Excel source keys (RSK-01, Mehmet decision 2)
+
+- **Every record's Firestore document id is permanent**, and all references use it. Ids are never derived from names, titles, dates or row positions **for new records**.
+- **Imported records** get two new fields:
+  - `srcKey`: where the row came from, e.g. `{file: "Proje_997_Cabrio", sheet: "Harcamalar", key: "No 102"}`. For sheets without a No column, the key is the row's content key.
+  - `fp`: a fingerprint used to match rows, e.g. date + amount + currency for costs, and item + interval for maintenance.
+- **Existing documents keep their ids**, including the old `x102`, `b5`, `m3`, `jm1`. Renaming documents would break references. From then on those ids are treated as opaque. Re-import matches rows by **`srcKey` + `fp`**, never by document id or position. This makes the position-based ids (`m…`, `jm…`) harmless without moving anything.
+- **New imported rows** get auto ids.
+- **Migration (Phase 2):** a one-time, previewed run writes `srcKey` and `fp` onto existing imported records. Rows it cannot match with certainty are listed for you. They are never guessed.
+
+### ADR-3: Re-import is a reviewed three-way merge (RSK-01, Mehmet decision 3)
+
+- Each imported row stores `xl`: a **baseline** of the values Excel gave at the last import.
+- On re-import, field by field:
+  - Excel changed and the app did not: take Excel's value.
+  - The app changed and Excel did not: keep the app's value.
+  - **Both changed:** a conflict, shown in the preview. **You choose**, and the default is keep.
+- **First import after this change** (old rows have no baseline): the preview shows every field where Excel and the app differ, side by side. **Nothing is assumed authoritative.** Rows you don't decide stay untouched and stay listed.
+- App-originated fields and all links are never written by an import.
+- Rows gone from Excel are listed, not deleted. A row with app links is never deleted.
+- A matched row whose fingerprint changed (e.g. No 102 now has another date or amount) is shown as "same purchase?" for confirmation.
+
+### ADR-4: Historical dates (UAT-5.1, Mehmet decision 4)
+
+- **Form:** an event date is `YYYY-MM-DD`, `YYYY-MM`, `YYYY` or empty (unknown). It is stored as a plain string, so there is no schema change. The creation time is never used as an event date.
+- **Precision carries through:**
+  - A year-only completion plus a 1-year interval gives "due **2026**", never 1 January 2026.
+  - A month-only date gives "due **2026-05**".
+  - The current maintenance due calculation is already year-based. It will keep each date's precision.
+- **Sorting:** a partial date sorts at the start of its period, and ties keep their order.
+- **Money stays strict:** costs, budget and garage costs use `isDay` only (DEF-02).
+- **Used for:**
+  - photo `taken`
+  - document date
+  - build-sheet fitted and removed dates
+  - Factory vs now change date
+  - job, maintenance and notebook dates
+  - AI-record import (year-only dates kept)
+
+### ADR-5: Maintenance has three layers (UAT-6, Mehmet decision 5)
+
+| Layer | Record | Holds |
+|---|---|---|
+| **Policy** | MaintItem (existing) | What and how often: interval years / km (owner-defined text kept as written), `basis` (Manufacturer / Owner), `condition` (condition-based items), group |
+| **Planned occurrences** | MaintItem `planned: [years]` | Years marked to be done. Imported from the **green** cells and editable. **Light pink** means no intervention planned, so nothing is stored. **Yellow** is stored as `flagged` years until Mehmet confirms what it means. |
+| **Actual events** | Job, shown as **Work done** | The one authoritative completion: historical date, km, linked policy items (`maint: [ids]`), parts/items, photos, documents, costs (job lines) |
+
+- **One source of truth:** a policy item's "done" history is **derived** from the Work done records that link to it. Correcting a job's date or km therefore changes the next due date everywhere, with nothing else to update.
+- **Legacy `done` entries** (Excel ticks, entries logged in the app) are shown as they are. A previewed migration in Phase 5 turns each one into a Work done record, or links it to an existing one, then marks it migrated. Approval is required.
+- **Planned work statuses:** Open → Planned → In progress → Done / Dropped, on the existing WishItem.
+  - **Wishlist** = Open items.
+  - **Planned work** = Planned and In progress items.
+
+  These are two views of one record type. Done links to its Work done record.
+- **Separate actions stay separate policy items:** e.g. an oil top-up is condition-based; an oil and filter change is 1 year / 10,000 km.
+
+### ADR-6: Factory vs now (UAT-5.2, 5.3, Mehmet decision 6)
+
+- A spec line may reference **several** configuration records, `parts: [buildIds]`. Example: AWD → RWD references the front differential, the front drive shafts and the transfer components. The line's "Now" summary is curated. The detail is never typed twice: it is shown from the referenced records.
+- `evidence: [ref]` points at existing documents or photos. New spec uploads are stored **once**, as Documents of kind "Spec sheet". The old `Car.specSheets` keep working and are listed with them.
+
+### ADR-7: Search (UAT-3)
+
+Search adds costs, budget lines, maintenance, documents, garage running costs and Factory vs now lines.
+- Each result shows its kind, its car and the key detail, and opens the record.
+- Costs appear only in the owner app. Presentation mode has no search.
+- Links are shown on results ("→ 2 items"), never as duplicate results.
+
+### ADR-8: Controlled review of imported records (Mehmet decision 7)
+
+A "Review imported records" queue lists candidates. **Every change is your choice, one record at a time.**
+- wishlist items that look like completed events
+- AI-record rows that were skipped (maintenance tables, spares not on the shelf)
+- year-only dates that were dropped
+- build-sheet rows with an unclear status (ARC-01)
+- purchases with no linked item
+
+Source text and provenance (`from`, `src`, original row) stay on every record.
+
+---
+
+## Part B: phased plan
+
+Each phase is reviewed (ChatGPT and Gemini) and merged before the next starts.
+
+### Phase 1: immediate improvements (in progress)
+
+**Scope**
+- Search coverage (ADR-7).
+- Historical date field and precision rules (ADR-4), including the Factory vs now "defaults to today" bug.
+- ARC-01: build-sheet paste recognises every status.
+- ARC-02, together with S2-H3: replacement saved as one batch only on Save; no automatic Confirmed or today's date.
+- UAT-T1 thumbnail verification with existing photos.
+
+**Data change:** none. Only optional string values, and new paste results.
+
+**Migration risk:** none.
+
+**Regression tests**
+- search finds a cost, a maintenance item and a document; no cost in the results without the owner view
+- date parse, format and sort for all four forms
+- due year from a year-only date
+- `_place` for every status word, English and Turkish
+- a cancelled replacement writes nothing
+- a saved replacement writes both records
+- the Factory vs now editor leaves the date empty unless you set it
+
+**Acceptance**
+- "Mega" finds both Mega fuse costs.
+- A new spec change has no date until one is given.
+- A pasted "Not fitted" stays Not fitted.
+- Cancelling Replace leaves the old part unchanged.
+- Thumbnails match their photos in the existing Porsche gallery (Mehmet checks).
+
+### Phase 2: data-integrity foundations (approval needed)
+
+**Scope**
+- ADR-2: `srcKey` and `fp` on imported records, and the matching engine.
+- ADR-3: the `xl` baseline and the three-way merge, with the first-import difference preview.
+- A **reference checker**, shown in Settings: it lists every link pointing at a missing record (cost → budget, job line → cost, photo → part, wish → budget, …).
+- A migration framework: preview → approve → run in batches → log. Each run records a `migrations/{id}` entry with counts and before-values, so it can be undone.
+
+**Migration:** write `srcKey` and `fp` on existing imported rows. This is additive, no id changes, and needs one approval.
+
+**Risks**
+- Rows matched wrongly: mitigated by `fp`, and uncertain rows are listed, never matched.
+- Batch limits: 400 per batch, already in place.
+- Interrupted runs: each batch is idempotent.
+
+**Regression tests**
+- Re-import with rows inserted, removed and reordered keeps every link.
+- An app-only edit survives.
+- A two-sided edit is a conflict.
+- A row without a baseline shows its differences.
+- A renumbered No is flagged.
+- The Excel totals still match.
+
+**Acceptance**
+- Re-importing both workbooks shows zero unexpected changes, and every difference is listed.
+- The reference checker reports zero broken links, or lists them.
+
+### Phase 3: physical inventory (approval needed)
+
+**Scope**
+- ADR-1: the `items` collection.
+- "Create items from purchase", with quantity, unit cost and links.
+- "Link purchase to item".
+- Non-inventory flag on costs.
+- "Purchases not yet linked".
+- Assign / return / sell actions that change fields only.
+- Workshop and car views of the same items.
+- Config record → fitted item links.
+
+**Migration:** spare parts copied to `items` with the same ids (previewed, approved). Old docs kept read-only.
+
+**Risks**
+- An item and a config record could disagree: the config record shows the item's state, and the item's state is authoritative.
+- Allocated unit cost must never be added to totals: tested.
+
+**Regression tests**
+- Two items from the Mega fuse cost; the cost total is unchanged.
+- An item moved from workshop to car keeps its id, photos and cost link.
+- Re-import keeps item links.
+- No item counts as both Fitted and In stock.
+
+**Acceptance**
+- The Mega fuse example works end to end: one fuse fitted to the Mustang, one on the shelf, both linked to the $10.53 purchase. The ledger is unchanged.
+
+### Phase 4: photos and documents (approval needed)
+
+**Scope**
+- `taken` (from the picture's capture date when there is one; otherwise unknown).
+- `roles {target: purpose}` overriding the default purpose, for config records and items.
+- Before/after uses `roleFor`.
+- The evidence reference picker, reused by Phase 6.
+
+**Migration:** none needed. Optional, approved runs: "Read capture dates from stored originals" (phone only) and "Move spec sheets into Documents".
+
+**Regression tests**
+- Old photos show unchanged.
+- One photo is After for part A and Before for part B.
+- An upload never defaults to Before.
+
+**Acceptance**
+- The steering wheel / dashboard example from UAT-4 works with one stored photo.
+
+### Phase 5: maintenance lifecycle (approval needed)
+
+**Scope**
+- ADR-5: `basis`, `condition`, `planned` and `flagged` years.
+- A year grid like Bakım_Planı (green planned, ✓ done, pink none).
+- Work done ↔ policy links.
+- Derived done history.
+- Open / Planned / In progress / Done / Dropped statuses.
+- The review queue (ADR-8) for misclassified records.
+
+**Migration:** legacy done entries become Work done records or links (previewed per item, approved). Re-reading the green and yellow cells from the workbook goes through the Phase 2 import preview.
+
+**Risks**
+- Duplicate service events when a Yapılanlar job and a tick describe the same service: the preview proposes the link and you confirm it.
+
+**Regression tests**
+- Correcting a Work done date moves the next due date.
+- A year-only done with a 1-year interval gives due next year, not a day.
+- Recurring items are never "completed".
+- Top-up and change are independent.
+
+**Acceptance**
+- The 997 plan in the app matches the workbook's grid year by year.
+- The oil top-up can be moved from the wishlist to Work done by review.
+
+### Phase 6: Factory vs now (approval needed)
+
+**Scope:** ADR-6. Multi-record references, evidence links, and "Now" shown from the referenced records.
+
+**Migration:** none needed. Existing lines keep their text.
+
+**Regression tests**
+- The AWD → RWD line references three records.
+- Removing a referenced record shows a broken-link warning, using the Phase 2 checker.
+
+**Acceptance**
+- Option codes and VIN decode, already in Documents, can be attached without uploading them again.
+
+### Phase 7: progress and final reconciliation (approval needed)
+
+**Scope**
+- DEF-04, three separate indicators:
+  - physical restoration progress: Planned work statuses only
+  - documentation completeness
+  - budget utilisation (Budget tab only)
+- A **live-record reconciliation** against both workbooks and the AI records, using the Phase 2 engine and the ADR-8 queue. Each source row is shown as imported, transformed, omitted or conflicting.
+
+**Regression tests**
+- An over-budget line has no effect on progress.
+- Progress changes only when a planned-work status changes.
+
+**Acceptance**
+- Mehmet, ChatGPT and Gemini sign off the reconciliation report against the live data.
+
+---
+
+## Open questions
+
+1. **Yellow cells in Bakım_Planı:** what do they mean? Until you confirm, they are kept as "flagged" years and not interpreted.
+2. **Phase 2 onwards:** approve the plan as a whole, or phase by phase?
