@@ -58,7 +58,7 @@ List<Widget> importReview(
   BuildContext context,
   ReimportPlan plan,
   ReimportChoices ch,
-  Set<String> linked,
+  List<String> Function(XlKind kind, String id) linkedFrom,
   VoidCallback onChanged,
 ) {
   final added = plan.withStatus(RowStatus.added).toList();
@@ -240,22 +240,23 @@ List<Widget> importReview(
         style: TextStyle(color: PL.muted, fontSize: 12),
       ),
       for (final r in gone)
-        CheckboxListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(rowLabel(r)),
-          subtitle: linked.contains(r.docId)
-              ? const Text('Linked: kept')
-              : const Text('Delete it'),
-          value: ch.delete.contains(r.docId),
-          onChanged: linked.contains(r.docId)
-              ? null
-              : (on) {
-                  on == true
-                      ? ch.delete.add(r.docId)
-                      : ch.delete.remove(r.docId);
-                  onChanged();
-                },
-        ),
+        if (linkedFrom(r.kind, r.docId) case final why)
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(rowLabel(r)),
+            subtitle: why.isNotEmpty
+                ? Text('Kept: used by ${_usedBy(why)}')
+                : const Text('Delete it'),
+            value: why.isEmpty && ch.delete.contains(r.docId),
+            onChanged: why.isNotEmpty
+                ? null
+                : (on) {
+                    on == true
+                        ? ch.delete.add(r.docId)
+                        : ch.delete.remove(r.docId);
+                    onChanged();
+                  },
+          ),
     ],
     if (renumbered.isNotEmpty)
       ExpansionTile(
@@ -300,4 +301,16 @@ List<Widget> importReview(
         ],
       ),
   ];
+}
+
+/// "2 inventory parts and a Work done line" from what links to a record.
+String _usedBy(List<String> why) {
+  final n = <String, int>{};
+  for (final w in why) {
+    n[w] = (n[w] ?? 0) + 1;
+  }
+  return [
+    for (final MapEntry(:key, :value) in n.entries)
+      value == 1 ? key : '$value × ${key.replaceFirst(RegExp(r'^an? '), '')}',
+  ].join(', ');
 }

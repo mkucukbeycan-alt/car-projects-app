@@ -514,6 +514,86 @@ XlWrite _merge(RowPlan r, ReimportChoices choices) {
   }, clear);
 }
 
+/// A record named by kind, car and id, e.g. `cost:p1:c5` (audit ARC-11):
+/// a bare id alone could mean a record of another car or kind.
+String refKey(XlKind k, String car, String id) => '${k.name}:$car:$id';
+
+/// What links to Excel-owned records, in every collection (audit ARC-11):
+/// refKey → what points at it. [costs], [jobs], [wishes], [maint] are by
+/// car; [items] and [shelf] are the garage's inventory and shelf (each may
+/// point at a purchase of any car); [library] items may point at Work done
+/// records of the cars they are linked to ([libraryCars]; empty = every
+/// car in [carIds]).
+Map<String, List<String>> incomingLinks({
+  required Iterable<String> carIds,
+  Map<String, Iterable<Map<String, dynamic>>> costs = const {},
+  Map<String, Iterable<Map<String, dynamic>>> jobs = const {},
+  Map<String, Iterable<Map<String, dynamic>>> wishes = const {},
+  Map<String, Iterable<Map<String, dynamic>>> maint = const {},
+  Iterable<Map<String, dynamic>> items = const [],
+  Iterable<Map<String, dynamic>> shelf = const [],
+  Iterable<Map<String, dynamic>> library = const [],
+}) {
+  final out = <String, List<String>>{};
+  void add(XlKind k, String car, Object? id, String what) {
+    final s = '${id ?? ''}';
+    if (car.isEmpty || s.isEmpty) return;
+    out.putIfAbsent(refKey(k, car, s), () => []).add(what);
+  }
+
+  for (final MapEntry(key: car, value: l) in costs.entries) {
+    for (final c in l) {
+      add(XlKind.budget, car, c['budget'], 'a cost');
+    }
+  }
+  for (final MapEntry(key: car, value: l) in wishes.entries) {
+    for (final w in l) {
+      add(XlKind.budget, car, w['budget'], 'planned work');
+      add(XlKind.job, car, w['job'], 'planned work');
+    }
+  }
+  for (final MapEntry(key: car, value: l) in jobs.entries) {
+    for (final j in l) {
+      for (final ln in (j['lines'] as List?) ?? const []) {
+        if (ln is Map) {
+          for (final id in (ln['costIds'] as List?) ?? const []) {
+            add(XlKind.cost, car, id, 'a Work done line');
+          }
+        }
+      }
+      for (final id in (j['maint'] as List?) ?? const []) {
+        add(XlKind.maint, car, id, 'a Work done record');
+      }
+    }
+  }
+  for (final MapEntry(key: car, value: l) in maint.entries) {
+    for (final m in l) {
+      for (final d in (m['doneMoved'] as List?) ?? const []) {
+        final t = '$d';
+        final i = t.lastIndexOf('→');
+        if (i >= 0) {
+          add(XlKind.job, car, t.substring(i + 1), 'a maintenance tick');
+        }
+      }
+    }
+  }
+  for (final x in items) {
+    add(XlKind.cost, '${x['costCar'] ?? ''}', x['cost'], 'an inventory part');
+  }
+  for (final x in shelf) {
+    add(XlKind.cost, '${x['costCar'] ?? ''}', x['cost'], 'a shelf item');
+  }
+  for (final l in library) {
+    final cs = [for (final c in (l['cars'] as List?) ?? const []) '$c'];
+    for (final car in cs.isEmpty ? carIds : cs) {
+      for (final id in (l['jobs'] as List?) ?? const []) {
+        add(XlKind.job, car, id, 'a library document');
+      }
+    }
+  }
+  return out;
+}
+
 /// Records whose deletion would break a link: costs used by a job line,
 /// budget lines a cost or a wish counts against.
 Set<String> linkedIds({

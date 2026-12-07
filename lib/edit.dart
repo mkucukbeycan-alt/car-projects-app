@@ -310,6 +310,7 @@ const keptFields = [
   'merged',
   'prevStatus',
   'keepBefore',
+  'keepAfter',
   'project',
   'effort',
 ];

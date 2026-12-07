@@ -255,7 +255,7 @@ class _ImportPageState extends State<ImportPage> {
           context,
           st.planImport(p, target),
           choices,
-          st.linkedRecords(target),
+          (k, id) => st.linkedFrom(target, k, id),
           () => setState(() {}),
         ),
       if (target.isEmpty) ...[

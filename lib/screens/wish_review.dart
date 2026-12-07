@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models.dart';
 import '../packages.dart';
 import '../store.dart';
+import '../sync.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'notebook.dart' show WishEditor;
@@ -257,17 +258,7 @@ class DuplicateReviewPage extends StatelessWidget {
                 ),
                 onTap: () => openPage(context, WishEditor(car: car, item: w)),
                 trailing: TextButton(
-                  onPressed: () async {
-                    if (!await confirm(
-                      context,
-                      'Undo this combine?',
-                      'Both items go back to how they were before it.',
-                      ok: 'Undo',
-                    )) {
-                      return;
-                    }
-                    st.undoCombine(car.id, w);
-                  },
+                  onPressed: () => undoCombineFlow(context, st, car.id, w),
                   child: const Text('Undo'),
                 ),
               ),
@@ -276,4 +267,111 @@ class DuplicateReviewPage extends StatelessWidget {
       ),
     );
   }
+}
+
+String _fieldName(String f) => switch (f) {
+  'title' => 'Title',
+  'note' => 'Note',
+  'status' => 'Status',
+  'must' => 'Must do',
+  'budget' => 'Budget line',
+  'job' => 'Work done link',
+  'also' => 'Combined from',
+  'parent' => 'Package',
+  'why' => 'Why',
+  'parts' => 'Parts',
+  'effort' => 'Effort (days)',
+  _ => f,
+};
+
+String _show(Object? v) {
+  if (v == null || (v is String && v.isEmpty)) return '(empty)';
+  if (v is List) return '${v.length} entries';
+  final t = '$v'.replaceAll('\n', ' ');
+  return t.length > 80 ? '${t.substring(0, 80)}…' : t;
+}
+
+/// Undo of a combine with the owner in charge (audit ARC-03): refused with
+/// the reason when it cannot be undone; fields of the survivor edited
+/// since the combine are listed and keep their current value unless the
+/// owner ticks them to go back.
+/// Returns true when it was undone.
+Future<bool> undoCombineFlow(
+  BuildContext context,
+  Store st,
+  String car,
+  WishItem drop,
+) async {
+  final keep = st.wishOf(car).where((w) => w.id == drop.mergedInto).firstOrNull;
+  final plan = undoCombinePlan(drop, keep);
+  if (!plan.ok) {
+    snack(context, 'Cannot undo: ${plan.refused}');
+    return false;
+  }
+  final revert = <String>{};
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (d) => StatefulBuilder(
+      builder: (d, set) => AlertDialog(
+        title: const Text('Undo this combine?'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                plan.conflicts.isEmpty
+                    ? 'Both items go back to how they were before it.'
+                    : plan.legacy
+                    ? 'Both items come back. This combine is older than the '
+                          'edit check, so every field of “${keep!.title}” that '
+                          'differs from before is listed. Tick the ones that '
+                          'should go back; the others keep their value now.'
+                    : 'Both items come back. These fields of “${keep!.title}” '
+                          'were edited after the combine. They keep their '
+                          'value now unless you tick them to go back.',
+              ),
+              for (final c in plan.conflicts)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  value: revert.contains(c.field),
+                  onChanged: (v) => set(
+                    () => v == true
+                        ? revert.add(c.field)
+                        : revert.remove(c.field),
+                  ),
+                  title: Text('${_fieldName(c.field)}: back to before'),
+                  subtitle: Text(
+                    'Now: ${_show(c.now)}\nBefore: ${_show(c.before)}',
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(d, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(d, true),
+            child: const Text('Undo'),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (ok != true) return false;
+  final (s, msg) = await st.undoCombine(car, plan, revert: revert);
+  if (!context.mounted) return msg.isEmpty;
+  snack(
+    context,
+    msg.isNotEmpty
+        ? msg
+        : s == SyncState.pending
+        ? 'Undone on this device; syncs when online.'
+        : 'Combine undone.',
+  );
+  return msg.isEmpty;
 }

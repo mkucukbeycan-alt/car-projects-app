@@ -53,6 +53,14 @@ class Value {
 
   /// What the money would be worth now had it stayed in a TL deposit.
   double get tlWithInterest => tl + interest;
+
+  /// The amount in 'USD' or 'EUR' at the payment-date rate, or in 'TL' as
+  /// paid (same rule as [Sum.inCur]).
+  double inCur(String c) => switch (c) {
+    'EUR' => eur,
+    'TL' => tl,
+    _ => usd,
+  };
 }
 
 class Money {

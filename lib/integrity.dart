@@ -181,19 +181,67 @@ KeyPreview previewSourceKeys(Store st) {
 }
 
 /// A finished migration, from users/{uid}/migrations.
+/// Batches of 400 writes needed for [ops] writes.
+int batchesFor(int ops) => (ops + 399) ~/ 400;
+
 class MigrationLog {
   final String id;
+  final Map<String, dynamic> data;
   final String kind;
   final String at;
-  final String status; // running, done, undone
+  final String status; // as stored: running, done, undone, partly undone…
   final List<String> paths; // carId/kind/docId
   final int skipped;
+
+  /// Audit ARC-08: how many batches the run needs, and which landed
+  /// (`ok`) or were rejected (`failed`). Null for runs logged before.
+  final int? batches;
+  final List<int> ok, failed;
+
+  /// Ids a copy left out because the target already had them (ARC-13).
+  final List<String> clashes;
+
+  /// What each record looked like when the run wrote it (ARC-07), by id.
+  final Map<String, Map<String, dynamic>> snap;
+
   MigrationLog(this.id, Map<String, dynamic> m)
-    : kind = '${m['kind'] ?? ''}',
+    : data = m,
+      kind = '${m['kind'] ?? ''}',
       at = '${m['at'] ?? ''}',
       status = '${m['status'] ?? ''}',
       paths = [for (final p in (m['paths'] as List?) ?? const []) '$p'],
-      skipped = (m['skipped'] as num?)?.toInt() ?? 0;
+      skipped = (m['skipped'] as num?)?.toInt() ?? 0,
+      batches = (m['batches'] as num?)?.toInt(),
+      ok = {for (final x in (m['ok'] as List?) ?? const []) (x as num).toInt()}
+          .toList(),
+      failed = {
+        for (final x in (m['failed'] as List?) ?? const []) (x as num).toInt(),
+      }.toList(),
+      clashes = [for (final x in (m['clashes'] as List?) ?? const []) '$x'],
+      snap = {
+        if (m['snap'] is Map)
+          for (final MapEntry(:key, :value) in (m['snap'] as Map).entries)
+            if (value is Map) '$key': Map<String, dynamic>.from(value),
+      };
+
+  /// What happened to the run (audit ARC-08): done (every batch on the
+  /// server), pending (not all confirmed yet), partial (some batches
+  /// rejected after others landed), failed (none landed), or the stored
+  /// undo status. Runs logged before this read their stored status.
+  String get state {
+    if (status.contains('undone')) return status;
+    final n = batches;
+    if (n == null) return status;
+    final okN = ok.where((i) => i < n).length;
+    if (okN >= n) return 'done';
+    final bad = failed.where((i) => !ok.contains(i)).length;
+    if (bad > 0) return okN == 0 ? 'failed' : 'partial';
+    return 'pending';
+  }
+
+  /// Whether some of its writes may be on the server (so an undo is
+  /// offered).
+  bool get canUndo => state == 'done' || state == 'partial';
 }
 
 /// Splits a logged path back into its parts.
