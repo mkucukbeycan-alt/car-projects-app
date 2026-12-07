@@ -275,6 +275,9 @@ class Store extends ChangeNotifier {
     }
   }
 
+  /// Reports a save the server rejected, through [error] (audit RSK-02).
+  void reportSyncError(String what, Object e) => _onError(SyncError(what, e));
+
   void _onError(Object e) {
     error = e;
     notifyListeners();

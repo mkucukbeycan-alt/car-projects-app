@@ -388,6 +388,25 @@ class _CarEditorState extends State<CarEditor> {
   }
 
   @override
+  void dispose() {
+    name.dispose();
+    make.dispose();
+    model.dispose();
+    year.dispose();
+    plate.dispose();
+    vin.dispose();
+    color.dispose();
+    notes.dispose();
+    km.dispose();
+    projects.dispose();
+    faiz.dispose();
+    stopaj.dispose();
+    salePrice.dispose();
+    generation.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     Widget field(
       TextEditingController ctl,

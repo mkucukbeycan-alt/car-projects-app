@@ -81,7 +81,7 @@ class ShowcasePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final car = st.car(carId);
-    if (car == null) return const Scaffold(body: SizedBox());
+    if (car == null) return const DeletedCarPage();
     final areas = showcaseOf(st, car);
     final title = [
       if (car.year != null) '${car.year}',

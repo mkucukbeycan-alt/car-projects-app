@@ -37,6 +37,26 @@ class CarPage extends StatefulWidget {
   State<CarPage> createState() => _CarPageState();
 }
 
+/// The places inside a car page, by name rather than by tab number, so a
+/// link always lands on the tab and sub-tab it says (audit S2-H1).
+enum CarSection {
+  overview(0),
+  parts(1),
+  photos(2),
+  plan(3, log: 0),
+  notebook(3, log: 1),
+  jobs(3, log: 2),
+  maintenance(3, log: 3),
+  wishlist(3, log: 4),
+  costs(4, money: 0),
+  budget(4, money: 1);
+
+  final int tab; // Overview, Parts, Photos, Log, Money
+  final int? log; // Plan, Notebook, Jobs, Maintenance, Wishlist
+  final int? money; // Costs, Budget
+  const CarSection(this.tab, {this.log, this.money});
+}
+
 class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
   late final tabs = TabController(
     length: 5,
@@ -54,18 +74,11 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
     'Wishlist',
   ];
 
-  /// Opens a place the overview links to.
-  void _open(int i) => setState(() {
-    switch (i) {
-      case 4:
-        log = 3;
-        tabs.animateTo(3);
-      case 5:
-        log = 2;
-        tabs.animateTo(3);
-      default:
-        tabs.animateTo(i);
-    }
+  /// Opens a place the overview links to, by name (audit S2-H1).
+  void _open(CarSection to) => setState(() {
+    if (to.log != null) log = to.log!;
+    if (to.money != null) money = to.money!;
+    tabs.animateTo(to.tab);
   });
 
   Widget _seg(
@@ -109,10 +122,7 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
     final st = StoreScope.of(context);
     final car = st.car(widget.carId);
     if (car == null) {
-      return Scaffold(
-        appBar: AppBar(),
-        body: const Center(child: Text('This car was deleted.')),
-      );
+      return const DeletedCarPage();
     }
     final m = st.money;
     final costs = st.costsOf(car.id);
@@ -164,7 +174,7 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
       body: TabBarView(
         controller: tabs,
         children: [
-          CarOverview(car: car, totals: t, onOpenTab: _open),
+          CarOverview(car: car, totals: t, onOpen: _open),
           BuildTab(car: car, offOnly: widget.offCar),
           PhotosTab(car: car),
           _seg(

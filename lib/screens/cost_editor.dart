@@ -87,6 +87,15 @@ class _CostEditorState extends State<CostEditor> {
   }
 
   @override
+  void dispose() {
+    item.dispose();
+    amount.dispose();
+    note.dispose();
+    project.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final m = st.money;
@@ -383,6 +392,20 @@ class _BudgetEditorState extends State<BudgetEditor> {
   }
 
   @override
+  void dispose() {
+    item.dispose();
+    amount.dispose();
+    manual.dispose();
+    project.dispose();
+    note.dispose();
+    who.dispose();
+    for (final x in steps) {
+      x.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final linked = b == null
@@ -575,4 +598,9 @@ class _StepCtl {
     : name = TextEditingController(text: m?.name),
       amount = TextEditingController(text: amountText(m?.tutar, '')),
       done = m?.done ?? false;
+
+  void dispose() {
+    name.dispose();
+    amount.dispose();
+  }
 }

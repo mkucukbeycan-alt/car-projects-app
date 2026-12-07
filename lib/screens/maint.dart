@@ -7,6 +7,7 @@ import '../format.dart';
 import '../models.dart';
 import '../plan.dart';
 import '../store.dart';
+import '../sync.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -98,13 +99,19 @@ Future<void> logDone(
 ) async {
   final e = await askDone(context, m, car);
   if (e == null) return;
-  st
-      .maintRef(car.id)
-      .doc(m.id)
-      .update({
-        'done': ([...m.done, e]..sort()),
-      })
-      .catchError((Object _) {});
+  // Audit S2-M4: wait briefly for the save; never claim success for a
+  // rejected write, and report a late rejection (see sync.dart).
+  final (state, err) = await settle(
+    st.maintRef(car.id).doc(m.id).update({
+      'done': ([...m.done, e]..sort()),
+    }),
+    onLateError: (x) => st.reportSyncError('Logging ${m.item}', x),
+  );
+  if (state == SyncState.failed) {
+    st.reportSyncError('Logging ${m.item}', err!);
+    if (context.mounted) snack(context, 'Not logged: $err');
+    return;
+  }
   // Keep the car's odometer up to date when a newer reading is given.
   final km = int.tryParse(e.contains('|') ? e.split('|')[1] : '');
   if (km != null && (car.km == null || km > car.km!)) {
@@ -115,7 +122,14 @@ Future<void> logDone(
     'Maintenance done: ${m.item} (${fmtDone(e)})',
     group: m.group.isEmpty ? 'Maintenance' : m.group,
   );
-  if (context.mounted) snack(context, 'Logged: ${m.item}');
+  if (context.mounted) {
+    snack(
+      context,
+      state == SyncState.pending
+          ? 'Logged on this device (syncs when online): ${m.item}'
+          : 'Logged: ${m.item}',
+    );
+  }
 }
 
 class MaintTab extends StatelessWidget {
@@ -288,6 +302,17 @@ class _MaintEditorState extends State<MaintEditor> {
       'ord': m?.ord ?? DateTime.now().millisecondsSinceEpoch,
     }, id: m?.id);
     Navigator.pop(context);
+  }
+
+  @override
+  void dispose() {
+    item.dispose();
+    group.dispose();
+    every.dispose();
+    years.dispose();
+    km.dispose();
+    note.dispose();
+    super.dispose();
   }
 
   @override

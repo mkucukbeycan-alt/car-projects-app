@@ -35,10 +35,7 @@ class DossierPage extends StatelessWidget {
     final st = StoreScope.of(context);
     final car = st.car(carId);
     if (car == null) {
-      return Scaffold(
-        appBar: AppBar(),
-        body: const Center(child: Text('This car was deleted.')),
-      );
+      return const DeletedCarPage();
     }
     final build = st.buildOf(car.id).where((b) => b.isPart).toList();
     final photos = st.photosOf(car.id);
@@ -614,7 +611,7 @@ class TimelinePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final car = st.car(carId);
-    if (car == null) return const Scaffold();
+    if (car == null) return const DeletedCarPage();
     final all = timelineOf(st, car);
     return Scaffold(
       appBar: AppBar(title: Text('Timeline · ${car.title}')),

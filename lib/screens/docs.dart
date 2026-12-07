@@ -92,7 +92,7 @@ class DocsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final car = st.car(carId);
-    if (car == null) return const Scaffold(body: SizedBox());
+    if (car == null) return const DeletedCarPage();
     final all = st.docsOf(car.id);
     final today = DateTime.now();
     final soon = dueSoon(all, today);
@@ -303,6 +303,13 @@ class _DocEditorState extends State<DocEditor> {
       group: 'Documents',
     );
     Navigator.pop(context);
+  }
+
+  @override
+  void dispose() {
+    title.dispose();
+    note.dispose();
+    super.dispose();
   }
 
   @override

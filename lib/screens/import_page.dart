@@ -92,6 +92,12 @@ class _ImportPageState extends State<ImportPage> {
   }
 
   @override
+  void dispose() {
+    name.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final p = plan;

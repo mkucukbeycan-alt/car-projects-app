@@ -158,6 +158,17 @@ class _ShelfEditorState extends State<ShelfEditor> {
   late String kind = x?.kind ?? 'Tool';
 
   @override
+  void dispose() {
+    name.dispose();
+    brand.dispose();
+    qty.dispose();
+    place.dispose();
+    usedOn.dispose();
+    note.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     return Scaffold(
@@ -290,6 +301,15 @@ class _PartEditorState extends State<PartEditor> {
   late String carId = x?.carId ?? widget.carId;
 
   @override
+  void dispose() {
+    name.dispose();
+    partNo.dispose();
+    place.dispose();
+    note.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     return Scaffold(
@@ -385,7 +405,7 @@ class _CostsTab extends StatelessWidget {
                   segments: const [
                     ButtonSegment(value: 'USD', label: Text('USD')),
                     ButtonSegment(value: 'EUR', label: Text('EUR')),
-                    ButtonSegment(value: 'TL', label: Text('TRY')),
+                    ButtonSegment(value: 'TL', label: Text('TL')),
                   ],
                   selected: {cur},
                   onSelectionChanged: (s) => st.saveGarageCurrency(s.first),
@@ -471,6 +491,14 @@ class _GarageCostEditorState extends State<GarageCostEditor> {
   late String until = c?.until ?? '';
 
   @override
+  void dispose() {
+    item.dispose();
+    amount.dispose();
+    note.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     return Scaffold(
@@ -524,7 +552,7 @@ class _GarageCostEditorState extends State<GarageCostEditor> {
               SegmentedButton<String>(
                 segments: [
                   for (final p in currencies)
-                    ButtonSegment(value: p, label: Text(p == 'TL' ? 'TRY' : p)),
+                    ButtonSegment(value: p, label: Text(p)),
                 ],
                 selected: {pb},
                 onSelectionChanged: (x) => setState(() => pb = x.first),

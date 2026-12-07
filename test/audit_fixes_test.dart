@@ -1,6 +1,7 @@
 // Tests for the fixes approved from the Gemini audit of v0.9.7
 // (docs/audits/2026-12-07-gemini-v0.9.7/). Finding IDs as in the audit.
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:carprojects/calc.dart';
 import 'package:carprojects/car_files.dart';
@@ -255,5 +256,47 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(late, ['permission-denied']);
     });
+  });
+
+  group('S2-M5 not defects (regression tests)', () {
+    test('S2-M5a: parseAmt tells formulas from plain numbers', () {
+      expect(parseAmt('25').v, 25);
+      expect(parseAmt('25').f, isNull);
+      expect(parseAmt('-25').v, -25);
+      expect(parseAmt('-25').f, isNull); // a leading minus is not a formula
+      expect(parseAmt('10-5').v, 5);
+      expect(parseAmt('10-5').f, '=10-5');
+      expect(parseAmt('6.15*1.0635').f, '=6.15*1.0635');
+      expect(parseAmt('27,5').v, 27.5);
+      expect(parseAmt('a-b').err, isTrue);
+      expect(parseAmt('1.-2').err, isTrue); // malformed: rejected, no crash
+      expect(parseAmt('').v, isNull);
+    });
+
+    test(
+      'S2-M5b: TCMB XML, USD/EUR banknote buying; units of others ignored',
+      () {
+        const xml = """<?xml version="1.0" encoding="UTF-8"?>
+<Tarih_Date Tarih="02.12.2026" Date="12/02/2026" Bulten_No="2026/228">
+  <Currency CrossOrder="0" Kod="USD" CurrencyCode="USD">
+    <Unit>1</Unit><Isim>ABD DOLARI</Isim><CurrencyName>US DOLLAR</CurrencyName>
+    <ForexBuying>42.4012</ForexBuying><ForexSelling>42.4776</ForexSelling>
+    <BanknoteBuying>42.3715</BanknoteBuying><BanknoteSelling>42.5413</BanknoteSelling>
+  </Currency>
+  <Currency CrossOrder="9" Kod="EUR" CurrencyCode="EUR">
+    <Unit>1</Unit><Isim>EURO</Isim><CurrencyName>EURO</CurrencyName>
+    <ForexBuying>49.2410</ForexBuying><ForexSelling>49.3297</ForexSelling>
+    <BanknoteBuying>49.2065</BanknoteBuying><BanknoteSelling>49.4037</BanknoteSelling>
+  </Currency>
+  <Currency CrossOrder="12" Kod="JPY" CurrencyCode="JPY">
+    <Unit>100</Unit><Isim>JAPON YENI</Isim><CurrencyName>JAPENESE YEN</CurrencyName>
+    <ForexBuying>27.1500</ForexBuying><ForexSelling>27.3300</ForexSelling>
+    <BanknoteBuying>26.9600</BanknoteBuying><BanknoteSelling>27.5100</BanknoteSelling>
+  </Currency>
+</Tarih_Date>""";
+        final r = parseRateFile('today.xml', utf8.encode(xml));
+        expect(r, [('2026-12-02', 42.3715, 49.2065)]);
+      },
+    );
   });
 }
