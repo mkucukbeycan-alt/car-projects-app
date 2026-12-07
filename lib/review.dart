@@ -78,3 +78,48 @@ List<(MaintItem, String)> legacyEntries(List<MaintItem> items) => [
   for (final m in items)
     for (final e in m.done) (m, e),
 ];
+
+/// Fields a Work done record made by "move to Work done" has.
+const _madeJobFields = {
+  'tarih',
+  'title',
+  'type',
+  'lines',
+  'maint',
+  'km',
+  'note',
+  'src',
+  'ord',
+};
+
+/// Why the Work done record [j], made when tick [entry] of [m] was moved,
+/// must not be deleted on undo (audit ARC-04); empty when it is still
+/// exactly as it was made and nothing links to it. [linkedFrom] counts the
+/// other records that point at it (wishes, library items, other ticks).
+List<String> keepMovedJobReasons(
+  Job j,
+  MaintItem m,
+  String entry, {
+  int linkedFrom = 0,
+}) {
+  final date = entry.split('|').first;
+  final km = entry.contains('|') ? int.tryParse(entry.split('|')[1]) : null;
+  const notes = {
+    'From the maintenance plan (ticked in Bakım_Planı).',
+    'From the maintenance plan.',
+  };
+  return [
+    if (j.src != 'migrated') 'not made by the move',
+    if (j.tarih != date) 'date changed',
+    if (j.title != m.item) 'title changed',
+    if (j.lines.isNotEmpty) 'lines added',
+    if (j.maint.length != 1 || j.maint.first != m.id)
+      'linked to other maintenance items',
+    if (j.km != km) 'km changed',
+    if (!notes.contains(j.note)) 'note changed',
+    if (j.type != CostType.maintenance) 'type changed',
+    if (j.data.keys.any((k) => !_madeJobFields.contains(k)))
+      'more details added',
+    if (linkedFrom > 0) 'other records link to it',
+  ];
+}

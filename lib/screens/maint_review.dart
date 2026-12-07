@@ -129,8 +129,17 @@ class MaintReviewPage extends StatelessWidget {
                 ),
                 trailing: TextButton(
                   onPressed: () async {
-                    final s = await st.undoMoveDone(car.id, m, x);
-                    if (context.mounted) done(s, 'Undo');
+                    final (s, why) = await st.undoMoveDone(car.id, m, x);
+                    if (!context.mounted) return;
+                    if (why.isEmpty || s == SyncState.failed) {
+                      done(s, 'Undo');
+                    } else {
+                      snack(
+                        context,
+                        'Tick back. The Work done record was kept (only '
+                        'unlinked): ${why.join(', ')}.',
+                      );
+                    }
                   },
                   child: const Text('Undo'),
                 ),

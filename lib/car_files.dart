@@ -136,13 +136,21 @@ class DeleteOutcome {
   /// with [Store.cleanupCarFiles] retries them.
   final List<String> filesLeft;
   final Object? error;
+
+  /// Why no file was removed yet (audit ARC-05/12): the deletion is not
+  /// confirmed by the server, or the server could not be asked which files
+  /// other records use. '' when the cleanup ran. The files stay; Settings
+  /// › Data checks › Past runs › Clean up files retries.
+  final String filesKept;
   const DeleteOutcome(
     this.records, {
     this.recordCount = 0,
     this.filesRemoved = 0,
     this.filesLeft = const [],
     this.error,
+    this.filesKept = '',
   });
 
-  bool get complete => records != SyncState.failed && filesLeft.isEmpty;
+  bool get complete =>
+      records != SyncState.failed && filesLeft.isEmpty && filesKept.isEmpty;
 }

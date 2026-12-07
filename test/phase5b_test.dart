@@ -144,9 +144,11 @@ void main() {
     expect(d['srcKey'], 'xl:Bütçe:7');
     expect(d['note'], 'Budget 2027');
     // Undo.
-    final (k0, d0) = uncombineData(WishItem('d', d))!;
-    expect(k0, keep.data);
-    expect(d0, drop.data);
+    final plan = undoCombinePlan(WishItem('d', d), WishItem('k', k));
+    expect(plan.ok, isTrue);
+    expect(plan.conflicts, isEmpty);
+    expect(plan.keep, keep.data);
+    expect(plan.drop, drop.data);
     // Editor saves keep the new fields.
     final saved = carryOver(d, {'title': 'AOS Yenileme', 'status': wishMerged});
     expect(saved['mergedInto'], 'k');

@@ -63,9 +63,9 @@ Decisions are Mehmet's, from 2026-12-07 at 07:41Z (part 1) and 07:48Z (parts 2�
 
 - **V-1 (DEF-01, RSK-04):** Create a test car. Add a cost, a document, a photo, a note and a spec sheet picture to it. Delete the car. Expected:
   - In Firebase, `users/{uid}/garage/{car}` has no sub-collections left.
-  - `users/{uid}/cars/{car}/` in Storage is empty.
-  - Library files are still there.
-  - Offline, the message says the files were left and offers Retry.
+  - `users/{uid}/cars/{car}/` in Storage is empty, **except** files a library item still uses (documents copied to the Library in Phase 4b keep their files in the car folder; updated for ARC-12, v0.19.0).
+  - Library files are still there; library items of the car lose the car link and show "was on <car> (deleted)".
+  - Offline (updated for ARC-05, v0.19.0): the message says the deletion has not reached the server and **all** files are kept; Settings › Data checks › Past runs › *Files of the deleted car* › Clean up files removes them once online.
 - **V-2 (S2-H1):** On a car's Overview, tap each link and check where it lands:
   - Money › Costs opens Money › Costs.
   - Latest jobs › All opens Log › Jobs.
@@ -83,11 +83,52 @@ Decisions are Mehmet's, from 2026-12-07 at 07:41Z (part 1) and 07:48Z (parts 2�
 - **V-9 (RSK-01, Phase 2):** Settings › Import Excel, pick the 997 workbook and choose the Porsche. Before importing, the preview lists what would change. Expected for an unchanged file: 0 new, 0 to review apart from differences that are really there (for example links or names you changed in the app, listed side by side). Leave everything on Later and import: nothing in the app changes. Then change one amount in a copy of the workbook and import it: only that value is listed under "Updated from Excel".
 - **V-10 (Phase 2 migration):** Settings › Data checks. Links: expected "Every link points at a record that exists" or a list. Re-import protection: shows how many records would get keys; tap Add, then Undo under Past runs; the counts come back.
 - **V-11 (Phase 3, Mega fuse):** Garage › Parts › Purchases not linked. Find "Mega fuse 175A" (31.10.2024, $10.53), then Make parts: 2. Open #1, Fit to a car position, and choose the Mustang and a position. Expected: #1 is Fitted on the Mustang and #2 is In stock. Both show the purchase with a $5.27 share. The Mustang's Money totals are unchanged.
-- **V-12 (Phase 3 copy):** Garage › Parts › "spare parts from the old list" › Copy. Expected: the same parts appear in the inventory, and nothing else changes. Then Settings › Data checks › Past runs › Undo removes the copies again.
+- **V-12 (Phase 3 copy):** Garage › Parts › "spare parts from the old list" › Copy. Expected: the same parts appear in the inventory, and nothing else changes. Then Settings › Data checks › Past runs › Undo removes the copies again. Updated for ARC-07 (v0.19.0): a copy fitted, moved or linked since the copy stays and is listed; the run reads "partly undone (N kept)".
 - **V-13 (Phase 4):** Upload a phone photo taken on an earlier day. Expected: the photo page says "Taken <that day>", with the upload date beside it. Then tag the steering wheel and the dashboard on one interior photo, with purpose After and "Purpose for this part: Before" for the dashboard. Expected: Before & after shows the photo as After for the steering wheel and as Before for the dashboard.
 - **V-14 (Phase 5):** Re-import Proje_997_Cabrio.xlsx. Expected: the preview lists "planned" for the Bakım_Planı rows (no baseline yet); after accepting, Maintenance › Year grid shows the green years and ticks as in the workbook. Then Maintenance › Review records: the oil top-up from the wishlist is offered (not moved); "Record as Work done…" with year 2025 creates a Work done record and the wish shows Done. An older tick offered as "Probably the same service" links to the Yapılanlar job; Moved › Undo restores it.
 - **V-15 (Phase 6):** On the 997, edit the spec line Drive (AWD → RWD): Parts → tick the front differential, front drive shafts and transfer records; Evidence → pick the option codes document already in Documents. Expected: Factory vs now shows the three records under RWD (tap opens each) and the document (tap opens it), with nothing uploaded. Upload a new spec sheet in the editor: it appears in Documents › Technical and under Factory papers.
-- **V-16 (Phase 7):** Settings › Data checks › Reconciliation report › 997 › pick Proje_997_Cabrio.xlsx. Expected: counts per sheet (Imported / Transformed / Conflicting / Omitted / App only); Bakım_Planı rows show `planned` as conflicting with "no import baseline yet" until re-imported; the copy button gives a Markdown report. The dossier progress reads "N of M planned jobs completed" from wishlist statuses only; a budget line listed under "Priced work not in planned work" can be added as planned work.
+- **V-16 (Phase 7):** Settings › Data checks › Reconciliation report › 997 › pick Proje_997_Cabrio.xlsx. Expected: counts per sheet (Imported / Transformed / Conflicting / Omitted / App only); Bakım_Planı rows show `planned` as conflicting with "no import baseline yet" until re-imported; the copy button gives a Markdown report. ~~The dossier progress reads "N of M planned jobs completed" from wishlist statuses only~~ (superseded by ADR-11 / V-19: no percentage without an owner-defined project); a budget line listed under "Priced work not in planned work" can be added as planned work.
 - **V-17 (Phase 5b):** see docs/audits/2026-12-07-v0.16.0-phase5b-change-report.md §6: AOS pair combined and undone; coolant tasks put in a package; To do lists linked budget lines on their item only.
-- **V-18 (Phase 4b):** see docs/audits/2026-12-07-v0.17.0-phase4b-change-report.md §5: copy the Porsche documents, Documents page unchanged, Library shows them once, undo and copy again, remove old.
+- **V-18 (Phase 4b):** see docs/audits/2026-12-07-v0.17.0-phase4b-change-report.md §5: copy the Porsche documents, Documents page unchanged, Library shows them once, undo and copy again, remove old. Updated for ARC-07/13 (v0.19.0): undo keeps copies edited, linked to another car or used as evidence (listed); a second copy never overwrites (clashes listed); Remove old keeps old records that differ from their copy (listed).
 - **V-19 (Phase 7b):** see docs/audits/2026-12-07-v0.18.0-phase7b-change-report.md §5: Mustang project from the six milestones (44 days); V6 done → 68%; Porsche shows no %.
+- **V-20 (Batch A):** see docs/audits/2026-12-07-v0.19.0-batch-a-change-report.md, "How to verify": combine undo after an edit, maintenance undo after adding km, partly undone copy, offline car deletion keeps files, re-import guard names what uses a row.
+
+## 2026-12-07, v0.18.0 (commit eabde36): AI board audit, Batch A in v0.19.0
+
+Source documents are in [2026-12-07-v0.18.0/](2026-12-07-v0.18.0/):
+1. [Gemini independent technical audit](2026-12-07-v0.18.0/01-gemini-technical-audit.md): AUD-18-01…06 and Gemini's view of ARC-03…15 and UX-01/02.
+2. [ChatGPT board audit](2026-12-07-v0.18.0/02-chatgpt-board-audit.md): ARC-03…15, UX-01, UX-02.
+3. [Claude verification](2026-12-07-v0.18.0/03-claude-verification.md): evidence, verdict and proposal per finding, grouped into batches A–D.
+4. [Batch A brief](2026-12-07-v0.18.0/04-batch-a-brief.md): Mehmet's approval of Batch A, 17:24Z.
+
+Owner decisions, 17:24Z:
+- Margin and interest on re-import: the app's value wins. Batch B.
+- "Leave out of presentation" switch on photos: yes. Batch D.
+- Library documents of a deleted car: to be decided later. Until then they stay in the Library and record the deleted car.
+
+Status columns: **Dev** = developer-fixed; **Indep.** = independently verified (Gemini); **Owner** = owner-accepted (Mehmet). Only the developer column can be filled by Claude.
+
+| ID | Source | Finding | Claude verdict | Decision | Dev | Indep. | Owner | Files | Tests / verification |
+|---|---|---|---|---|---|---|---|---|---|
+| ARC-03 | ChatGPT, Gemini | Undo of a combine overwrites later edits | Confirmed | Batch A approved | **v0.19.0** | open | open | lib/packages.dart, lib/store.dart, lib/screens/wish_review.dart | test/batch_a_test.dart (6), V-20 |
+| ARC-04 | ChatGPT, Gemini | Maintenance undo deletes an enriched Work done record | Confirmed | Batch A approved | **v0.19.0** | open | open | lib/review.dart, lib/store.dart, lib/screens/maint_review.dart | batch_a (4), V-20 |
+| ARC-05 | ChatGPT, Gemini | Car files removed while the deletion is pending | Confirmed | Batch A approved | **v0.19.0** | open | open | lib/store.dart, lib/car_files.dart, lib/screens/car_editor.dart, lib/screens/data_checks.dart | batch_a (5), V-1, V-20 |
+| ARC-06 | ChatGPT, Gemini | Maintenance exclusion in progress not central | Partly: ADR wording | Batch C proposal | — | — | — | | |
+| ARC-07 | ChatGPT, Gemini | Copy undo ignores later changes | Confirmed | Batch A approved | **v0.19.0** | open | open | lib/store.dart, lib/screens/data_checks.dart | batch_a (3), V-12, V-18 |
+| ARC-08 | ChatGPT, Gemini | Multi-batch runs; `done` written while pending | Confirmed | Batch A approved | **v0.19.0** | open | open | lib/store.dart, lib/integrity.dart, lib/screens/data_checks.dart | batch_a (4) |
+| ARC-09 | ChatGPT, Gemini | Re-import overwrites margin/interest; job lines all-or-nothing | Confirmed | App wins (17:24Z); Batch B | — | — | — | | |
+| ARC-10 | ChatGPT, Gemini | Maintenance quick log date precision, km prefill | Confirmed | Batch C proposal | — | — | — | | |
+| ARC-11 | ChatGPT, Gemini | Re-import deletion guard misses newer links | Confirmed | Batch A approved | **v0.19.0** | open | open | lib/reimport.dart, lib/store.dart, lib/screens/import_review.dart | batch_a (2), V-20 |
+| ARC-12 | ChatGPT, Gemini | Shared-file protection uses loaded records | Partly | Batch A approved | **v0.19.0** | open | open | lib/store.dart | batch_a (ARC-05 group) |
+| ARC-13 | ChatGPT, Gemini | Stale copy preview can overwrite; Remove old unchecked | Partly | Batch A approved | **v0.19.0** | open | open | lib/store.dart, lib/screens/data_checks.dart | batch_a (3), V-18 |
+| ARC-14 | ChatGPT, Gemini | Combine moves one budget/job; hierarchy depth | Partly | Batch C proposal | — | — | — | | |
+| ARC-15 | ChatGPT, Gemini | Ambiguous source match; stale import plan | Confirmed | Batch B proposal | — | — | — | | |
+| AUD-18-01 | Gemini | jobTotal currency ternary | Not live (cars are USD/EUR) | Batch A approved | **v0.19.0** | open | open | packages/garage_money, lib/screens/jobs.dart | batch_a (1) |
+| AUD-18-02 | Gemini | Spec editor keeps a stale change date | Confirmed, minor | Batch C proposal | — | — | — | | |
+| AUD-18-03 | Gemini | Multi-system note listed under each system | Confirmed | Batch C proposal | — | — | — | | |
+| AUD-18-04/06 | Gemini | Package tile duplication; must-do count | Partly | Batch C proposal | — | — | — | | |
+| AUD-18-05 | Gemini | Dialog controllers not disposed | Confirmed, low | Batch C proposal | — | — | — | | |
+| UX-01 | ChatGPT, Gemini | Car-scoped review entry points | Improvement | Batch D proposal | — | — | — | | |
+| UX-02 | ChatGPT, Gemini | Presentation content boundary | Partly | Switch approved (17:24Z); Batch D | — | — | — | | |
+
+Earlier findings (DEF-01, RSK-01/02/04 and the UAT items) stay "Fixed" by the developer. As ChatGPT §4 asks, they are not independently closed until Gemini verifies them against v0.19.0.

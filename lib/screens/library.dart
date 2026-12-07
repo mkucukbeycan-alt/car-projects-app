@@ -65,6 +65,9 @@ String librarySub(
     l.cars.isEmpty
         ? 'Whole garage'
         : l.cars.map((c) => st.car(c)?.title).nonNulls.join(', '),
+  // Cars it belonged to that were deleted since (audit ARC-12).
+  for (final f in l.formerCars)
+    'was on ${f.isEmpty ? 'a deleted car' : f} (deleted)',
   l.system,
 ].where((x) => x.isNotEmpty).join(' · ');
 

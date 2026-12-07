@@ -32,6 +32,7 @@ import 'changes.dart';
 import 'build.dart' show forSaving;
 import 'record.dart';
 import 'reimport.dart';
+import 'review.dart' show keepMovedJobReasons;
 import 'inventory.dart';
 import 'integrity.dart'
     show
@@ -39,15 +40,36 @@ import 'integrity.dart'
         DocCopyPlan,
         KeyStep,
         MigrationLog,
+        batchesFor,
         diecastCleanup,
         legacyDocPath,
         parseStepPath;
+
+/// The car is still on the server (audit ARC-05).
+class _StillThere implements Exception {}
 
 class Store extends ChangeNotifier {
   final String uid;
   final FirebaseFirestore db;
   Store(this.uid, {FirebaseFirestore? db})
     : db = db ?? FirebaseFirestore.instance;
+
+  /// How long a save waits for the server before it counts as pending.
+  @visibleForTesting
+  Duration syncWait = const Duration(seconds: 4);
+
+  /// Commits one batch. Tests replace it to make a batch fail or hang.
+  @visibleForTesting
+  Future<void> Function(WriteBatch b, int index) commitBatch = (b, _) =>
+      b.commit();
+
+  /// Reads a query from the server, never from this device's copy (audit
+  /// ARC-12). Tests replace it to make the read fail.
+  @visibleForTesting
+  Future<QuerySnapshot<Map<String, dynamic>>> Function(
+    Query<Map<String, dynamic>> q,
+  )
+  serverGet = (q) => q.get(const GetOptions(source: Source.server));
 
   DocumentReference<Map<String, dynamic>> get root =>
       db.collection('users').doc(uid);
@@ -568,15 +590,35 @@ class Store extends ChangeNotifier {
     return s;
   }
 
-  /// Takes back [moved] ("entry→jobId") of [m]: the entry returns, and the
-  /// Work done record made for it is deleted (a linked one only loses the
-  /// link).
-  Future<SyncState> undoMoveDone(String car, MaintItem m, String moved) {
+  /// Takes back [moved] ("entry→jobId") of [m]: the entry returns exactly
+  /// as it was stored (a year-only date stays year-only). The Work done
+  /// record made for it is deleted only when it is still as the move made
+  /// it and nothing links to it (audit ARC-04); otherwise it stays and only
+  /// loses the link to [m], and the reasons are returned.
+  Future<(SyncState, List<String>)> undoMoveDone(
+    String car,
+    MaintItem m,
+    String moved,
+  ) async {
     final i = moved.lastIndexOf('→');
     final entry = moved.substring(0, i), jobId = moved.substring(i + 1);
     final j = jobsOf(car).where((x) => x.id == jobId).firstOrNull;
-    final made = j != null && j.src == 'migrated' && j.lines.isEmpty;
-    final s = _commit([
+    var why = const <String>[];
+    if (j != null && j.src == 'migrated') {
+      final linkedFrom =
+          wishOf(car).where((w) => w.job == jobId).length +
+          library.where((l) => l.jobs.contains(jobId)).length +
+          maintOf(car)
+              .where(
+                (x) =>
+                    x.id != m.id &&
+                    x.doneMoved.any((d) => d.endsWith('→$jobId')),
+              )
+              .length;
+      why = keepMovedJobReasons(j, m, entry, linkedFrom: linkedFrom);
+    }
+    final made = j != null && j.src == 'migrated' && why.isEmpty;
+    final s = await _commit([
       if (made)
         (b) => b.delete(jobsRef(car).doc(jobId))
       else if (j != null)
@@ -588,12 +630,15 @@ class Store extends ChangeNotifier {
         'doneMoved': FieldValue.arrayRemove([moved]),
       }),
     ], what: 'Undo ${m.item}');
-    logChange(
-      car,
-      'Maintenance: ${m.item} ${entry.split('|').first} back as an older entry',
-      group: m.group.isEmpty ? 'Maintenance' : m.group,
-    );
-    return s;
+    if (s != SyncState.failed) {
+      logChange(
+        car,
+        'Maintenance: ${m.item} ${entry.split('|').first} back as an older '
+        'entry${why.isEmpty ? '' : ' (Work done record kept: ${why.join(', ')})'}',
+        group: m.group.isEmpty ? 'Maintenance' : m.group,
+      );
+    }
+    return (s, why);
   }
 
   // ---------------- work packages and duplicate review (ADR-10) ----------------
@@ -618,21 +663,63 @@ class Store extends ChangeNotifier {
     return s;
   }
 
-  /// Undoes a combine: both items as they were before it. One batch.
-  Future<SyncState>? undoCombine(String car, WishItem drop) {
-    final r = uncombineData(drop);
-    if (r == null) return null;
-    final (k, d) = r;
-    final s = _commit([
-      (b) => b.set(wishRef(car).doc(drop.mergedInto), clean(k)),
-      (b) => b.set(wishRef(car).doc(drop.id), clean(d)),
-    ], what: 'Undoing the combine of ${drop.title}');
+  /// Undoes a combine as [plan] says, with the conflicting fields in
+  /// [revert] going back too (audit ARC-03). Both records are read again
+  /// inside one transaction: when either changed after the plan was made,
+  /// nothing is written and the result says so.
+  Future<(SyncState, String)> undoCombine(
+    String car,
+    UndoCombinePlan plan, {
+    Set<String> revert = const {},
+  }) async {
+    if (!plan.ok) return (SyncState.failed, plan.refused);
+    final dropRef = wishRef(car).doc(plan.dropId);
+    final keepRef = wishRef(car).doc(plan.keepId);
+    var changed = false;
+    final f = db.runTransaction((t) async {
+      final k = await t.get(keepRef), d = await t.get(dropRef);
+      if (!k.exists ||
+          !d.exists ||
+          !_sameMap(k.data()!, plan.keepNow) ||
+          !_sameMap(d.data()!, plan.dropNow)) {
+        changed = true;
+        return;
+      }
+      t.set(keepRef, clean(plan.keepWith(revert)));
+      t.set(dropRef, clean(plan.drop));
+    });
+    final (state, err) = await settle(
+      f,
+      wait: syncWait,
+      onLateError: (e) => _onError(SyncError('Undoing the combine', e)),
+    );
+    if (state == SyncState.failed) {
+      _onError(SyncError('Undoing the combine', err!));
+      return (state, 'Not undone: $err');
+    }
+    if (changed) {
+      return (
+        SyncState.failed,
+        'One of the two items changed while you were deciding. Nothing was '
+            'undone; open it again.',
+      );
+    }
+    final title = '${plan.drop['title'] ?? ''}';
     logChange(
       car,
-      'Wishlist: combine of ${drop.title} undone',
+      'Wishlist: combine of $title undone'
+      '${revert.isEmpty ? '' : ' (also reverted: ${revert.join(', ')})'}'
+      '${plan.conflicts.length > revert.length ? ' (later edits kept)' : ''}',
       group: 'Wishlist',
     );
-    return s;
+    return (state, '');
+  }
+
+  static bool _sameMap(Map<String, dynamic> a, Map<String, dynamic> b) {
+    for (final k in {...a.keys, ...b.keys}) {
+      if (!sameValue(a[k], b[k])) return false;
+    }
+    return true;
   }
 
   /// Puts [w] into package [parent] ('' takes it out).
@@ -783,9 +870,16 @@ class Store extends ChangeNotifier {
       }
     }
 
+    final libIds = <String>{
+      for (final l in library)
+        if (l.cars.contains(id)) l.id,
+    };
     try {
       final carDoc = await carsRef.doc(id).get();
       urlsOf(carDoc.data());
+      // Library items of this car, also when the library is not loaded.
+      final lq = await libraryRef.where('cars', arrayContains: id).get();
+      libIds.addAll(lq.docs.map((d) => d.id));
       for (final col in cols) {
         final q = await col.get();
         for (final d in q.docs) {
@@ -824,48 +918,172 @@ class Store extends ChangeNotifier {
     for (final x in carDocsOf(id)) {
       urls.addAll([x.url, x.thumb]);
     }
+    final at = DateTime.now().toIso8601String();
+    final log = migrationsRef.doc();
     final state = await _commit([
       for (final r in refs.values) (b) => b.delete(r),
-      // Library documents stay; they only lose the link to this car (a
-      // document linked to no car is a general one).
-      for (final l in library)
-        if (l.cars.contains(id))
-          (b) => b.update(libraryRef.doc(l.id), {
-            'cars': FieldValue.arrayRemove([id]),
-          }),
+      // Library documents stay; they lose the link to this car but keep a
+      // note of it (a document linked to no car shows as a general one).
+      for (final lid in libIds)
+        (b) => b.update(libraryRef.doc(lid), {
+          'cars': FieldValue.arrayRemove([id]),
+          'formerCars': FieldValue.arrayUnion([
+            {'id': id, 'name': c?.title ?? '', 'deleted': at},
+          ]),
+        }),
       (b) => b.delete(carsRef.doc(id)),
+      // In the same batch: a record that the car's files still need a
+      // cleanup, so it can be retried from Data checks even though the car
+      // is gone (audit ARC-05).
+      (b) => b.set(log, {
+        'kind': 'car-files',
+        'at': at,
+        'status': 'waiting',
+        'car': id,
+        'name': c?.title ?? '',
+        'paths': [for (final u in urls) ?fs.pathOf(u)],
+        'skipped': 0,
+      }),
     ], what: 'Deleting the car');
     if (state == SyncState.failed) {
       return DeleteOutcome(state, error: error);
     }
-    final referenced = [for (final u in urls) ?fs.pathOf(u)];
-    final (removed, left) = await cleanupCarFiles(
-      id,
-      files: fs,
-      referenced: referenced,
-    );
+    if (state == SyncState.pending) {
+      // Files go only once the server has the deletion (audit ARC-05).
+      return DeleteOutcome(
+        state,
+        recordCount: refs.length + 1,
+        filesKept:
+            'The deletion has not reached the server yet, so its files are '
+            'kept for now.',
+      );
+    }
+    final (removed, left, kept) = await _cleanupLogged(log.id, id, fs, [
+      for (final u in urls) ?fs.pathOf(u),
+    ]);
     return DeleteOutcome(
       state,
       recordCount: refs.length + 1,
       filesRemoved: removed,
       filesLeft: left,
+      filesKept: kept,
     );
   }
 
-  /// Removes the files in a deleted car's storage folder that no other
-  /// record uses. Returns how many were removed and which are left.
-  Future<(int, List<String>)> cleanupCarFiles(
+  /// Removes the files of deleted car [id] that no other record uses,
+  /// after asking the server (audit ARC-05/12): the car must be gone there,
+  /// and the library, the other cars and their photos and documents are
+  /// read from the server, not from this device. If any of that fails,
+  /// nothing is removed and the third value says why. Returns (removed,
+  /// files that could not be removed, why nothing was removed).
+  Future<(int, List<String>, String)> cleanupCarFiles(
     String id, {
     FileStore? files,
     List<String> referenced = const [],
   }) async {
     final fs = files ?? FirebaseFileStore();
-    return removeCarFiles(
+    final Set<String> used;
+    try {
+      used = await _serverFilesInUse(fs, except: id);
+    } on _StillThere {
+      return (
+        0,
+        const <String>[],
+        'The car is still on the server (its deletion has not reached it '
+            'yet), so its files are kept.',
+      );
+    } catch (e) {
+      return (
+        0,
+        const <String>[],
+        'Could not ask the server which files other records use ($e), so '
+            'the files are kept. Try again with a connection.',
+      );
+    }
+    final (removed, left) = await removeCarFiles(
       fs,
       folder: carFolder(uid, id),
       referenced: referenced,
-      usedElsewhere: _filesInUse(fs, except: id),
+      usedElsewhere: {
+        ...used,
+        ..._filesInUse(fs, except: id),
+      },
     );
+    return (removed, left, '');
+  }
+
+  /// [cleanupCarFiles] for the run logged as [logId], which then records
+  /// the outcome.
+  Future<(int, List<String>, String)> _cleanupLogged(
+    String logId,
+    String id,
+    FileStore fs,
+    List<String> referenced,
+  ) async {
+    final r = await cleanupCarFiles(id, files: fs, referenced: referenced);
+    final (removed, left, kept) = r;
+    migrationsRef
+        .doc(logId)
+        .update({
+          'status': kept.isNotEmpty
+              ? 'waiting'
+              : left.isEmpty
+              ? 'done'
+              : 'files left',
+          'removed': FieldValue.increment(removed),
+          'left': left,
+          'reason': kept,
+        })
+        .catchError(_onError);
+    return r;
+  }
+
+  /// Retries the file cleanup of a deleted car from its log entry (Data
+  /// checks › Past runs).
+  Future<(int, List<String>, String)> retryCarFiles(
+    MigrationLog m, {
+    FileStore? files,
+  }) => _cleanupLogged(
+    m.id,
+    '${m.data['car'] ?? ''}',
+    files ?? FirebaseFileStore(),
+    m.paths,
+  );
+
+  /// Storage paths that records other than car [except] use, read from the
+  /// server (audit ARC-12). Throws [_StillThere] when car [except] still
+  /// exists on the server, and any read error as it is.
+  Future<Set<String>> _serverFilesInUse(
+    FileStore fs, {
+    required String except,
+  }) async {
+    final cs = await serverGet(carsRef);
+    if (cs.docs.any((d) => d.id == except)) throw _StillThere();
+    final urls = <Object?>[];
+    void add(Map<String, dynamic> m) {
+      urls.addAll([m['photo'], m['thumb'], m['bay'], m['url']]);
+      if (m['specSheets'] is List) {
+        for (final x in m['specSheets'] as List) {
+          if (x is Map) urls.addAll([x['url'], x['thumb']]);
+        }
+      }
+    }
+
+    for (final d in cs.docs) {
+      add(d.data());
+      for (final col in [photosRef(d.id), docsRef(d.id)]) {
+        for (final x in (await serverGet(col)).docs) {
+          add(x.data());
+        }
+      }
+    }
+    for (final x in (await serverGet(libraryRef)).docs) {
+      add(x.data());
+    }
+    return {
+      for (final u in urls)
+        if (u is String && u.isNotEmpty) ?fs.pathOf(u),
+    };
   }
 
   /// Storage paths used by every record loaded, other than car [except].
@@ -957,15 +1175,31 @@ class Store extends ChangeNotifier {
     );
   }
 
-  /// Records of [carId] that something links to; they are never offered
-  /// for deletion.
-  Set<String> linkedRecords(String carId) => linkedIds(
-    costs: [for (final c in costsOf(carId)) c.data],
-    jobs: [for (final j in jobsOf(carId)) j.data],
-    wishes: [
-      for (final w in wishOf(carId)) {'budget': w.budget},
-    ],
+  /// What links to each Excel-owned record, across every car, the
+  /// inventory, the shelf and the library (audit ARC-11). Keys: [refKey].
+  Map<String, List<String>> incomingRefs() => incomingLinks(
+    carIds: [for (final c in cars) c.id],
+    costs: {
+      for (final c in cars) c.id: [for (final x in costsOf(c.id)) x.data],
+    },
+    jobs: {
+      for (final c in cars) c.id: [for (final x in jobsOf(c.id)) x.data],
+    },
+    wishes: {
+      for (final c in cars) c.id: [for (final x in wishOf(c.id)) x.data],
+    },
+    maint: {
+      for (final c in cars) c.id: [for (final x in maintOf(c.id)) x.data],
+    },
+    items: [for (final x in items) x.toMap()],
+    shelf: [for (final x in shelf) x.data],
+    library: [for (final x in library) x.data],
   );
+
+  /// Why record [id] of kind [k] in car [carId] must not be deleted: what
+  /// links to it; empty when nothing does.
+  List<String> linkedFrom(String carId, XlKind k, String id) =>
+      incomingRefs()[refKey(k, carId, id)] ?? const [];
 
   /// Writes an Excel import into [carId], or into a new car when null, as
   /// [plan] and your [choices] say (audit RSK-01, ADR-2/3). Only the
@@ -986,7 +1220,9 @@ class Store extends ChangeNotifier {
       choices,
       newId: () => carsRef.doc().id,
     );
-    final linked = linkedRecords(id);
+    // Checked again now, not only in the preview: something may have been
+    // linked since (audit ARC-11).
+    final links = incomingRefs();
     CollectionReference<Map<String, dynamic>> col(XlKind k) => switch (k) {
       XlKind.cost => costsRef(id),
       XlKind.budget => budgetRef(id),
@@ -995,8 +1231,9 @@ class Store extends ChangeNotifier {
     };
     final del = [
       for (final d in deletes)
-        if (!linked.contains(d.$2)) d,
+        if (links[refKey(d.$1, id, d.$2)] == null) d,
     ];
+    final keptLinked = deletes.length - del.length;
     final ops = <void Function(WriteBatch)>[
       (b) => b.set(carsRef.doc(id), {
         if (old == null) ...{
@@ -1028,10 +1265,19 @@ class Store extends ChangeNotifier {
       logChange(
         id,
         'Excel import from ${p.fileName}: $added added, $changed checked or '
-        'updated${del.isEmpty ? '' : ', ${del.length} deleted (your choice)'}',
+        'updated${del.isEmpty ? '' : ', ${del.length} deleted (your choice)'}'
+        '${keptLinked == 0 ? '' : ', $keptLinked kept because something '
+                  'links to them now'}',
       );
     }
-    return ImportOutcome(id, p.costs.length, del.length, rates, state);
+    return ImportOutcome.withKept(
+      id,
+      p.costs.length,
+      del.length,
+      rates,
+      state,
+      keptLinked: keptLinked,
+    );
   }
 
   CollectionReference<Map<String, dynamic>> _xlRef(String car, XlKind k) =>
@@ -1062,10 +1308,11 @@ class Store extends ChangeNotifier {
         'status': 'running',
         'paths': [for (final s in steps) s.path],
         'skipped': skipped,
+        'batches': batchesFor(steps.length),
       }),
     ], what: 'Migration log');
     if (logged == SyncState.failed) return logged;
-    final state = await _commit([
+    final state = await _commitLogged(log, [
       for (final s in steps)
         (b) => b.update(_xlRef(s.carId, s.kind).doc(s.docId), {
           'srcKey': s.srcKey,
@@ -1073,7 +1320,6 @@ class Store extends ChangeNotifier {
         }),
     ], what: 'Source keys');
     if (state != SyncState.failed) {
-      log.update({'status': 'done'}).catchError(_onError);
       final perCar = <String, int>{};
       for (final s in steps) {
         perCar[s.carId] = (perCar[s.carId] ?? 0) + 1;
@@ -1236,43 +1482,152 @@ class Store extends ChangeNotifier {
   }
 
   /// Copies spare parts of the old list into the inventory with the same
-  /// ids (ADR-1). The old records are not changed. Logged; can be undone.
-  Future<SyncState> copySpareParts(List<SparePart> list) async {
-    final log = migrationsRef.doc();
+  /// ids (ADR-1). The old records are not changed. Logged, with what each
+  /// copy looked like, so an undo can tell later changes (audit ARC-07).
+  /// A part already in the inventory is never overwritten (audit ARC-13).
+  Future<(SyncState, List<String>)> copySpareParts(List<SparePart> list) {
     final today = todayStr();
-    final logged = await _commit([
-      (b) => b.set(log, {
-        'kind': 'spare-copy',
-        'at': DateTime.now().toIso8601String(),
-        'status': 'running',
-        'paths': [for (final p in list) 'inventory/${p.id}'],
-        'skipped': 0,
-      }),
-    ], what: 'Migration log');
-    if (logged == SyncState.failed) return logged;
-    final state = await _commit([
-      for (final p in list)
-        (b) => b.set(itemsRef.doc(p.id), clean(spareToItem(p, today))),
-    ], what: 'Copying spare parts');
-    if (state != SyncState.failed) {
-      log.update({'status': 'done'}).catchError(_onError);
-    }
-    return state;
+    final data = {for (final p in list) p.id: clean(spareToItem(p, today))};
+    return _copyRun(
+      kind: 'spare-copy',
+      col: itemsRef,
+      prefix: 'inventory/',
+      data: data,
+      what: 'Copying spare parts',
+    );
   }
 
-  /// Takes back a spare-part copy: deletes the copies it made (the old
-  /// spare parts were never changed).
-  Future<SyncState> undoSpareCopy(MigrationLog m) async {
+  /// Creates the records in [data] in [col] (same ids) unless one already
+  /// exists, in transactions of 200 that each re-read their ids first
+  /// (audit ARC-13), so a stale preview or a second run never overwrites.
+  /// The run is logged first, with a snapshot of each record, and each
+  /// transaction records its number in the log (audit ARC-08). Returns the
+  /// state and the ids left out because they already existed.
+  Future<(SyncState, List<String>)> _copyRun({
+    required String kind,
+    required CollectionReference<Map<String, dynamic>> col,
+    required String prefix,
+    required Map<String, Map<String, dynamic>> data,
+    required String what,
+    Map<String, dynamic> extra = const {},
+    int skipped = 0,
+  }) async {
+    const size = 200;
+    final ids = data.keys.toList();
+    final chunks = (ids.length + size - 1) ~/ size;
+    final log = migrationsRef.doc();
+    final logged = await _commit([
+      (b) => b.set(log, {
+        'kind': kind,
+        'at': DateTime.now().toIso8601String(),
+        'status': 'running',
+        ...extra,
+        'paths': [for (final id in ids) '$prefix$id'],
+        'skipped': skipped,
+        'batches': chunks,
+        'snap': data,
+      }),
+    ], what: 'Migration log');
+    if (logged == SyncState.failed) return (logged, const <String>[]);
+    final clashes = <String>[];
+    Object? firstErr;
+    final futures = <Future<bool>>[];
+    for (var i = 0; i < chunks; i++) {
+      final part = ids.skip(i * size).take(size).toList();
+      final n = i;
+      futures.add(
+        db
+            .runTransaction((t) async {
+              final have = <String>[];
+              for (final id in part) {
+                if ((await t.get(col.doc(id))).exists) have.add(id);
+              }
+              for (final id in part) {
+                if (!have.contains(id)) t.set(col.doc(id), data[id]!);
+              }
+              t.update(log, {
+                'ok': FieldValue.arrayUnion([n]),
+                if (have.isNotEmpty) 'clashes': FieldValue.arrayUnion(have),
+              });
+              return have;
+            })
+            .then(
+              (have) {
+                clashes.addAll(have);
+                return true;
+              },
+              onError: (Object e) {
+                firstErr ??= e;
+                log
+                    .update({
+                      'failed': FieldValue.arrayUnion([n]),
+                    })
+                    .catchError(_onError);
+                return false;
+              },
+            ),
+      );
+    }
+    final (state, _) = await settle(
+      Future.wait(futures).then((r) {
+        if (r.contains(false)) throw firstErr ?? StateError('not copied');
+      }),
+      wait: syncWait,
+      onLateError: (e) => _onError(SyncError(what, e)),
+    );
+    if (state == SyncState.failed) _onError(SyncError(what, firstErr!));
+    return (state, clashes);
+  }
+
+  /// Takes back a spare-part copy (audit ARC-07): deletes only the copies
+  /// that are as the copy made them and that nothing links to. The others
+  /// stay and are returned with the reason. The old spare parts were never
+  /// changed.
+  Future<(SyncState, List<String>)> undoSpareCopy(MigrationLog m) async {
+    final day = m.at.length >= 10 ? m.at.substring(0, 10) : todayStr();
+    final del = <String>[];
+    final kept = <String>[];
+    for (final p in m.paths) {
+      if (!p.startsWith('inventory/') && !p.startsWith('items/')) continue;
+      final id = p.split('/').last;
+      final it = item(id);
+      if (it == null) continue; // already gone
+      final old = parts.where((x) => x.id == id).firstOrNull;
+      final snap =
+          m.snap[id] ?? (old == null ? null : clean(spareToItem(old, day)));
+      final why = <String>[
+        if (snap == null || !_sameMap(Item(id, snap).toMap(), it.toMap()))
+          'changed since the copy',
+        if (_itemLinked(id)) 'linked from a car record',
+      ];
+      if (why.isEmpty) {
+        del.add(id);
+      } else {
+        kept.add('${it.name}: ${why.join(', ')}');
+      }
+    }
     final state = await _commit([
-      for (final p in m.paths)
-        if (p.startsWith('inventory/') || p.startsWith('items/'))
-          (b) => b.delete(itemsRef.doc(p.split('/').last)),
+      for (final id in del) (b) => b.delete(itemsRef.doc(id)),
     ], what: 'Undo spare part copy');
     if (state != SyncState.failed) {
-      migrationsRef.doc(m.id).update({'status': 'undone'}).catchError(_onError);
+      migrationsRef
+          .doc(m.id)
+          .update({
+            'status': kept.isEmpty
+                ? 'undone'
+                : 'partly undone (${kept.length} kept)',
+            if (kept.isNotEmpty) 'kept': kept,
+          })
+          .catchError(_onError);
     }
-    return state;
+    return (state, kept);
   }
+
+  /// A build sheet line, a photo or a library item points at item [id].
+  bool _itemLinked(String id) =>
+      build.values.any((l) => l.any((b) => b.items.contains(id))) ||
+      photos.values.any((l) => l.any((x) => x.parts.contains(id))) ||
+      library.any((l) => l.parts.contains(id));
 
   /// Adds pasted build sheet lines to a car, after the ones it has.
   Future<void> addBuildItems(String car, List<Map<String, dynamic>> rows) {
@@ -1351,10 +1706,11 @@ class Store extends ChangeNotifier {
           for (final id in c.touched.keys) 'items/$id',
         ],
         'skipped': 0,
+        'batches': batchesFor(c.carParts.length * 2 + c.touched.length),
       }),
     ], what: 'Migration log');
     if (logged == SyncState.failed) return logged;
-    final state = await _commit([
+    final state = await _commitLogged(log, [
       for (final MapEntry(:key, :value) in c.carParts.entries) ...[
         (b) => b.set(itemsRef.doc(key), value),
         (b) => b.delete(diecastRef.doc(key)),
@@ -1364,9 +1720,6 @@ class Store extends ChangeNotifier {
           for (final f in value) f: FieldValue.delete(),
         }),
     ], what: 'Diecast collection cleanup');
-    if (state != SyncState.failed) {
-      log.update({'status': 'done'}).catchError(_onError);
-    }
     return state;
   }
 
@@ -1374,59 +1727,98 @@ class Store extends ChangeNotifier {
 
   /// Copies one car's own documents into the library (same ids, same
   /// files, every field kept). Logged first so it can be undone.
-  Future<SyncState> runDocCopy(DocCopyPlan p) async {
-    final log = migrationsRef.doc();
-    final logged = await _commit([
-      (b) => b.set(log, {
-        'kind': 'docs-to-library',
-        'at': DateTime.now().toIso8601String(),
-        'status': 'running',
-        'car': p.carId,
-        'paths': [for (final id in p.toCopy.keys) 'library/$id'],
-        'skipped': p.clashes.length,
-      }),
-    ], what: 'Migration log');
-    if (logged == SyncState.failed) return logged;
-    final state = await _commit([
-      for (final MapEntry(:key, :value) in p.toCopy.entries)
-        (b) => b.set(libraryRef.doc(key), clean(value)),
-    ], what: 'Copying documents to the library');
+  Future<(SyncState, List<String>)> runDocCopy(DocCopyPlan p) async {
+    final r = await _copyRun(
+      kind: 'docs-to-library',
+      col: libraryRef,
+      prefix: 'library/',
+      data: {
+        for (final MapEntry(:key, :value) in p.toCopy.entries)
+          key: clean(value),
+      },
+      what: 'Copying documents to the library',
+      extra: {'car': p.carId},
+      skipped: p.clashes.length,
+    );
+    final (state, clashes) = r;
     if (state != SyncState.failed) {
-      log.update({'status': 'done'}).catchError(_onError);
       logChange(
         p.carId,
-        'Data check: ${p.toCopy.length} documents copied into the garage '
-        'library (same ids and files)',
+        'Data check: ${p.toCopy.length - clashes.length} documents copied '
+        'into the garage library (same ids and files)'
+        '${clashes.isEmpty ? '' : '; ${clashes.length} left out because '
+                  'the library already had that id'}',
         group: 'Documents',
       );
     }
-    return state;
+    return r;
   }
 
-  /// Takes back a copy run: deletes the library items it created that
-  /// still point back to a car document. The car documents were never
-  /// touched by the copy, so they show again.
-  Future<SyncState> undoDocCopy(MigrationLog m) async {
+  /// Takes back a copy run (audit ARC-07): deletes only the library
+  /// copies that still point back to a car document that is still there,
+  /// are linked to that one car only, are as the copy made them, and are
+  /// not used as evidence. The others stay and are returned with the
+  /// reason. The car documents were never touched by the copy, so the
+  /// removed ones show again.
+  Future<(SyncState, List<String>)> undoDocCopy(MigrationLog m) async {
     final lib = {for (final l in library) l.id: l};
+    final car = '${m.data['car'] ?? ''}';
+    final del = <String>[];
+    final kept = <String>[];
+    for (final p in m.paths) {
+      if (!p.startsWith('library/')) continue;
+      final l = lib[p.substring(8)];
+      if (l == null) continue; // already gone
+      final legacyCar = l.legacy.split('/').length == 4
+          ? l.legacy.split('/')[1]
+          : '';
+      final oldDoc = legacyCar.isEmpty
+          ? null
+          : carDocsOf(legacyCar).where((d) => d.id == l.id).firstOrNull;
+      final snap =
+          m.snap[l.id] ??
+          (oldDoc == null
+              ? null
+              : {
+                  ...oldDoc.data,
+                  'cars': [legacyCar],
+                  'legacy': l.legacy,
+                });
+      final why = <String>[
+        if (!l.legacy.startsWith('garage/')) 'not a copy',
+        if (oldDoc == null)
+          'the old car record is gone, so this is the only one',
+        if (l.cars.length != 1 || (car.isNotEmpty && l.cars.first != car))
+          'linked to another car',
+        if (snap == null || !_sameMap(snap, l.data)) 'edited since the copy',
+        if (_libUsedAsEvidence(l.id)) 'used as evidence',
+      ];
+      if (why.isEmpty) {
+        del.add(l.id);
+      } else {
+        kept.add('${l.name}: ${why.toSet().join(', ')}');
+      }
+    }
     final state = await _commit([
-      for (final p in m.paths)
-        if (p.startsWith('library/'))
-          if (lib[p.substring(8)] case final l?
-              when l.legacy.startsWith('garage/') && _oldRecordExists(l))
-            (b) => b.delete(libraryRef.doc(l.id)),
+      for (final id in del) (b) => b.delete(libraryRef.doc(id)),
     ], what: 'Undo the document copy');
     if (state != SyncState.failed) {
-      migrationsRef.doc(m.id).update({'status': 'undone'}).catchError(_onError);
+      migrationsRef
+          .doc(m.id)
+          .update({
+            'status': kept.isEmpty
+                ? 'undone'
+                : 'partly undone (${kept.length} kept)',
+            if (kept.isNotEmpty) 'kept': kept,
+          })
+          .catchError(_onError);
     }
-    return state;
+    return (state, kept);
   }
 
-  /// The car document a library copy came from is still there (so undoing
-  /// the copy loses nothing).
-  bool _oldRecordExists(LibraryItem l) {
-    final p = l.legacy.split('/'); // garage/{car}/docs/{id}
-    return p.length == 4 && carDocsOf(p[1]).any((d) => d.id == p[3]);
-  }
+  /// A Factory vs now line of any car names library item [id] as evidence.
+  bool _libUsedAsEvidence(String id) =>
+      cars.any((c) => c.spec.any((l) => l.evidence.contains('lib:$id')));
 
   /// Car document records that have a library copy pointing back at them.
   List<CarDoc> copiedCarDocs(String car) {
@@ -1438,9 +1830,23 @@ class Store extends ChangeNotifier {
   }
 
   /// Second, separate step: removes the old car document records that are
-  /// already copied. Files are not touched (the library uses them).
-  Future<SyncState> removeCopiedCarDocs(String car) async {
-    final old = copiedCarDocs(car);
+  /// already copied, but only those whose fields still equal the library
+  /// copy's (its car links and origin aside, audit ARC-13). Differing ones
+  /// stay and are returned by name. Files are not touched (the library
+  /// uses them).
+  Future<(SyncState, List<String>)> removeCopiedCarDocs(String car) async {
+    final lib = {for (final l in library) l.id: l};
+    final old = <CarDoc>[], kept = <String>[];
+    for (final d in copiedCarDocs(car)) {
+      final copy = {...lib[d.id]!.data}
+        ..remove('cars')
+        ..remove('legacy');
+      if (_sameMap(copy, d.data)) {
+        old.add(d);
+      } else {
+        kept.add(d.title.isEmpty ? d.kind : d.title);
+      }
+    }
     final state = await _commit([
       for (final d in old) (b) => b.delete(docsRef(car).doc(d.id)),
     ], what: 'Removing the old document records');
@@ -1448,30 +1854,84 @@ class Store extends ChangeNotifier {
       logChange(
         car,
         'Data check: ${old.length} old document records removed (the '
-        'library copies stay)',
+        'library copies stay)'
+        '${kept.isEmpty ? '' : '; ${kept.length} kept because they differ '
+                  'from their library copy'}',
         group: 'Documents',
       );
     }
-    return state;
+    return (state, kept);
   }
 
+  /// Writes [ops] in batches of 400. Each batch is atomic; a run over 400
+  /// writes is not (audit ARC-08): use [_commitLogged] for those that
+  /// need a record of which batches landed.
   Future<SyncState> _commit(
     List<void Function(WriteBatch)> ops, {
     String what = 'Saving',
   }) async {
     final futures = <Future<void>>[];
-    for (var i = 0; i < ops.length; i += 400) {
+    for (var i = 0; i * 400 < ops.length; i++) {
       final b = db.batch();
-      for (final op in ops.skip(i).take(400)) {
+      for (final op in ops.skip(i * 400).take(400)) {
         op(b);
       }
-      futures.add(b.commit());
+      futures.add(commitBatch(b, i));
     }
     final (state, err) = await settle(
       Future.wait(futures),
+      wait: syncWait,
       onLateError: (e) => _onError(SyncError(what, e)),
     );
     if (err != null) _onError(SyncError(what, err));
+    return state;
+  }
+
+  /// Writes [ops] for the run logged at [log] (audit ARC-08). Every batch
+  /// also adds its number to the log's `ok` list in that same batch, so the
+  /// log shows on the server which batches landed, also after a restart or
+  /// when the batch was sent hours later; a rejected batch adds its number
+  /// to `failed`. [MigrationLog.state] reads done / pending / partial /
+  /// failed from these. Runs over 400 writes are not atomic across batches.
+  Future<SyncState> _commitLogged(
+    DocumentReference<Map<String, dynamic>> log,
+    List<void Function(WriteBatch)> ops, {
+    required String what,
+  }) async {
+    final futures = <Future<bool>>[];
+    Object? firstErr;
+    for (var i = 0; i * 400 < ops.length; i++) {
+      final b = db.batch();
+      for (final op in ops.skip(i * 400).take(400)) {
+        op(b);
+      }
+      b.update(log, {
+        'ok': FieldValue.arrayUnion([i]),
+      });
+      final n = i;
+      futures.add(
+        commitBatch(b, n).then(
+          (_) => true,
+          onError: (Object e) {
+            firstErr ??= e;
+            log
+                .update({
+                  'failed': FieldValue.arrayUnion([n]),
+                })
+                .catchError(_onError);
+            return false;
+          },
+        ),
+      );
+    }
+    final (state, _) = await settle(
+      Future.wait(futures).then((r) {
+        if (r.contains(false)) throw firstErr ?? StateError('batch failed');
+      }),
+      wait: syncWait,
+      onLateError: (e) => _onError(SyncError(what, e)),
+    );
+    if (state == SyncState.failed) _onError(SyncError(what, firstErr!));
     return state;
   }
 
@@ -1504,13 +1964,25 @@ class ImportOutcome {
   final int removed;
   final int rates;
   final SyncState state;
+
+  /// Deletions you chose that were skipped because something linked to
+  /// the record by the time of the import (audit ARC-11).
+  final int keptLinked;
   const ImportOutcome(
     this.carId,
     this.costs,
     this.removed,
     this.rates, [
     this.state = SyncState.confirmed,
-  ]);
+  ]) : keptLinked = 0;
+  const ImportOutcome.withKept(
+    this.carId,
+    this.costs,
+    this.removed,
+    this.rates,
+    this.state, {
+    required this.keptLinked,
+  });
 }
 
 /// Makes a [Store] available to the widget tree.

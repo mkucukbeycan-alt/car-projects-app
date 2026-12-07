@@ -171,14 +171,23 @@ class _CarEditorState extends State<CarEditor> {
     Navigator.of(context)
       ..pop()
       ..pop();
-    final offline = r.records == SyncState.pending
-        ? ' Saved on this device; it syncs when online.'
-        : '';
+    if (r.filesKept.isNotEmpty) {
+      messenger.showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 12),
+          content: Text(
+            'Car deleted (${r.recordCount} records). ${r.filesKept} '
+            'Clean them up later in Settings › Data checks › Past runs.',
+          ),
+        ),
+      );
+      return;
+    }
     if (r.filesLeft.isEmpty) {
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            'Deleted: ${r.recordCount} records, ${r.filesRemoved} files.$offline',
+            'Deleted: ${r.recordCount} records, ${r.filesRemoved} files.',
           ),
         ),
       );
@@ -188,23 +197,9 @@ class _CarEditorState extends State<CarEditor> {
       SnackBar(
         duration: const Duration(seconds: 12),
         content: Text(
-          'Car deleted.$offline Some of its files could not be removed '
-          '(no signal?). They stay in storage until you retry.',
-        ),
-        action: SnackBarAction(
-          label: 'Retry',
-          onPressed: () async {
-            final (done, left) = await st.cleanupCarFiles(id);
-            messenger.showSnackBar(
-              SnackBar(
-                content: Text(
-                  left.isEmpty
-                      ? 'Removed $done files.'
-                      : 'Removed $done files; ${left.length} still left.',
-                ),
-              ),
-            );
-          },
+          'Car deleted. ${r.filesLeft.length} of its files could not be '
+          'removed (no signal?). They stay in storage until you retry in '
+          'Settings › Data checks › Past runs.',
         ),
       ),
     );

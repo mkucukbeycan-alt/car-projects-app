@@ -5,6 +5,7 @@
 // a time: combine (the other item is kept with status Merged), make one part
 // of the other, or keep both. Nothing here is decided from wording.
 import 'models.dart';
+import 'reimport.dart' show sameValue;
 
 /// Children of each package, leaving out merged items.
 Map<String, List<WishItem>> childrenOf(List<WishItem> wishes) {
@@ -89,7 +90,13 @@ List<DupPair> duplicateCandidates(List<WishItem> wishes) {
   ];
 }
 
-const _mergeFields = ['mergedInto', 'merged', 'prevStatus', 'keepBefore'];
+const _mergeFields = [
+  'mergedInto',
+  'merged',
+  'prevStatus',
+  'keepBefore',
+  'keepAfter',
+];
 
 /// Combines [drop] into [keep] (the owner chose both and the [title]).
 /// Returns the new stored maps of (keep, drop). Nothing is lost:
@@ -147,18 +154,127 @@ const _mergeFields = ['mergedInto', 'merged', 'prevStatus', 'keepBefore'];
     'merged': today,
     'prevStatus': drop.status,
     'keepBefore': keep.data,
+    // What keep looked like right after the merge, so an undo can tell
+    // the owner's later edits from the merge's own (audit ARC-03).
+    'keepAfter': k,
   };
   return (k, d);
 }
 
-/// Undo of [combineData]: (keep's map before the merge, drop's map before
-/// the merge). Null when [drop] was not merged.
-(Map<String, dynamic>, Map<String, dynamic>)? uncombineData(WishItem drop) {
-  if (!drop.merged || drop.data['keepBefore'] is! Map) return null;
-  final keep = Map<String, dynamic>.from(drop.data['keepBefore'] as Map);
+/// One field of the survivor that changed after the combine (audit
+/// ARC-03): the owner decides whether it keeps its current value or goes
+/// back to the value before the combine.
+class UndoConflict {
+  final String field;
+  final Object? before, now;
+  const UndoConflict(this.field, this.before, this.now);
+}
+
+/// What undoing a combine would do (audit ARC-03). Either [refused] says
+/// why it cannot be undone, or [keep]/[drop] are the restored maps, with
+/// [conflicts] still to be decided by the owner.
+class UndoCombinePlan {
+  final String refused;
+  final String dropId, keepId;
+  final Map<String, dynamic> keepNow; // survivor as read for this plan
+  final Map<String, dynamic> dropNow; // merged item as read for this plan
+  final Map<String, dynamic> keep; // survivor restored, conflicts kept
+  final Map<String, dynamic> drop; // merged item restored
+  final List<UndoConflict> conflicts;
+  final bool legacy; // combined before keepAfter was stored
+  const UndoCombinePlan._(
+    this.refused,
+    this.dropId,
+    this.keepId,
+    this.keepNow,
+    this.dropNow,
+    this.keep,
+    this.drop,
+    this.conflicts,
+    this.legacy,
+  );
+  factory UndoCombinePlan.refused(String why) => UndoCombinePlan._(
+    why,
+    '',
+    '',
+    const {},
+    const {},
+    const {},
+    const {},
+    const [],
+    false,
+  );
+  bool get ok => refused.isEmpty;
+
+  /// The survivor's map with the fields in [revert] going back as well.
+  Map<String, dynamic> keepWith(Set<String> revert) => {
+    ...keep,
+    for (final c in conflicts)
+      if (revert.contains(c.field)) c.field: c.before,
+  };
+}
+
+/// Plans the undo of the combine of [drop] (audit ARC-03). [keep] is the
+/// survivor as it is now (null when it no longer exists). Fields of the
+/// survivor that still hold what the combine wrote go back; fields edited
+/// since are listed as conflicts and stay unless the owner reverts them.
+/// A combine made before `keepAfter` was stored lists every field that
+/// differs from before the combine.
+UndoCombinePlan undoCombinePlan(WishItem drop, WishItem? keep) {
+  if (!drop.merged || drop.data['keepBefore'] is! Map) {
+    return UndoCombinePlan.refused('This item was not combined.');
+  }
+  if (keep == null) {
+    return UndoCombinePlan.refused(
+      'The item it was combined into no longer exists.',
+    );
+  }
+  if (keep.merged) {
+    return UndoCombinePlan.refused(
+      '“${keep.title}” was itself combined into another item later. Undo '
+      'that combine first.',
+    );
+  }
+  final before = Map<String, dynamic>.from(drop.data['keepBefore'] as Map);
+  final afterRaw = drop.data['keepAfter'];
+  final after = afterRaw is Map ? Map<String, dynamic>.from(afterRaw) : null;
+  if (after != null) {
+    final alsoAfter = (after['also'] as List?)?.length ?? 0;
+    final alsoNow = (keep.data['also'] as List?)?.length ?? 0;
+    if (alsoNow > alsoAfter) {
+      return UndoCombinePlan.refused(
+        'Another item was combined into “${keep.title}” later. Undo that '
+        'combine first.',
+      );
+    }
+  }
+  final now = keep.data;
+  final out = <String, dynamic>{};
+  final conflicts = <UndoConflict>[];
+  for (final f in {...before.keys, ...now.keys, ...?after?.keys}) {
+    final b = before[f], n = now[f];
+    if (sameValue(n, b)) {
+      if (b != null) out[f] = b;
+    } else if (after != null && sameValue(n, after[f])) {
+      if (b != null) out[f] = b; // only the combine changed it
+    } else {
+      conflicts.add(UndoConflict(f, b, n));
+      if (n != null) out[f] = n; // kept unless the owner reverts it
+    }
+  }
   final d = {...drop.data}..removeWhere((k, _) => _mergeFields.contains(k));
   d['status'] = '${drop.data['prevStatus'] ?? 'Open'}';
-  return (keep, d);
+  return UndoCombinePlan._(
+    '',
+    drop.id,
+    keep.id,
+    Map.of(now),
+    Map.of(drop.data),
+    out,
+    d,
+    conflicts,
+    after == null,
+  );
 }
 
 // ---------------- restoration projects (ADR-11, Phase 7b) ----------------

@@ -762,13 +762,16 @@ class _SpareCopyPageState extends State<SpareCopyPage> {
                 ? null
                 : () async {
                     setState(() => busy = true);
-                    final s = await st.copySpareParts(list);
+                    final (s, clash) = await st.copySpareParts(list);
                     if (!context.mounted) return;
                     snack(
                       context,
                       s == SyncState.failed
                           ? 'Not copied: ${st.error}'
-                          : 'Copied ${list.length} part(s).',
+                          : 'Copied ${list.length - clash.length} part(s)'
+                                '${clash.isEmpty ? '' : '; ${clash.length} '
+                                          'were already in the inventory and '
+                                          'left as they are'}.',
                     );
                     Navigator.pop(context);
                   },

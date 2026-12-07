@@ -1159,4 +1159,10 @@ class LibraryItem {
   bool get isPdf => mime == 'application/pdf';
   bool get hasFile => url.isNotEmpty;
   String get name => title.isEmpty ? kind : title;
+
+  /// Names of deleted cars it was linked to (kept when a car is deleted).
+  List<String> get formerCars => [
+    for (final f in (data['formerCars'] as List?) ?? const [])
+      if (f is Map) '${f['name'] ?? ''}',
+  ];
 }

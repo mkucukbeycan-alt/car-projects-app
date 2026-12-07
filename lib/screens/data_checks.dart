@@ -36,9 +36,14 @@ class _DataChecksPageState extends State<DataChecksPage> {
     diecast ??= StoreScope.of(context).scanDiecast();
   }
 
-  void _done(SyncState s, String what) {
+  void _done(
+    SyncState s,
+    String what, {
+    List<String> kept = const [],
+    String keptTitle = 'Kept',
+  }) {
     snack(context, switch (s) {
-      SyncState.failed => '$what was not saved. Try again.',
+      SyncState.failed => '$what was not completed. See Past runs below.',
       SyncState.pending => '$what: saved on this device, syncs when online.',
       SyncState.confirmed => '$what: done.',
     });
@@ -47,6 +52,26 @@ class _DataChecksPageState extends State<DataChecksPage> {
       logs = StoreScope.of(context).migrations();
       diecast = StoreScope.of(context).scanDiecast();
     });
+    if (kept.isNotEmpty && s != SyncState.failed) {
+      showDialog<void>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: Text('$keptTitle (${kept.length})'),
+          content: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [for (final k in kept) Text('• $k')],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(d),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+    }
   }
 
   @override
@@ -210,8 +235,17 @@ class _DataChecksPageState extends State<DataChecksPage> {
                                   return;
                                 }
                                 setState(() => busy = true);
-                                final s = await st.runDocCopy(p);
-                                if (mounted) _done(s, 'Document copy');
+                                final (s, clash) = await st.runDocCopy(p);
+                                if (mounted) {
+                                  _done(
+                                    s,
+                                    'Document copy',
+                                    kept: clash,
+                                    keptTitle:
+                                        'Left out: the library already has '
+                                        'these ids',
+                                  );
+                                }
                               },
                         child: const Text('Copy'),
                       ),
@@ -225,16 +259,29 @@ class _DataChecksPageState extends State<DataChecksPage> {
                                   context,
                                   'Remove $n old document records?',
                                   'Only the old records of documents that are '
-                                      'already in the library. Files and the '
-                                      'library copies stay. This cannot be '
-                                      'undone from here.',
+                                      'already in the library and still say '
+                                      'the same as their library copy; any '
+                                      'that differ stay and are listed. '
+                                      'Files and the library copies stay. '
+                                      'This cannot be undone from here.',
                                   ok: 'Remove',
                                 )) {
                                   return;
                                 }
                                 setState(() => busy = true);
-                                final s = await st.removeCopiedCarDocs(c.id);
-                                if (mounted) _done(s, 'Old records');
+                                final (s, kept) = await st.removeCopiedCarDocs(
+                                  c.id,
+                                );
+                                if (mounted) {
+                                  _done(
+                                    s,
+                                    'Old records',
+                                    kept: kept,
+                                    keptTitle:
+                                        'Kept: they differ from their '
+                                        'library copy',
+                                  );
+                                }
                               },
                         child: const Text('Remove old'),
                       ),
@@ -308,56 +355,125 @@ class _DataChecksPageState extends State<DataChecksPage> {
               return Column(
                 children: [
                   for (final m in l)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        '${m.kind} · ${m.paths.length} records · ${m.status}',
+                    if (m.kind == 'car-files')
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          'Files of the deleted car '
+                          '${m.data['name'] ?? ''} · ${m.status}',
+                        ),
+                        subtitle: Text(
+                          [
+                            m.at.replaceFirst('T', ' ').split('.').first,
+                            if ('${m.data['reason'] ?? ''}'.isNotEmpty)
+                              '${m.data['reason']}',
+                            if ((m.data['left'] as List?)?.isNotEmpty ?? false)
+                              '${(m.data['left'] as List).length} files left',
+                          ].join('\n'),
+                        ),
+                        trailing: m.status == 'done'
+                            ? null
+                            : TextButton(
+                                onPressed: busy
+                                    ? null
+                                    : () async {
+                                        setState(() => busy = true);
+                                        final (n, left, why) = await st
+                                            .retryCarFiles(m);
+                                        if (!mounted) return;
+                                        setState(() {
+                                          busy = false;
+                                          logs = st.migrations();
+                                        });
+                                        snack(
+                                          this.context,
+                                          why.isNotEmpty
+                                              ? why
+                                              : left.isEmpty
+                                              ? 'Removed $n files.'
+                                              : 'Removed $n files; '
+                                                    '${left.length} still left.',
+                                        );
+                                      },
+                                child: const Text('Clean up files'),
+                              ),
+                      )
+                    else
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          '${m.kind} · ${m.paths.length} records · ${m.state}',
+                        ),
+                        subtitle: Text(
+                          [
+                            m.at.replaceFirst('T', ' ').split('.').first,
+                            if (m.state == 'partial')
+                              'Some batches were rejected: run the check '
+                                  'again; it skips what is already there.',
+                            if (m.state == 'pending')
+                              'Not all of it has reached the server yet.',
+                            if (m.clashes.isNotEmpty)
+                              '${m.clashes.length} left out (already there)',
+                          ].join('\n'),
+                        ),
+                        trailing:
+                            m.canUndo &&
+                                (m.kind == 'source-keys' ||
+                                    m.kind == 'spare-copy' ||
+                                    m.kind == 'docs-to-library')
+                            ? TextButton(
+                                onPressed: busy
+                                    ? null
+                                    : () async {
+                                        if (!await confirm(
+                                          context,
+                                          'Undo this run?',
+                                          m.kind == 'docs-to-library'
+                                              ? 'Deletes the library copies '
+                                                    'it made that are still as '
+                                                    'copied. Copies edited, '
+                                                    'linked to another car or '
+                                                    'used as evidence stay and '
+                                                    'are listed. The car\'s '
+                                                    'own documents show again.'
+                                              : m.kind == 'spare-copy'
+                                              ? 'Deletes the inventory copies '
+                                                    'it made that are still as '
+                                                    'copied. Copies changed '
+                                                    'since (fitted, moved, '
+                                                    'linked) stay and are '
+                                                    'listed. The old spare '
+                                                    'parts are untouched.'
+                                              : 'Removes the source keys it '
+                                                    'added from '
+                                                    '${m.paths.length} records.',
+                                          ok: 'Undo',
+                                        )) {
+                                          return;
+                                        }
+                                        setState(() => busy = true);
+                                        var kept = const <String>[];
+                                        SyncState s;
+                                        if (m.kind == 'docs-to-library') {
+                                          (s, kept) = await st.undoDocCopy(m);
+                                        } else if (m.kind == 'spare-copy') {
+                                          (s, kept) = await st.undoSpareCopy(m);
+                                        } else {
+                                          s = await st.undoSourceKeys(m);
+                                        }
+                                        if (mounted) {
+                                          _done(
+                                            s,
+                                            'Undo',
+                                            kept: kept,
+                                            keptTitle: 'Kept',
+                                          );
+                                        }
+                                      },
+                                child: const Text('Undo'),
+                              )
+                            : null,
                       ),
-                      subtitle: Text(
-                        m.at.replaceFirst('T', ' ').split('.').first,
-                      ),
-                      trailing:
-                          m.status == 'done' &&
-                              (m.kind == 'source-keys' ||
-                                  m.kind == 'spare-copy' ||
-                                  m.kind == 'docs-to-library')
-                          ? TextButton(
-                              onPressed: busy
-                                  ? null
-                                  : () async {
-                                      if (!await confirm(
-                                        context,
-                                        'Undo this run?',
-                                        m.kind == 'docs-to-library'
-                                            ? 'Deletes the library copies it '
-                                                  'made (with any edits made '
-                                                  'to them since). The car\'s '
-                                                  'own documents show again.'
-                                            : m.kind == 'spare-copy'
-                                            ? 'Deletes the ${m.paths.length} '
-                                                  'inventory copies it made, '
-                                                  'with any changes made to '
-                                                  'them since. The old spare '
-                                                  'parts are untouched.'
-                                            : 'Removes the source keys it '
-                                                  'added from '
-                                                  '${m.paths.length} records.',
-                                        ok: 'Undo',
-                                      )) {
-                                        return;
-                                      }
-                                      setState(() => busy = true);
-                                      final s = m.kind == 'docs-to-library'
-                                          ? await st.undoDocCopy(m)
-                                          : m.kind == 'spare-copy'
-                                          ? await st.undoSpareCopy(m)
-                                          : await st.undoSourceKeys(m);
-                                      if (mounted) _done(s, 'Undo');
-                                    },
-                              child: const Text('Undo'),
-                            )
-                          : null,
-                    ),
                 ],
               );
             },

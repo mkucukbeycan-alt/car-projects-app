@@ -24,7 +24,7 @@ double jobTotal(Job j, Car car, List<Cost> costs, Money m) {
       for (final id in l.costIds) {
         final c = byId[id];
         final v = c == null ? null : valueOf(c, car, m);
-        if (v != null) t += car.currency == 'EUR' ? v.eur : v.usd;
+        if (v != null) t += v.inCur(car.currency);
       }
     } else if (l.tutar != null && j.tarih.isNotEmpty) {
       t += m.convert(l.tutar!, l.pb, car.currency, j.tarih) ?? 0;

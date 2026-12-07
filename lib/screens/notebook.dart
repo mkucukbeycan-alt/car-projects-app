@@ -816,17 +816,10 @@ class _WishEditorState extends State<WishEditor> {
           ),
           trailing: TextButton(
             onPressed: () async {
-              if (!await confirm(
-                context,
-                'Undo this combine?',
-                'Both items go back to how they were before it.',
-                ok: 'Undo',
-              )) {
-                return;
+              if (await undoCombineFlow(context, st, widget.car.id, w!) &&
+                  context.mounted) {
+                Navigator.pop(context);
               }
-              if (!context.mounted) return;
-              st.undoCombine(widget.car.id, w!);
-              Navigator.pop(context);
             },
             child: const Text('Undo'),
           ),
