@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../format.dart';
 import '../models.dart';
 import '../notebook_text.dart';
+import '../build.dart' show unclearKey;
 import '../record.dart';
 import '../store.dart';
 import '../systems.dart';
@@ -455,7 +456,7 @@ class _NoteEditorState extends State<NoteEditor> {
                 icon: const Icon(Icons.event),
                 label: Text(date.isEmpty ? 'No date' : fmtD(date)),
                 onPressed: () async {
-                  final p = await pickDate(context, date);
+                  final p = await pickHistDate(context, date);
                   if (p != null) setState(() => date = p);
                 },
               ),
@@ -876,7 +877,12 @@ class _PasteRecordPageState extends State<PasteRecordPage> {
               'Build sheet',
               rec.build.length,
               raw.build.length,
-              'parts fitted, off the car or spare',
+              [
+                'parts fitted, off the car or spare',
+                if (rec.build.any((r) => r[unclearKey] == true))
+                  '${rec.build.where((r) => r[unclearKey] == true).length} '
+                      'with an unclear status, set to Fitted: check them',
+              ].join(' · '),
             ),
             row(
               'notes',

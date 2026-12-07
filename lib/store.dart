@@ -28,6 +28,7 @@ import 'edit.dart';
 import 'importer.dart';
 import 'models.dart';
 import 'changes.dart';
+import 'build.dart' show forSaving;
 import 'record.dart';
 
 class Store extends ChangeNotifier {
@@ -350,6 +351,34 @@ class Store extends ChangeNotifier {
     final nid = saveDoc(buildRef(car), data, id: id);
     if (t != null) logChange(car, t, group: '${data['unit'] ?? ''}');
     return nid;
+  }
+
+  /// Audit ARC-02: the old part goes off the car and the new one is fitted
+  /// in one batch, so neither is saved without the other. The change log
+  /// is written only once the batch has not failed. Returns the new id.
+  String replaceBuild(
+    String car,
+    BuildItem old,
+    Map<String, dynamic> oldData,
+    Map<String, dynamic> newData,
+  ) {
+    final ref = buildRef(car).doc();
+    _commit([
+      (b) => b.set(buildRef(car).doc(old.id), clean(oldData)),
+      (b) => b.set(ref, clean(newData)),
+    ], what: 'Replacing ${old.name}').then((s) {
+      if (s == SyncState.failed) return;
+      final fate = '${oldData['fate'] ?? ''}';
+      logChange(
+        car,
+        'Replaced ${old.name}: the old one is off the car'
+        '${fate.isEmpty ? '' : ' ($fate)'}, '
+        '${newData['name']} fitted'
+        '${'${newData['fittedOn'] ?? ''}'.isEmpty ? '' : ' (${newData['fittedOn']})'}',
+        group: old.unit,
+      );
+    });
+    return ref.id;
   }
 
   void deleteBuild(String car, BuildItem b) {
@@ -686,7 +715,8 @@ class Store extends ChangeNotifier {
     var ord = buildOf(car).fold<num>(0, (m, b) => b.ord > m ? b.ord : m);
     return _commit([
       for (final r in rows)
-        (b) => b.set(buildRef(car).doc(), clean({...r, 'ord': ++ord})),
+        (b) =>
+            b.set(buildRef(car).doc(), clean({...forSaving(r), 'ord': ++ord})),
     ]);
   }
 
@@ -713,7 +743,8 @@ class Store extends ChangeNotifier {
         clean({...r, if (from.isNotEmpty) 'from': from, 'src': 'record'});
     return _commit([
       for (final r in rec.build)
-        (b) => b.set(buildRef(car).doc(), clean({...r, 'ord': ++ord})),
+        (b) =>
+            b.set(buildRef(car).doc(), clean({...forSaving(r), 'ord': ++ord})),
       for (final r in rec.notes) (b) => b.set(notesRef(car).doc(), tag(r)),
       for (final r in rec.wish)
         (b) => b.set(wishRef(car).doc(), tag({...r, 'ord': ++word})),

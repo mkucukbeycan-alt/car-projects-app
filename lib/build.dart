@@ -63,8 +63,10 @@ List<Map<String, dynamic>> parseBuildTable(String text, {String unit = ''}) {
     if (name.isEmpty) continue;
     final originText = at('origin');
     final number = at('number');
+    final status = placeFromText(at('place'), originText);
     final note = [
       at('note'),
+      if (!status.clear) 'Status as pasted: "${at('place').trim()}"',
       if (_origin(originText) == 'Not known' &&
           !RegExp(r'^(not known|unknown|\?)?$')
               .hasMatch(originText.toLowerCase()))
@@ -76,7 +78,9 @@ List<Map<String, dynamic>> parseBuildTable(String text, {String unit = ''}) {
       'number': number == '?' ? '' : number,
       'origin': _origin(originText),
       'confidence': _confidence(at('confidence')),
-      'place': _place('${at('place')} $originText'),
+      'place': status.place,
+      if (status.fate.isNotEmpty) 'fate': status.fate,
+      if (!status.clear) unclearKey: true,
       'note': note,
       'photoRefs': at('photos'),
       'src': 'paste',
@@ -145,9 +149,64 @@ String _confidence(String t) {
   return 'Unknown';
 }
 
-String _place(String t) {
-  final s = t.toLowerCase();
-  if (s.contains('spare') || s.contains('fallback')) return 'Spare';
-  if (RegExp(r'off the car|removed|planned').hasMatch(s)) return 'Off the car';
-  return 'Fitted';
+/// Marks a pasted row whose status text was not understood. Shown in the
+/// paste preview, never saved (see [forSaving]).
+const unclearKey = '_placeUnclear';
+
+/// Drops preview-only keys before a pasted row is saved.
+Map<String, dynamic> forSaving(Map<String, dynamic> r) => {
+  for (final e in r.entries)
+    if (!e.key.startsWith('_')) e.key: e.value,
+};
+
+/// Installation status from a pasted status column (and, when that is
+/// empty, the origin column). Audit ARC-01: every status is recognised,
+/// negations first, English and Turkish. Text it cannot read is set to
+/// Fitted, as before, but reported as unclear ([clear] false) so the paste
+/// preview asks you to check it. An empty status means Fitted (a build
+/// sheet lists what is on the car).
+({String place, String fate, bool clear}) placeFromText(
+  String status, [
+  String origin = '',
+]) {
+  ({String place, String fate, bool clear}) r(String p, [String f = '']) =>
+      (place: p, fate: f, clear: true);
+  final s = status.toLowerCase().trim();
+  final o = origin.toLowerCase();
+  bool has(String re) => RegExp(re).hasMatch(s);
+  // Bought or kept, not on the car yet ("not fitted yet" is this, not
+  // absent).
+  if (has(
+    r'waiting|to be fitted|fitted yet|installed yet|takılacak|'
+    r'takilacak',
+  )) {
+    return r('Off the car', 'Waiting to be fitted');
+  }
+  // The car does not have it.
+  if (has(
+    r'not fitted|not installed|not equipped|never fitted|absent|'
+    r'deleted|not present|takılı değil|takili degil|yok\b',
+  )) {
+    return r('Not fitted');
+  }
+  if (has(r'spare|fallback|yedek')) return r('Off the car', 'Keep as spare');
+  if (has(r'for sale|satılık|satilik')) return r('Off the car', 'For sale');
+  if (has(r'\bsold\b|satıldı|satildi')) return r('Off the car', 'Sold');
+  if (has(r'off the car|removed|sökük|sokuk|söküldü|sokuldu|çıkarıldı')) {
+    return r('Off the car');
+  }
+  if (has(r'order|sipariş|siparis')) return r('Ordered');
+  if (has(r'plan|planlan')) return r('Planned');
+  if (has(r'fitted|installed|on the car|in the car|takılı|takili|mevcut')) {
+    return r('Fitted');
+  }
+  if (s.isEmpty || RegExp(r'^(\?|—|-|n/?a)$').hasMatch(s)) {
+    // No status given: the origin column may still say spare (older
+    // records put "kept as fallback" there).
+    if (RegExp(r'spare|fallback').hasMatch(o)) {
+      return r('Off the car', 'Keep as spare');
+    }
+    return r('Fitted');
+  }
+  return (place: 'Fitted', fate: '', clear: false);
 }

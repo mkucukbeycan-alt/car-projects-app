@@ -37,7 +37,9 @@ void main() {
     expect(r[2]['origin'], 'Aftermarket');
     expect(r[3]['origin'], 'Replacement');
     expect(r[3]['confidence'], 'Hypothesis');
-    expect(r[4]['place'], 'Spare');
+    // ARC-01: spare is stored as off the car, kept as spare.
+    expect(r[4]['place'], 'Off the car');
+    expect(r[4]['fate'], 'Keep as spare');
     expect(r[5]['origin'], 'Not known');
     expect(r[5]['confidence'], 'Unknown');
     // Every value is one the app knows.

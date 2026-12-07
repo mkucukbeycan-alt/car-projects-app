@@ -2,6 +2,7 @@
 // or Gemini for build sheet, decisions, work done, wishlist, maintenance,
 // spares, open questions and sources) and sorts each part to its place in
 // the app. Tables can be tab-separated or markdown pipes.
+import 'hdate.dart';
 import 'build.dart';
 
 class RecordImport {
@@ -69,11 +70,9 @@ String _v(String s) {
       : t;
 }
 
-/// YYYY-MM-DD or YYYY-MM as written; anything else is empty.
-String _date(String s) {
-  final m = RegExp(r'(\d{4}-\d{2}(-\d{2})?)').firstMatch(s);
-  return m?.group(1) ?? '';
-}
+/// As exact as the record says: a day, a month or only a year
+/// (see hdate.dart); anything else is empty.
+String _date(String s) => parseHistDate(s);
 
 String _conf(String s) {
   final t = s.toLowerCase();

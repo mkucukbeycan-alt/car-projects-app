@@ -7,7 +7,6 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import 'package:garage_money/garage_money.dart' show todayStr;
 
 import '../format.dart';
 import '../models.dart';
@@ -240,7 +239,7 @@ class _DocEditorState extends State<DocEditor> {
   late String kind = widget.doc?.kind ?? 'Registration';
   late final title = TextEditingController(text: widget.doc?.title ?? '');
   late final note = TextEditingController(text: widget.doc?.note ?? '');
-  late String tarih = widget.doc?.tarih ?? todayStr();
+  late String tarih = widget.doc?.tarih ?? ''; // historical: may be unknown
   late String due = widget.doc?.due ?? '';
   late String url = widget.doc?.url ?? '';
   late String thumb = widget.doc?.thumb ?? '';
@@ -359,10 +358,16 @@ class _DocEditorState extends State<DocEditor> {
                 child: OutlinedButton.icon(
                   icon: const Icon(Icons.event),
                   label: Text(
-                    tarih.isEmpty ? 'Issued: no date' : 'Issued ${fmtD(tarih)}',
+                    tarih.isEmpty
+                        ? 'Issued: not known'
+                        : 'Issued ${fmtD(tarih)}',
                   ),
                   onPressed: () async {
-                    final p = await pickDate(context, tarih);
+                    final p = await pickHistDate(
+                      context,
+                      tarih,
+                      title: 'Date on the document',
+                    );
                     if (p != null) setState(() => tarih = p);
                   },
                 ),
