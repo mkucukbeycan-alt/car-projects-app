@@ -117,6 +117,45 @@ Map<XlKind, Map<RecState, int>> recCounts(List<RecRow> rows) {
   return out;
 }
 
+/// The review lists a car can have (UX-01). Each one is an existing page.
+enum ReviewKind { readsDone, oldTicks, pricedNoWork, duplicates, purchases }
+
+/// The open review lists of a car, with how many flags each has. Flags,
+/// not confirmed problems: one record can raise more than one. Used by the
+/// reconciliation report and the dossier's review strip alike.
+List<(ReviewKind, String, int)> reviewFlags({
+  required List<WishItem> wishes,
+  required List<MaintItem> maint,
+  required List<Budget> budgets,
+  required int unlinkedPurchases,
+}) => [
+  (
+    ReviewKind.readsDone,
+    'Wishlist items that read like work done',
+    wishes.where(looksDone).length,
+  ),
+  (
+    ReviewKind.oldTicks,
+    'Older maintenance ticks not yet Work done',
+    legacyEntries(maint).length,
+  ),
+  (
+    ReviewKind.pricedNoWork,
+    'Priced budget lines with no planned work',
+    pricedWithoutWork(wishes, budgets).length,
+  ),
+  (
+    ReviewKind.duplicates,
+    'Possible duplicate planned work (same budget line)',
+    duplicateCandidates(wishes).length,
+  ),
+  (
+    ReviewKind.purchases,
+    'Purchases not linked to a part or the shelf',
+    unlinkedPurchases,
+  ),
+];
+
 /// The open review lists of a car, for the report.
 Map<String, int> reviewQueue({
   required List<WishItem> wishes,
@@ -124,16 +163,13 @@ Map<String, int> reviewQueue({
   required List<Budget> budgets,
   required int unlinkedPurchases,
 }) => {
-  'Wishlist items that read like work done': wishes.where(looksDone).length,
-  'Older maintenance ticks not yet Work done': legacyEntries(maint).length,
-  'Priced budget lines with no planned work': pricedWithoutWork(
-    wishes,
-    budgets,
-  ).length,
-  'Possible duplicate planned work (same budget line)': duplicateCandidates(
-    wishes,
-  ).length,
-  'Purchases not linked to a part or the shelf': unlinkedPurchases,
+  for (final (_, label, n) in reviewFlags(
+    wishes: wishes,
+    maint: maint,
+    budgets: budgets,
+    unlinkedPurchases: unlinkedPurchases,
+  ))
+    label: n,
 };
 
 const _sheetName = {

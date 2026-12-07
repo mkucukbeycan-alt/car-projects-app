@@ -24,10 +24,19 @@ class BeforeAfter {
 
 /// The pairs of an area: one per part that has both a before and an after
 /// photo, then the area as a whole (first before, last after).
-Map<String, List<BeforeAfter>> showcaseOf(Store st, Car car) {
+/// In [presentation], photos the owner left out are skipped before
+/// pairing, so a left-out photo is never shown and never replaced by an
+/// unrelated one (UX-02).
+Map<String, List<BeforeAfter>> showcaseOf(
+  Store st,
+  Car car, {
+  bool presentation = false,
+}) {
   final parts = {for (final b in st.buildOf(car.id)) b.id: b};
-  final photos = [...st.photosOf(car.id)]
-    ..sort((a, b) => a.when.compareTo(b.when));
+  final photos = [
+    for (final p in st.photosOf(car.id))
+      if (!presentation || !p.leaveOut) p,
+  ]..sort((a, b) => a.when.compareTo(b.when));
   bool ba(String r) => r == 'Before' || r == 'After';
   final out = <String, List<BeforeAfter>>{};
   for (final area in showcaseAreas) {
@@ -72,6 +81,34 @@ Map<String, List<BeforeAfter>> showcaseOf(Store st, Car car) {
   return out;
 }
 
+/// The warning shown before presenting (UX-02): what is shown as typed or
+/// photographed, what is never shown, and how many photos are left out.
+String presentationWarning(int leftOut) => [
+  'Presentation shows big photos, the car\'s name, part names and Work '
+      'done titles exactly as entered. Nothing is blurred: a number plate, '
+      'a face or private text inside a photo or a title will be visible.',
+  'Costs, invoices, notes, the plate and the VIN are never shown.',
+  leftOut == 0
+      ? 'No photos are left out. To leave one out, open it and switch on '
+            '"Leave out of presentation".'
+      : '$leftOut photo${leftOut == 1 ? ' is' : 's are'} left out '
+            '(switch on the photo).',
+].join('\n\n');
+
+/// Asks first, with the warning, then opens presentation mode.
+Future<void> startPresentation(BuildContext context, Store st, Car car) async {
+  final n = st.photosOf(car.id).where((p) => p.leaveOut).length;
+  final ok = await confirm(
+    context,
+    'Before you present',
+    presentationWarning(n),
+    ok: 'Present',
+  );
+  if (ok && context.mounted) {
+    await openPage(context, ShowcasePage(carId: car.id, presentation: true));
+  }
+}
+
 class ShowcasePage extends StatelessWidget {
   final String carId;
   final bool presentation; // for others: no costs, no notes, no editing
@@ -86,7 +123,7 @@ class ShowcasePage extends StatelessWidget {
     final st = StoreScope.of(context);
     final car = st.car(carId);
     if (car == null) return const DeletedCarPage();
-    final areas = showcaseOf(st, car);
+    final areas = showcaseOf(st, car, presentation: presentation);
     final title = [
       if (car.year != null) '${car.year}',
       car.make,
@@ -114,10 +151,7 @@ class ShowcasePage extends StatelessWidget {
             TextButton.icon(
               icon: const Icon(Icons.slideshow_outlined),
               label: const Text('Present'),
-              onPressed: () => openPage(
-                context,
-                ShowcasePage(carId: carId, presentation: true),
-              ),
+              onPressed: () => startPresentation(context, st, car),
             ),
         ],
       ),
@@ -260,6 +294,13 @@ class _One extends StatelessWidget {
     children: [
       NetPhoto(imageUrl: p.url, fit: BoxFit.cover),
       Positioned(left: 8, top: 8, child: _Tag(label)),
+      // Only reachable in the owner's view: presentation skips these.
+      if (p.leaveOut)
+        const Positioned(
+          right: 8,
+          bottom: 8,
+          child: _Tag('NOT IN PRESENTATION'),
+        ),
     ],
   );
 }
