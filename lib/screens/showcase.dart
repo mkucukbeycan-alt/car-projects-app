@@ -48,10 +48,19 @@ Map<String, List<BeforeAfter>> showcaseOf(Store st, Car car) {
         ..add(b.first.id)
         ..add(a.last.id);
     }
-    final b = mine.where((p) => p.role == 'Before' && !used.contains(p.id));
-    final a = mine.where((p) => p.role == 'After' && !used.contains(p.id));
-    if (b.isNotEmpty || a.isNotEmpty) {
-      pairs.insert(0, BeforeAfter(area, b.firstOrNull, a.lastOrNull));
+    // Photos without a matching part are shown on their own, never
+    // paired with an unrelated picture.
+    for (final p in mine.where((p) => !used.contains(p.id))) {
+      final title = p.caption.isNotEmpty
+          ? p.caption
+          : p.items.map((i) => parts[i]?.name).nonNulls.firstOrNull ?? area;
+      pairs.add(
+        BeforeAfter(
+          title,
+          p.role == 'Before' ? p : null,
+          p.role == 'After' ? p : null,
+        ),
+      );
     }
     out[area] = pairs;
   }
