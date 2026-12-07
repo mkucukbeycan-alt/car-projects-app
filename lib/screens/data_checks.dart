@@ -9,6 +9,7 @@ import '../store.dart';
 import '../sync.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'reconcile.dart';
 
 const _kindLabel = {
   XlKind.cost: 'costs',
@@ -64,6 +65,20 @@ class _DataChecksPageState extends State<DataChecksPage> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          const SectionTitle('Reconciliation report'),
+          const Text(
+            'Compare a workbook with the live records, row by row. Read only; '
+            'copy the report for review.',
+            style: TextStyle(color: PL.muted, fontSize: 12),
+          ),
+          for (final c in st.cars)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.fact_check_outlined),
+              title: Text(c.title),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => openPage(context, ReconcilePage(carId: c.id)),
+            ),
           const SectionTitle('Links between records'),
           if (broken.isEmpty)
             const ListTile(
