@@ -570,6 +570,14 @@ class BuildItem {
   /// Taken off the car (removed or kept as a spare).
   bool get isOff => place == 'Off the car';
 
+  /// Known to be absent: the car does not have it (e.g. an option it
+  /// never had). A record of a fact, not a physical part: it is never
+  /// counted as installed, spare or inventory.
+  bool get isAbsent => place == 'Not fitted';
+
+  /// A physical part (fitted, off the car, ordered or planned).
+  bool get isPart => !isAbsent;
+
   /// Installed, Removed, Spare, Ordered or Planned.
   String get installStatus => switch (place) {
     'Fitted' => 'Installed',

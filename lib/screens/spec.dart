@@ -14,6 +14,7 @@ import '../photos.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'part_record.dart';
 
 /// The card on the overview. Tap to edit.
 class SpecCard extends StatelessWidget {
@@ -489,6 +490,10 @@ class FactoryVsNowPage extends StatelessWidget {
     final lines = car.spec
         .where((l) => l.factory.isNotEmpty || l.now.isNotEmpty)
         .toList();
+    final absent = StoreScope.of(context)
+        .buildOf(car.id)
+        .where((b) => b.isAbsent)
+        .toList();
     const head = TextStyle(
       color: PL.muted,
       fontSize: 12,
@@ -514,12 +519,12 @@ class FactoryVsNowPage extends StatelessWidget {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 40),
             children: [
-              if (lines.isEmpty)
+              if (lines.isEmpty && absent.isEmpty)
                 const Empty(
                   'Nothing written down yet. Tap the pencil and add what the '
                   'factory built; mark what is different now.',
                 )
-              else
+              else if (lines.isNotEmpty)
                 Container(
                   decoration: BoxDecoration(
                     color: PL.surface,
@@ -570,6 +575,38 @@ class FactoryVsNowPage extends StatelessWidget {
                     ],
                   ),
                 ),
+              if (absent.isNotEmpty) ...[
+                const SectionTitle('Known absent'),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(4, 0, 4, 6),
+                  child: Text(
+                    'From the build sheet: parts and options the car does not '
+                    'have. Edit them there.',
+                    style: TextStyle(color: PL.muted, fontSize: 12),
+                  ),
+                ),
+                for (final b in absent)
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.block, color: PL.muted),
+                      title: Text(b.name),
+                      subtitle: Text(
+                        [
+                          'Not fitted',
+                          b.confidence.isEmpty ? 'Unknown' : b.confidence,
+                          b.note,
+                        ].where((x) => x.isNotEmpty).join(' · '),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => openPage(
+                        context,
+                        PartRecordPage(car: car, itemId: b.id),
+                      ),
+                    ),
+                  ),
+              ],
               if (car.specSheets.isNotEmpty) ...[
                 const SectionTitle('Factory papers'),
                 Wrap(

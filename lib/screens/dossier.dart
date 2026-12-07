@@ -39,7 +39,7 @@ class DossierPage extends StatelessWidget {
         body: const Center(child: Text('This car was deleted.')),
       );
     }
-    final build = st.buildOf(car.id);
+    final build = st.buildOf(car.id).where((b) => b.isPart).toList();
     final photos = st.photosOf(car.id);
     final off = build.where((b) => b.place == 'Off the car').length;
     final fitted = build.where((b) => b.place == 'Fitted').length;

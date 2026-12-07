@@ -160,7 +160,7 @@ class BuildTab extends StatefulWidget {
 }
 
 /// What the stat boxes filter by.
-enum _View { all, changed, confirmed, off }
+enum _View { all, changed, confirmed, off, absent }
 
 class _BuildTabState extends State<BuildTab> {
   String q = '';
@@ -169,9 +169,10 @@ class _BuildTabState extends State<BuildTab> {
 
   bool _inView(BuildItem b) => switch (view) {
     _View.all => true,
-    _View.changed => b.changed,
+    _View.changed => b.isPart && b.changed,
     _View.confirmed => b.confidence == 'Confirmed',
     _View.off => b.isOff,
+    _View.absent => b.isAbsent,
   };
 
   void _imports(BuildContext context, Car car, int inbox) =>
@@ -252,9 +253,13 @@ class _BuildTabState extends State<BuildTab> {
                 ),
                 Text(
                   label,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: PL.muted, fontSize: 13),
+                  style: const TextStyle(
+                    color: PL.muted,
+                    fontSize: 13,
+                    height: 1.15,
+                  ),
                 ),
               ],
             ),
@@ -267,9 +272,14 @@ class _BuildTabState extends State<BuildTab> {
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
         child: Row(
           children: [
-            stat(items.length, 'Parts', PL.text, _View.all),
+            stat(n((b) => b.isPart), 'Parts', PL.text, _View.all),
             const SizedBox(width: 8),
-            stat(n((b) => b.changed), 'Not original', PL.orange, _View.changed),
+            stat(
+              n((b) => b.isPart && b.changed),
+              'Not original',
+              PL.orange,
+              _View.changed,
+            ),
             const SizedBox(width: 8),
             stat(
               n((b) => b.confidence == 'Confirmed'),
@@ -279,6 +289,10 @@ class _BuildTabState extends State<BuildTab> {
             ),
             const SizedBox(width: 8),
             stat(n((b) => b.isOff), 'Off the car', PL.yellow, _View.off),
+            if (n((b) => b.isAbsent) > 0) ...[
+              const SizedBox(width: 8),
+              stat(n((b) => b.isAbsent), 'Not fitted', PL.muted, _View.absent),
+            ],
           ],
         ),
       ),
@@ -296,6 +310,7 @@ class _BuildTabState extends State<BuildTab> {
                       _View.changed => 'Not original',
                       _View.confirmed => 'Confirmed',
                       _View.off => 'Off the car',
+                      _View.absent => 'Not fitted',
                       _View.all => '',
                     }),
                     onDeleted: () => setState(() => view = _View.all),

@@ -92,7 +92,8 @@ Map<String, Progress> documentation(
   List<CarPhoto> photos,
 ) {
   final shown = {for (final p in photos) ...p.items};
-  final withNo = build.where((b) => b.number.trim().isNotEmpty).length;
+  final parts = build.where((b) => b.isPart).toList();
+  final withNo = parts.where((b) => b.number.trim().isNotEmpty).length;
   final ba = <String, Set<String>>{};
   for (final p in photos) {
     if (p.role != 'Before' && p.role != 'After') continue;
@@ -108,10 +109,10 @@ Map<String, Progress> documentation(
   }
   return {
     'Parts photographed': Progress(
-      build.where((b) => shown.contains(b.id)).length,
-      build.length,
+      parts.where((b) => shown.contains(b.id)).length,
+      parts.length,
     ),
-    'Part numbers recorded': Progress(withNo, build.length),
+    'Part numbers recorded': Progress(withNo, parts.length),
     'Before & after': Progress(
       showcaseAreas.where((a) => (ba[a]?.length ?? 0) == 2).length,
       showcaseAreas.length,
@@ -160,7 +161,9 @@ Map<String, int> missingInfo(
   List<NoteEntry> notes,
 ) => {
   'Parts not verified': build.where((b) => b.confidence != 'Confirmed').length,
-  'Parts without a number': build.where((b) => b.number.trim().isEmpty).length,
+  'Parts without a number': build
+      .where((b) => b.isPart && b.number.trim().isEmpty)
+      .length,
   'Spec lines without factory value': car.spec
       .where((l) => l.factory.trim().isEmpty)
       .length,

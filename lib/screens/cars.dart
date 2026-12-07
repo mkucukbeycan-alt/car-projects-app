@@ -732,7 +732,7 @@ class SpecPlaque extends StatelessWidget {
                       children: [
                         _count(
                           Icons.inventory_2_outlined,
-                          '${st.buildOf(car.id).length} parts',
+                          '${st.buildOf(car.id).where((b) => b.isPart).length} parts',
                         ),
                         _count(
                           Icons.photo_outlined,
