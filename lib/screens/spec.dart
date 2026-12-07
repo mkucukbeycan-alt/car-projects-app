@@ -3,7 +3,6 @@
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:garage_money/garage_money.dart' show todayStr;
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -379,11 +378,9 @@ class _SpecEditorState extends State<SpecEditor> {
                       Expanded(
                         child: TextField(
                           controller: l.now,
-                          onChanged: (v) {
-                            if (l.tarih.isEmpty && v.trim().isNotEmpty) {
-                              setState(() => l.tarih = todayStr());
-                            }
-                          },
+                          // Show the date button; the date stays unknown
+                          // until it is entered (no automatic today).
+                          onChanged: (_) => setState(() {}),
                           decoration: const InputDecoration(
                             labelText: 'Now, if changed',
                             isDense: true,
@@ -400,11 +397,15 @@ class _SpecEditorState extends State<SpecEditor> {
                           icon: const Icon(Icons.event, size: 16),
                           label: Text(
                             l.tarih.isEmpty
-                                ? 'When changed?'
+                                ? 'When changed? Not known'
                                 : 'Changed ${fmtD(l.tarih)}',
                           ),
                           onPressed: () async {
-                            final d = await pickDate(context, l.tarih);
+                            final d = await pickHistDate(
+                              context,
+                              l.tarih,
+                              title: 'When was it changed?',
+                            );
                             if (d != null) setState(() => l.tarih = d);
                           },
                         ),

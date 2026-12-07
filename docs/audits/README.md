@@ -41,7 +41,7 @@ Decisions are Mehmet's, from 2026-12-07 at 07:41Z (part 1) and 07:48Z (parts 2�
 | IMP-02 | Gemini 1 | Epistemic fields ready for phase 2 | Agree | No early schema change | **Keep** | — | — |
 | S2-H1 | Gemini 2 | Numeric tab navigation | Confirmed: Money › Costs opened Log › Maintenance | Approved | **Fixed** | lib/screens/car_page.dart (`CarSection`), lib/screens/overview.dart | Every overview link now names its destination. "Open questions" opens Notebook and "To do" opens Plan. Manual check V-2. |
 | S2-H2 | Gemini 2 | Selected system row colour | Not a defect | Accepted | **Not a defect** | — | — |
-| S2-H3 | Gemini 2 | Replace part closes the old page | Minor; same flow as ARC-02 | Folded into ARC-02 | **Proposal** | — | — |
+| S2-H3 | Gemini 2 | Replace part closes the old page | Minor; same flow as ARC-02 | Folded into ARC-02 | **Fixed in v0.9.9** | lib/screens/build_sheet.dart | The old page closes only after the replacement is saved. V-7. |
 | S2-M1 | Gemini 2 | Text controllers not disposed | Confirmed | Approved | **Fixed** | 10 editor screens | Every editor state, and the line/step helpers, now disposes its controllers. |
 | S2-M2 | Gemini 2 | Paste screens re-parse on rebuild | Confirmed, low | Deferred | **Deferred** | — | — |
 | S2-M3 | Gemini 2 | Redundant null check | Cosmetic | Deferred | **Deferred** | — | — |
@@ -51,8 +51,8 @@ Decisions are Mehmet's, from 2026-12-07 at 07:41Z (part 1) and 07:48Z (parts 2�
 | S2-U1 | Gemini 2 | TL vs TRY labels | Confirmed | Standardise on TL | **Fixed** | lib/screens/workshop.dart | — |
 | S2-U2 | Gemini 2 | Blank page for a deleted car | Confirmed | Approved | **Fixed** | lib/widgets.dart (`DeletedCarPage`), car_page, dossier (+ timeline), spec, docs, showcase | All car screens now say "This car was deleted." |
 | S2-U3 | Gemini 2 | Eager long lists | Confirmed, low | Deferred | **Deferred** | — | — |
-| ARC-01 | ChatGPT | Build-sheet paste ignores "Not fitted" (and "Ordered") | Confirmed, wider than reported | Proposal first | **Proposal** | — | See document 05. |
-| ARC-02 | ChatGPT | Replace part saves the removal before the new part, so a cancel leaves it removed | Confirmed | Proposal first | **Proposal** | — | See document 05. |
+| ARC-01 | ChatGPT | Build-sheet paste ignores "Not fitted" (and "Ordered") | Confirmed, wider than reported | Approved (Phase 1, 12:50Z) | **Fixed in v0.9.9** | lib/build.dart, lib/store.dart, lib/screens/build_sheet.dart, lib/screens/notebook.dart | `placeFromText` reads every status, negations first, English and Turkish. Unclear text: Fitted, shown in the paste preview, text kept in the note. Existing records unchanged. test/phase1_test.dart, test/build_test.dart. V-6. |
+| ARC-02 | ChatGPT | Replace part saves the removal before the new part, so a cancel leaves it removed | Confirmed | Approved (Phase 1, 12:50Z) | **Fixed in v0.9.9** | lib/screens/build_sheet.dart, lib/store.dart (`replaceBuild`) | Editor first; old + new saved in one batch on Save; cancel writes nothing; dates start unknown; confidence from the old record; log after the batch. test/phase1_test.dart. V-7. |
 | UAT-T1 | Mehmet (UAT) | Gallery thumbnails show the wrong photo after a bulk upload | Confirmed; display only, stored files are correct | Fix after finding the cause | **Fixed** | lib/net_photo.dart | Cause reproduced in a browser build: a grid spot reused for another photo kept its old `<img>`. Fix: images keyed by URL. Before/after screenshots: designs/thumb-defect-*.png. Widget test added. |
 
 ### Manual verification steps for Gemini and ChatGPT
@@ -72,4 +72,7 @@ Decisions are Mehmet's, from 2026-12-07 at 07:41Z (part 1) and 07:48Z (parts 2�
   - In the browser, Settings › Fetch from TCMB gives the Import rates guidance at once.
   - On the phone, the fetch reads 4 days at a time, and Cancel stops it.
 - **V-4 (DEF-02):** Change a cost's stored date to `2025-05` in Firestore. Expected: the Money tab lists it in red as an invalid date, and the totals exclude it.
-- **V-5 (UAT-T1):** Upload 6 or more photos at once. Expected: each thumbnail matches the photo it opens, during the upload and after it.
+- **V-5 (UAT-T1):** Upload 6 or more photos at once. Expected: each thumbnail matches the photo it opens, during the upload and after it. Also open the Porsche gallery with the 12 photos uploaded before the fix: each thumbnail must match its photo.
+- **V-6 (ARC-01):** Build sheet › Paste table with a Status column holding: Fitted, Not fitted, Ordered, Planned, Spare, takılı değil, see photo. Expected: the preview shows the matching status for each and warns that 1 row (see photo) is unclear. After adding, "Not fitted" is not counted as installed.
+- **V-7 (ARC-02):** On a fitted part, tap Replace, pick a fate, then leave the editor without saving. Expected: the old part is unchanged and still fitted, and no change is logged. Repeat and Save. Expected: old part off the car with that fate, new part fitted, both at once, one change entry; the removal and installation dates are what you entered (or not known).
+- **V-8 (Phase 1 search):** Search "Mega". Expected: both Mega fuse purchases (Costs, with the car and date), and opening one opens the cost.

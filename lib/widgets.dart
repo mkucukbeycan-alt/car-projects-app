@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'format.dart';
+import 'hdate.dart';
 import 'models.dart';
 import 'store.dart';
 import 'systems.dart';
@@ -146,6 +148,128 @@ Future<String?> pickDate(BuildContext context, String current) async {
   );
   if (p == null) return null;
   return '${p.year}-${p.month.toString().padLeft(2, '0')}-${p.day.toString().padLeft(2, '0')}';
+}
+
+/// Date of a past event, as exact as it is known: a day, a month, a year,
+/// or unknown (''). Null when cancelled. Not for money: costs and payments
+/// keep [pickDate].
+Future<String?> pickHistDate(
+  BuildContext context,
+  String current, {
+  String title = 'When?',
+}) async {
+  final today = DateTime.now();
+  final t =
+      '${today.year}-${today.month.toString().padLeft(2, '0')}-'
+      '${today.day.toString().padLeft(2, '0')}';
+  final pick = await showDialog<String>(
+    context: context,
+    builder: (d) => SimpleDialog(
+      title: Text(title),
+      children: [
+        SimpleDialogOption(
+          onPressed: () => Navigator.pop(d, 'today'),
+          child: Text('Today (${fmtD(t)})'),
+        ),
+        SimpleDialogOption(
+          onPressed: () => Navigator.pop(d, 'day'),
+          child: const Text('Exact day…'),
+        ),
+        SimpleDialogOption(
+          onPressed: () => Navigator.pop(d, 'month'),
+          child: const Text('Month and year only…'),
+        ),
+        SimpleDialogOption(
+          onPressed: () => Navigator.pop(d, 'year'),
+          child: const Text('Year only…'),
+        ),
+        SimpleDialogOption(
+          onPressed: () => Navigator.pop(d, 'unknown'),
+          child: const Text('Not known'),
+        ),
+      ],
+    ),
+  );
+  if (pick == null || !context.mounted) return null;
+  switch (pick) {
+    case 'today':
+      return t;
+    case 'unknown':
+      return '';
+    case 'day':
+      return pickDate(
+        context,
+        precisionOf(current) == DatePrecision.day ? current : '',
+      );
+  }
+  final p = precisionOf(current);
+  var year = p == DatePrecision.unknown
+      ? today.year
+      : int.parse(current.substring(0, 4));
+  var month = p == DatePrecision.month || p == DatePrecision.day
+      ? int.parse(current.substring(5, 7))
+      : today.month;
+  final yc = TextEditingController(text: '$year');
+  final out = await showDialog<String>(
+    context: context,
+    builder: (d) => StatefulBuilder(
+      builder: (d, set) => AlertDialog(
+        title: Text(pick == 'month' ? 'Month and year' : 'Year'),
+        content: Row(
+          children: [
+            if (pick == 'month') ...[
+              DropdownButton<int>(
+                value: month,
+                items: [
+                  for (var m = 1; m <= 12; m++)
+                    DropdownMenuItem(
+                      value: m,
+                      child: Text(
+                        fmtMonth('2000-${m.toString().padLeft(2, '0')}')
+                            .split(' ')
+                            .first,
+                      ),
+                    ),
+                ],
+                onChanged: (v) => set(() => month = v ?? month),
+              ),
+              const SizedBox(width: 12),
+            ],
+            SizedBox(
+              width: 90,
+              child: TextField(
+                controller: yc,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Year'),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(d),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () {
+              final y = int.tryParse(yc.text.trim());
+              if (y == null || y < 1900 || y > today.year + 10) return;
+              year = y;
+              Navigator.pop(
+                d,
+                pick == 'month'
+                    ? '$year-${month.toString().padLeft(2, '0')}'
+                    : '$year',
+              );
+            },
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    ),
+  );
+  yc.dispose();
+  return out;
 }
 
 /// Asks which car, unless there is only one. Null when cancelled.

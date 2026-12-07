@@ -666,7 +666,10 @@ Future<void> quickPlace(BuildContext context, Car car, BuildItem b) async {
     ),
   );
   if (pick == null || !context.mounted) return;
-  if (pick == 'replace') return replacePart(context, car, b);
+  if (pick == 'replace') {
+    await replacePart(context, car, b);
+    return;
+  }
   st.saveBuild(car.id, {
     ...buildData(b),
     'place': pick == 'Fitted' ? 'Fitted' : 'Off the car',
@@ -676,8 +679,12 @@ Future<void> quickPlace(BuildContext context, Car car, BuildItem b) async {
 
 /// The old part goes off the car (kept, for sale or gone) and a new line
 /// opens for what replaced it, in the same system and unit.
-Future<void> replacePart(BuildContext context, Car car, BuildItem b) async {
-  final st = StoreScope.of(context);
+///
+/// Audit ARC-02: nothing is written until the new part is saved; then the
+/// old and the new part are saved together. Cancel leaves both as they
+/// were. Dates start unknown and confidence starts at the old record's,
+/// never set by the Replace button itself. Returns true when saved.
+Future<bool> replacePart(BuildContext context, Car car, BuildItem b) async {
   final fate = await showDialog<String>(
     context: context,
     builder: (d) => SimpleDialog(
@@ -691,41 +698,56 @@ Future<void> replacePart(BuildContext context, Car car, BuildItem b) async {
       ],
     ),
   );
-  if (fate == null || !context.mounted) return;
-  final today = todayStr();
-  st.saveBuild(car.id, {
-    ...buildData(b),
-    'place': 'Off the car',
-    'fate': fate,
-    'removedOn': today,
-    'note': [
-      b.note,
-      'Removed $today, replaced.',
-    ].where((x) => x.isNotEmpty).join(' '),
-  }, id: b.id);
-  await openPage(
-    context,
-    BuildItemPage(
-      car: car,
-      preset: {
-        'unit': b.unit,
-        'system': b.system,
-        'name': b.name,
-        'place': 'Fitted',
-        'confidence': 'Confirmed',
-        'position': b.position,
-        'fittedOn': today,
-        'note': 'Fitted $today, replacing the old one (now $fate).',
-      },
+  if (fate == null || !context.mounted) return false;
+  final saved = await Navigator.of(context).push<bool>(
+    MaterialPageRoute(
+      builder: (_) => BuildItemPage(
+        car: car,
+        replaces: (b, fate),
+        preset: replacementPreset(b),
+      ),
     ),
   );
+  return saved == true;
 }
+
+/// Starting values for the part that replaces [b]: where it goes, not
+/// what is known about it.
+Map<String, dynamic> replacementPreset(BuildItem b) => {
+  'unit': b.unit,
+  'system': b.system,
+  'also': b.also,
+  'name': b.name,
+  'place': 'Fitted',
+  'confidence': b.confidence,
+  'position': b.position,
+};
+
+/// The old part's record once it is replaced: off the car with [fate],
+/// removed on [date] (as exact as known, may be '').
+Map<String, dynamic> replacedOldData(BuildItem b, String fate, String date) => {
+  ...buildData(b),
+  'place': 'Off the car',
+  'fate': fate,
+  'removedOn': date,
+  'note': [
+    b.note,
+    date.isEmpty ? 'Replaced.' : 'Replaced ${fmtD(date)}.',
+  ].where((x) => x.isNotEmpty).join(' '),
+};
 
 class BuildItemPage extends StatefulWidget {
   final Car car;
   final BuildItem? item;
   final Map<String, dynamic>? preset; // starting values for a new part
-  const BuildItemPage({super.key, required this.car, this.item, this.preset});
+  final (BuildItem, String)? replaces; // old part and its fate (ARC-02)
+  const BuildItemPage({
+    super.key,
+    required this.car,
+    this.item,
+    this.preset,
+    this.replaces,
+  });
   @override
   State<BuildItemPage> createState() => _BuildItemPageState();
 }
@@ -785,8 +807,21 @@ class _BuildItemPageState extends State<BuildItemPage> {
     'catRef': catRef.text.trim(),
   };
 
-  /// Saves and returns the id (new items get one on first save).
-  String _save(Store st) => id = st.saveBuild(widget.car.id, _data, id: id);
+  /// Saves and returns the id (new items get one on first save). A
+  /// replacement's first save writes the old part with it, in one batch.
+  String _save(Store st) {
+    final r = widget.replaces;
+    if (r != null && id == null) {
+      final (old, fate) = r;
+      return id = st.replaceBuild(
+        widget.car.id,
+        old,
+        replacedOldData(old, fate, fittedOn),
+        _data,
+      );
+    }
+    return id = st.saveBuild(widget.car.id, _data, id: id);
+  }
 
   @override
   void dispose() {
@@ -821,8 +856,9 @@ class _BuildItemPageState extends State<BuildItemPage> {
               tooltip: 'Replace with a new part',
               icon: const Icon(Icons.swap_horiz),
               onPressed: () async {
-                await replacePart(context, car, b!);
-                if (context.mounted) Navigator.pop(context);
+                if (await replacePart(context, car, b!) && context.mounted) {
+                  Navigator.pop(context);
+                }
               },
             ),
           if (b != null)
@@ -853,6 +889,20 @@ class _BuildItemPageState extends State<BuildItemPage> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          if (widget.replaces case (final old, final fate)?)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                id == null
+                    ? 'Replaces ${old.name}. When you save, the old one goes '
+                          'off the car ($fate) and this one is fitted, '
+                          'together. The old one\'s removal date is this '
+                          'installation date. Leave without saving and '
+                          'nothing changes.'
+                    : 'Replaced ${old.name} (now off the car: $fate).',
+                style: const TextStyle(color: PL.yellow),
+              ),
+            ),
           tf(name, 'Part', autofocus: t == null),
           const Text('System'),
           const SizedBox(height: 6),
@@ -886,7 +936,13 @@ class _BuildItemPageState extends State<BuildItemPage> {
                     value.isEmpty ? '$label: no date' : '$label ${fmtD(value)}',
                   ),
                   onPressed: () async {
-                    final p = await pickDate(context, value);
+                    final p = await pickHistDate(
+                      context,
+                      value,
+                      title: label == 'Installed'
+                          ? 'When was it installed?'
+                          : 'When was it removed?',
+                    );
                     if (p != null) setState(() => set(p));
                   },
                   onDeleted: value.isEmpty
@@ -1055,7 +1111,7 @@ class _BuildItemPageState extends State<BuildItemPage> {
                 return;
               }
               _save(st);
-              Navigator.pop(context);
+              Navigator.pop(context, true);
             },
             child: const Text('Save'),
           ),
@@ -1318,6 +1374,7 @@ class _PasteBuildPageState extends State<PasteBuildPage> {
     final st = StoreScope.of(context);
     final rows = parseBuildTable(text.text, unit: unit.text.trim());
     final units = {for (final r in rows) r['unit'] as String}.toList();
+    final unclear = rows.where((r) => r[unclearKey] == true).length;
     return Scaffold(
       appBar: AppBar(title: const Text('Paste a build sheet table')),
       body: ListView(
@@ -1350,16 +1407,30 @@ class _PasteBuildPageState extends State<PasteBuildPage> {
                       'unit${units.length == 1 ? '' : 's'}: '
                       '${units.map((u) => u.isEmpty ? 'no unit' : u).join(', ')}',
           ),
+          if (unclear > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                '$unclear row${unclear == 1 ? '' : 's'} had a status the app '
+                'did not understand and will be set to Fitted (marked below, '
+                'and the text is kept in the note). Check them after adding.',
+                style: const TextStyle(color: PL.yellow),
+              ),
+            ),
           for (final r in rows.take(30))
             ListTile(
               dense: true,
+              leading: r[unclearKey] == true
+                  ? const Icon(Icons.help_outline, color: PL.yellow)
+                  : null,
               title: Text('${r['name']}'),
               subtitle: Text(
                 [
                   r['number'],
                   r['origin'],
                   r['confidence'],
-                ].where((x) => '$x'.isNotEmpty).join(' · '),
+                  r['fate'] ?? r['place'],
+                ].where((x) => x != null && '$x'.isNotEmpty).join(' · '),
               ),
             ),
           const SizedBox(height: 16),

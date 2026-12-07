@@ -14,9 +14,11 @@ String tl(num? v) => '${nf(v)} ₺';
 String usd(num? v) => '\$${nf(v)}';
 String usd2(num? v) => '\$${nf(v, 2)}';
 
-/// YYYY-MM-DD -> DD.MM.YYYY
+/// YYYY-MM-DD -> DD.MM.YYYY; YYYY-MM -> "July 2026"; YYYY stays as it is.
 String fmtD(String s) => s.length >= 10
     ? '${s.substring(8, 10)}.${s.substring(5, 7)}.${s.substring(0, 4)}'
+    : s.length == 7
+    ? fmtMonth(s)
     : s;
 
 String eur(num? v) => '€${nf(v)}';

@@ -1,5 +1,8 @@
 // Search everything in the garage: cars, parts on the cars, notes and
-// decisions, wishlist, jobs, photo captions, spare parts and the shelf.
+// decisions, wishlist, jobs, photo captions, spare parts and the shelf, and
+// (UAT-3) costs, budget lines, maintenance, car documents, garage running
+// costs and Factory vs now lines. Costs show only here, in the owner's app;
+// presentation mode has no search.
 import 'package:material_ui/material_ui.dart';
 
 import '../format.dart';
@@ -7,10 +10,14 @@ import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'build_sheet.dart';
+import 'cost_editor.dart';
+import 'docs.dart' show DocEditor;
 import 'car_page.dart';
 import 'jobs.dart';
 import 'library.dart';
+import 'maint.dart' show MaintEditor;
 import 'notebook.dart' show NoteEditor, WishEditor;
+import 'spec.dart' show FactoryVsNowPage;
 import 'workshop.dart';
 
 class Hit {
@@ -36,7 +43,10 @@ const searchKinds = {
   'Notes': ['Notes and decisions', 'Changes'],
   'Photos': ['Photos'],
   'Jobs': ['Jobs'],
+  'Maintenance': ['Maintenance plan'],
   'Wishlist': ['Wishlist'],
+  'Costs': ['Costs', 'Budget', 'Garage running costs'],
+  'Documents': ['Documents', 'Factory vs now'],
   'Spares & shelf': ['Spare parts', 'Tools and supplies'],
   'Library': ['Library'],
 };
@@ -179,6 +189,121 @@ List<Hit> _search(Store st, String q) {
       }
     }
   }
+  for (final c in st.cars) {
+    // Costs and budget: links shown on the result, never as extra results.
+    final budgetById = {for (final b in st.budgetOf(c.id)) b.id: b};
+    for (final x in st.costsOf(c.id)) {
+      if (_has(q, [x.item, x.note, x.project, x.tutarF])) {
+        final b = budgetById[x.budget];
+        out.add(
+          Hit(
+            'Costs',
+            Icons.receipt_long_outlined,
+            x.item,
+            [
+              c.title,
+              if (x.tutar != null) amt(x.tutar, x.pb),
+              if (x.tarih.isNotEmpty) fmtD(x.tarih),
+              if (b != null) '→ budget: ${b.item}',
+            ].join(' · '),
+            () => CostEditor(car: c, cost: x),
+            c.id,
+          ),
+        );
+      }
+    }
+    for (final b in st.budgetOf(c.id)) {
+      if (_has(q, [b.item, b.note, b.project, b.who])) {
+        final n = st.costsOf(c.id).where((x) => x.budget == b.id).length;
+        out.add(
+          Hit(
+            'Budget',
+            Icons.savings_outlined,
+            b.item,
+            [
+              c.title,
+              if (b.tutar != null) amt(b.tutar, b.pb),
+              if (n > 0) '→ $n payment${n == 1 ? '' : 's'}',
+            ].join(' · '),
+            () => BudgetEditor(car: c, budget: b),
+            c.id,
+          ),
+        );
+      }
+    }
+    for (final m in st.maintOf(c.id)) {
+      if (_has(q, [m.item, m.group, m.every, m.note])) {
+        out.add(
+          Hit(
+            'Maintenance plan',
+            Icons.build_circle_outlined,
+            m.item,
+            [
+              c.title,
+              if (m.every.isNotEmpty) m.every,
+              if (m.lastDone != null) 'last ${m.lastDone}',
+            ].join(' · '),
+            () => MaintEditor(car: c, item: m),
+            c.id,
+          ),
+        );
+      }
+    }
+    for (final d in st.docsOf(c.id)) {
+      if (_has(q, [d.title, d.kind, d.note])) {
+        out.add(
+          Hit(
+            'Documents',
+            Icons.description_outlined,
+            d.title.isEmpty ? d.kind : d.title,
+            [
+              c.title,
+              d.kind,
+              if (d.tarih.isNotEmpty) fmtD(d.tarih),
+            ].join(' · '),
+            () => DocEditor(car: c, doc: d),
+            c.id,
+          ),
+        );
+      }
+    }
+    for (final l in c.spec) {
+      if (_has(q, [l.key, l.factory, l.now, l.note])) {
+        out.add(
+          Hit(
+            'Factory vs now',
+            Icons.compare_arrows,
+            l.key,
+            [
+              c.title,
+              l.factory,
+              if (l.changed) '→ ${l.now}',
+            ].where((x) => x.isNotEmpty).join(' · '),
+            () => FactoryVsNowPage(carId: c.id),
+            c.id,
+          ),
+        );
+      }
+    }
+  }
+  for (final g in st.gcosts) {
+    if (_has(q, [g.item, g.kind, g.note])) {
+      out.add(
+        Hit(
+          'Garage running costs',
+          Icons.home_work_outlined,
+          g.item,
+          [
+            g.kind,
+            if (g.tutar != null) amt(g.tutar, g.pb),
+            if (g.monthly) 'monthly',
+            if (g.tarih.isNotEmpty) fmtD(g.tarih),
+          ].join(' · '),
+          () => GarageCostEditor(cost: g),
+        ),
+      );
+    }
+  }
   for (final p in st.parts) {
     if (_has(q, [p.name, p.partNo, p.note, p.place])) {
       out.add(
@@ -260,7 +385,7 @@ class _SearchPageState extends State<SearchPage> {
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search),
-                hintText: 'Part number, part, note, photo caption…',
+                hintText: 'Part number, part, cost, note, document…',
                 suffixIcon: ctl.text.isEmpty
                     ? null
                     : IconButton(
