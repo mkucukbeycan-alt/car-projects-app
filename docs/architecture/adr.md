@@ -192,6 +192,42 @@ v0.15.2 (PR 42), interim:
 
 **Open question:** progress counting for work packages (point 3).
 
+### ADR-11: Vehicle status, project scope and progress (UAT-PROG-01, 7 Dec 2026)
+
+**Finding (verified in code, v0.15.2).** The Porsche showed "6 of 34 planned jobs completed — 18%". The Phase 7 rule (`carProgress`) counts **every** planned-work item that is not Dropped:
+- must do and nice to have alike;
+- items that are really future maintenance (e.g. the 2027 major service, AOS / coolant renewals planned for it);
+- duplicates (ADR-10).
+
+The 63 Work done records are history and never counted, which is correct, but nothing showed that the car is restored and running. Its owner-set `condition` (Running / Under restoration / Off the road / Stored) already exists but played no part. The numerator must **not** become the Work done count: those records mix maintenance, purchases, grouped jobs and repeated history.
+
+v0.15.3 (PR 44) is an interim fix, display only. No percentage anywhere. Cars show their condition and the outstanding work: "7 must do · 13 nice to have · 1 in progress".
+
+**Decision (proposed):**
+1. **Vehicle status is owner-defined:** the existing `condition` field (values kept as stored). It is shown first and is never calculated.
+2. **Progress needs an explicit scope.** A *restoration project* is a planned-work package (ADR-10 `parent`) marked `project: true`, with a name and an optional target date.
+   - Its children are the **milestones** (e.g. Body & paint, Engine refresh, Interior, Final assembly). Each has an optional weight, default 1.
+   - Progress = weight of Done milestones ÷ weight of non-Dropped milestones.
+   - A milestone that is itself a package counts by its own status only, so tasks under it do not each count.
+3. **No project, no percentage.** Without an active project, the car shows status + outstanding counts (as in v0.15.3). A finished project shows "Completed {date}" instead of 100%.
+4. **Excluded from progress, always:**
+   - nice-to-have items
+   - items linked to a maintenance plan item or occurrence (ADR-5): future maintenance is maintenance status, not unfinished restoration
+   - Merged items (ADR-10)
+   - Work done history
+5. **Four independent indicators**, each on its own line, never combined:
+   - restoration progress (project only)
+   - documentation completeness
+   - budget utilisation (Budget tab)
+   - maintenance status: overdue / due soon from `dueOf`, and the next due
+6. **Reconciliation first.** The reconciliation page lists, before any progress is shown:
+   - shared budget lines and duplicate candidates (ADR-10)
+   - planned work that looks like maintenance
+   - must-do items with no status change for a long time
+   Each item is reviewed by the owner, one at a time.
+
+This replaces the "no manual progress system" rule of 6 Dec, but only for cars where the owner defines a project. The plain task count is retired.
+
 ---
 
 ## Part B: phased plan
@@ -398,6 +434,28 @@ Each phase is reviewed (ChatGPT and Gemini) and merged before the next starts.
 - "Coolant System Yenileme" shown as a package with the water pump, thermostat and hose tasks under it.
 - Nothing is lost.
 
+### Phase 7b: progress against a defined project (UAT-PROG-01, ADR-11) (approval needed; after Phase 5b)
+
+**Scope**
+- `project` flag and milestone `weight` on planned work.
+- A "Start a restoration project" flow: pick or create milestones, and optionally move existing items under them (owner picks each).
+- Project-scoped progress on the garage card, dossier and overview.
+- Maintenance status line.
+- A "Looks like maintenance" review: the owner links an item to a maintenance plan item or keeps it.
+
+**Migration:** none. No project is created automatically; cars keep the v0.15.3 display until the owner defines one.
+
+**Regression tests**
+- Nice-to-have, maintenance-linked and Merged items never change progress.
+- Work done records never change progress.
+- No project → no percentage.
+- Weights: 1 of 2 milestones Done with weights 3 and 1 → 75%.
+- Budget, documentation and maintenance indicators are unchanged by a project status change.
+
+**Acceptance**
+- The Porsche shows "Running" with outstanding counts and no percentage.
+- A Mustang restoration project defined by Mehmet shows milestone progress that he agrees reflects the car.
+
 ---
 
 ## Open questions
@@ -406,3 +464,4 @@ Each phase is reviewed (ChatGPT and Gemini) and merged before the next starts.
 2. **Phase 2 onwards:** approve the plan as a whole, or phase by phase?
 3. **Work packages and progress (ADR-10):** count the children of a package instead of the package itself? Recommended: yes.
 4. **Deleting a car (ADR-9):** keep documents linked only to that car as general documents? Recommended: yes, asked in the delete dialog.
+5. **Restoration projects (ADR-11):** define one for the Mustang now (milestones?), none for the Porsche? Weights wanted, or equal milestones?
