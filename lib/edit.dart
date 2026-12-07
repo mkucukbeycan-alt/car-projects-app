@@ -310,6 +310,8 @@ const keptFields = [
   'merged',
   'prevStatus',
   'keepBefore',
+  'project',
+  'effort',
 ];
 
 /// [data] with the [keptFields] of [old] that it does not set itself.

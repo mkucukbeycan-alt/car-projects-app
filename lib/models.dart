@@ -980,6 +980,12 @@ class WishItem {
   /// Items the owner reviewed as different work (not suggested again).
   final List<String> distinct;
 
+  /// A restoration project (ADR-11): its tasks are the milestones.
+  final bool project;
+
+  /// Effort of a milestone in days (ADR-11); null = not estimated (1 day).
+  final double? effort;
+
   bool get active => wishActive.contains(status);
   bool get merged => status == wishMerged;
 
@@ -988,6 +994,8 @@ class WishItem {
       parent = _s(m['parent']),
       mergedInto = _s(m['mergedInto']),
       distinct = _l(m['distinct']),
+      project = m['project'] == true,
+      effort = _d(m['effort']),
       job = _s(m['job']),
       reviewed = m['reviewed'] == true,
       title = _s(m['title']),

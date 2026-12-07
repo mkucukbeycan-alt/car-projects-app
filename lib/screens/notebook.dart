@@ -16,6 +16,7 @@ import '../systems.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'jobs.dart' show JobEditor;
+import 'project.dart';
 import 'wish_review.dart';
 
 Color noteColor(String kind) => switch (kind) {
@@ -577,9 +578,22 @@ class WishTab extends StatelessWidget {
         .where((w) => w.status == 'Planned' || w.status == 'In progress')
         .toList();
     final closed = all.where((w) => !w.active).toList();
+    final proj = carProject(every);
     return ListView(
       padding: const EdgeInsets.only(bottom: 96),
       children: [
+        if (nest)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: proj == null || proj.completed
+                ? OutlinedButton.icon(
+                    icon: const Icon(Icons.flag_outlined),
+                    label: const Text('Start a restoration project'),
+                    onPressed: () =>
+                        openPage(context, StartProjectPage(car: car)),
+                  )
+                : projectBar(every)!,
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
           child: Wrap(
@@ -741,6 +755,12 @@ class _WishEditorState extends State<WishEditor> {
   late String status = w?.status ?? 'Open';
   late String budget = w?.budget ?? '';
   late String parent = w?.parent ?? '';
+  late bool project = w?.project ?? false;
+  late final effort = TextEditingController(
+    text: w?.effort == null
+        ? ''
+        : '${w!.effort}'.replaceFirst(RegExp(r'\.0$'), ''),
+  );
 
   void _save() {
     if (title.text.trim().isEmpty) return snack(context, 'Name the job.');
@@ -756,6 +776,8 @@ class _WishEditorState extends State<WishEditor> {
         'status': status,
         'budget': budget,
         'parent': parent,
+        'project': project && parent.isEmpty,
+        'effort': double.tryParse(effort.text.replaceAll(',', '.')),
         'from': w?.from,
         'src': w?.src,
         'ord': w?.ord ?? DateTime.now().millisecondsSinceEpoch,
@@ -771,6 +793,7 @@ class _WishEditorState extends State<WishEditor> {
     why.dispose();
     parts.dispose();
     note.dispose();
+    effort.dispose();
     super.dispose();
   }
 
@@ -974,6 +997,24 @@ class _WishEditorState extends State<WishEditor> {
           ),
           ..._sameBudget(context),
           ..._partOf(context),
+          if (parent.isEmpty && !(w?.merged ?? false))
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Restoration project'),
+              subtitle: const Text(
+                'Its tasks are the milestones; progress = done effort ÷ '
+                'total effort',
+              ),
+              value: project,
+              onChanged: (v) => setState(() => project = v),
+            ),
+          if (parent.isNotEmpty)
+            tf(
+              effort,
+              'Effort in days (optional)',
+              kb: const TextInputType.numberWithOptions(decimal: true),
+              help: 'Weighs this milestone in project progress; empty = 1 day',
+            ),
           if (w != null && !w!.merged)
             Align(
               alignment: Alignment.centerLeft,

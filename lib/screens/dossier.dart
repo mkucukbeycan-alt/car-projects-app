@@ -8,6 +8,7 @@ import '../bay_picture.dart';
 import '../format.dart';
 import '../logos.dart';
 import '../silhouettes.dart' show paintColours;
+import 'project.dart' show maintenanceText, projectBar;
 import '../models.dart';
 import '../net_photo.dart';
 import '../progress.dart';
@@ -368,6 +369,7 @@ class IdPanel extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 10),
+        ?projectBar(st.wishOf(car.id), size: 13.5),
         Text(
           outstandingText(st.wishOf(car.id)),
           style: const TextStyle(fontSize: 13.5),
@@ -729,8 +731,13 @@ class _ProgressCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 4),
+            ?projectBar(wishes, size: 14),
             Text(
               outstandingText(wishes),
+              style: const TextStyle(color: PL.muted),
+            ),
+            Text(
+              maintenanceText(st, car),
               style: const TextStyle(color: PL.muted),
             ),
             const SizedBox(height: 8),
