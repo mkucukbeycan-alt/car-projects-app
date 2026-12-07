@@ -11,6 +11,7 @@ import 'plan.dart';
 import 'screens/build_sheet.dart';
 import 'screens/car_editor.dart';
 import 'screens/cars.dart';
+import 'screens/inventory.dart' show ItemPage;
 import 'screens/cost_editor.dart';
 import 'screens/jobs.dart';
 import 'screens/maint.dart';
@@ -320,7 +321,7 @@ Future<void> _quickAdd(BuildContext context) async {
     case 'shelf':
       openPage(context, const ShelfEditor());
     case 'part':
-      openPage(context, const PartEditor());
+      openPage(context, const ItemPage());
     case 'car':
       openPage(context, const CarEditor());
     default:

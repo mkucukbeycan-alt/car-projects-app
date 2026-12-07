@@ -286,3 +286,20 @@ List<(String, double, double)> _parseXlsx(Uint8List bytes) {
     'No USD and EUR efektif alış columns found in this file.',
   );
 }
+
+/// Fields a record keeps that its editor does not show: where an import
+/// came from and its re-import keys (Phase 2), and the inventory flag
+/// (Phase 3). Editors save whole documents, so they carry these over.
+const keptFields = ['src', 'srcKey', 'fp', 'xl', 'inv', 'no', 'row'];
+
+/// [data] with the [keptFields] of [old] that it does not set itself.
+Map<String, dynamic> carryOver(
+  Map<String, dynamic>? old,
+  Map<String, dynamic> data,
+) => {
+  if (old != null)
+    for (final f in keptFields)
+      if (old[f] != null && data[f] == null) f: old[f],
+  for (final e in data.entries)
+    if (e.value != null || old?[e.key] == null) e.key: e.value,
+};

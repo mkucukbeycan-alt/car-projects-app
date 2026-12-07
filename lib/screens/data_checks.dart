@@ -69,7 +69,8 @@ class _DataChecksPageState extends State<DataChecksPage> {
               title: Text('Every link points at a record that exists.'),
               subtitle: Text(
                 'Costs → budget lines, wishes → budget lines, job lines → '
-                'costs, photos → parts, spare parts and library → cars.',
+                'costs, photos → parts, parts ↔ positions and purchases, '
+                'spare parts and library → cars.',
               ),
             )
           else ...[
@@ -162,7 +163,10 @@ class _DataChecksPageState extends State<DataChecksPage> {
                       subtitle: Text(
                         m.at.replaceFirst('T', ' ').split('.').first,
                       ),
-                      trailing: m.status == 'done' && m.kind == 'source-keys'
+                      trailing:
+                          m.status == 'done' &&
+                              (m.kind == 'source-keys' ||
+                                  m.kind == 'spare-copy')
                           ? TextButton(
                               onPressed: busy
                                   ? null
@@ -170,14 +174,23 @@ class _DataChecksPageState extends State<DataChecksPage> {
                                       if (!await confirm(
                                         context,
                                         'Undo this run?',
-                                        'Removes the source keys it added '
-                                            'from ${m.paths.length} records.',
+                                        m.kind == 'spare-copy'
+                                            ? 'Deletes the ${m.paths.length} '
+                                                  'inventory copies it made, '
+                                                  'with any changes made to '
+                                                  'them since. The old spare '
+                                                  'parts are untouched.'
+                                            : 'Removes the source keys it '
+                                                  'added from '
+                                                  '${m.paths.length} records.',
                                         ok: 'Undo',
                                       )) {
                                         return;
                                       }
                                       setState(() => busy = true);
-                                      final s = await st.undoSourceKeys(m);
+                                      final s = m.kind == 'spare-copy'
+                                          ? await st.undoSpareCopy(m)
+                                          : await st.undoSourceKeys(m);
                                       if (mounted) _done(s, 'Undo');
                                     },
                               child: const Text('Undo'),

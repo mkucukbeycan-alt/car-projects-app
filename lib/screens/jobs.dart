@@ -206,15 +206,19 @@ class _JobEditorState extends State<JobEditor> {
     if (j == null) {
       st.logChange(widget.car.id, 'Job: ${title.text.trim()}', group: 'Jobs');
     }
-    st.saveDoc(st.jobsRef(widget.car.id), {
-      'tarih': date,
-      'title': title.text,
-      'type': type.key,
-      'lines': out,
-      'note': note.text,
-      'src': j?.src,
-      'ord': j?.ord ?? DateTime.now().millisecondsSinceEpoch,
-    }, id: j?.id);
+    st.saveDoc(
+      st.jobsRef(widget.car.id),
+      carryOver(j?.data, {
+        'tarih': date,
+        'title': title.text,
+        'type': type.key,
+        'lines': out,
+        'note': note.text,
+        'src': j?.src,
+        'ord': j?.ord ?? DateTime.now().millisecondsSinceEpoch,
+      }),
+      id: j?.id,
+    );
     Navigator.pop(context);
   }
 

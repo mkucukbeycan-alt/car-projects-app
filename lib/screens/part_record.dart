@@ -75,6 +75,11 @@ class PartRecordPage extends StatelessWidget {
       ('Installation', b.where == 'Fitted' ? 'Installed' : b.where),
       ('Verification', b.confidence),
       if (b.catRef.isNotEmpty) ('Catalogue', b.catRef),
+      for (final i in st.items.where((i) => b.items.contains(i.id)))
+        (
+          'Physical part',
+          [i.name, if (i.partNo.isNotEmpty) i.partNo, i.state].join(' · '),
+        ),
     ];
     final head = Column(
       crossAxisAlignment: CrossAxisAlignment.start,

@@ -5,10 +5,12 @@ import 'package:material_ui/material_ui.dart';
 import '../calc.dart';
 import '../edit.dart';
 import '../format.dart';
+import '../inventory.dart';
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'inventory.dart' show ItemTile, createPartsFromPurchase;
 
 class CostEditor extends StatefulWidget {
   final Car car;
@@ -248,12 +250,13 @@ class _CostEditorState extends State<CostEditor> {
             maxLines: 4,
             decoration: const InputDecoration(labelText: 'Note'),
           ),
+          if (c != null) ..._parts(context, widget.car, c!),
           if (c?.src == 'xlsx')
             Padding(
               padding: const EdgeInsets.only(top: 16),
               child: Text(
                 'Imported from Excel (row ${c!.row}). Importing the file again '
-                'replaces this row with the file\'s version.',
+                'shows any differences first; changes made here are kept.',
                 style: const TextStyle(color: PL.muted, fontSize: 12),
               ),
             ),
@@ -261,6 +264,38 @@ class _CostEditorState extends State<CostEditor> {
       ),
     );
   }
+}
+
+/// The physical parts a purchase became (ADR-1), and the "not a part"
+/// flag. Neither changes any amount or total.
+List<Widget> _parts(BuildContext context, Car car, Cost c) {
+  final st = StoreScope.of(context);
+  if (c.type == CostType.purchase) return const [];
+  final cur = st.costsOf(car.id).where((y) => y.id == c.id).firstOrNull ?? c;
+  final linked = itemsByPurchase(st.items)[purchaseKey(car.id, c.id)] ?? [];
+  return [
+    const SectionTitle('Physical parts'),
+    for (final i in linked) ItemTile(i),
+    if (linked.isEmpty && cur.inv != 'none')
+      Wrap(
+        spacing: 8,
+        children: [
+          OutlinedButton.icon(
+            icon: const Icon(Icons.add_box_outlined),
+            label: const Text('Make parts from this purchase'),
+            onPressed: () => createPartsFromPurchase(context, car.id, cur),
+          ),
+        ],
+      ),
+    if (linked.isEmpty)
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Not a part (labour, shipping, service)'),
+        subtitle: const Text('Leaves it out of "Purchases not linked"'),
+        value: cur.inv == 'none',
+        onChanged: (on) => st.setCostInv(car.id, c.id, on ? 'none' : ''),
+      ),
+  ];
 }
 
 class BudgetEditor extends StatefulWidget {

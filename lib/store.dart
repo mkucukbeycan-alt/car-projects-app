@@ -31,6 +31,7 @@ import 'changes.dart';
 import 'build.dart' show forSaving;
 import 'record.dart';
 import 'reimport.dart';
+import 'inventory.dart';
 import 'integrity.dart' show KeyStep, MigrationLog, parseStepPath;
 
 class Store extends ChangeNotifier {
@@ -69,6 +70,8 @@ class Store extends ChangeNotifier {
       root.collection('gcosts');
   CollectionReference<Map<String, dynamic>> get libraryRef =>
       root.collection('library');
+  CollectionReference<Map<String, dynamic>> get itemsRef =>
+      root.collection('items');
   CollectionReference<Map<String, dynamic>> get migrationsRef =>
       root.collection('migrations');
 
@@ -111,6 +114,7 @@ class Store extends ChangeNotifier {
   List<LibraryItem> libraryOf(String car) =>
       library.where((l) => l.cars.contains(car)).toList();
   List<SparePart> parts = [];
+  List<Item> items = []; // physical inventory (ADR-1)
   List<GarageCost> gcosts = [];
   String garageCurrency = 'USD';
   List<Rate> rates = [];
@@ -172,6 +176,15 @@ class Store extends ChangeNotifier {
     _subs.add(
       partsRef.snapshots().listen((q) {
         parts = q.docs.map((d) => SparePart(d.id, d.data())).toList()
+          ..sort(
+            (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+          );
+        notifyListeners();
+      }, onError: _onError),
+    );
+    _subs.add(
+      itemsRef.snapshots().listen((q) {
+        items = q.docs.map((d) => Item(d.id, d.data())).toList()
           ..sort(
             (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
           );
@@ -582,7 +595,8 @@ class Store extends ChangeNotifier {
 
   String saveCost(String car, Map<String, dynamic> data, {String? id}) {
     final ref = id == null ? costsRef(car).doc() : costsRef(car).doc(id);
-    ref.set(clean(data)).catchError(_onError);
+    final old = costsOf(car).where((c) => c.id == id).firstOrNull;
+    ref.set(clean(carryOver(old?.data, data))).catchError(_onError);
     return ref.id;
   }
 
@@ -598,7 +612,8 @@ class Store extends ChangeNotifier {
 
   String saveBudget(String car, Map<String, dynamic> data, {String? id}) {
     final ref = id == null ? budgetRef(car).doc() : budgetRef(car).doc(id);
-    ref.set(clean(data)).catchError(_onError);
+    final old = budgetOf(car).where((b) => b.id == id).firstOrNull;
+    ref.set(clean(carryOver(old?.data, data))).catchError(_onError);
     return ref.id;
   }
 
@@ -793,6 +808,170 @@ class Store extends ChangeNotifier {
       );
     }
     final state = await _commit(ops, what: 'Undo source keys');
+    if (state != SyncState.failed) {
+      migrationsRef.doc(m.id).update({'status': 'undone'}).catchError(_onError);
+    }
+    return state;
+  }
+
+  // ---------------- physical inventory (ADR-1, Phase 3) ----------------
+
+  Item? item(String id) => items.where((i) => i.id == id).firstOrNull;
+
+  /// Items for [car] (its spares and what is fitted to it).
+  List<Item> itemsOf(String car) => items.where((i) => i.carId == car).toList();
+
+  /// Saves an item; a change of state, car or place is logged on the car.
+  String saveItem(Map<String, dynamic> data, {String? id}) {
+    final old = id == null ? null : item(id);
+    final nid = saveDoc(itemsRef, data, id: id);
+    final car = '${data['carId'] ?? ''}';
+    final name = '${data['name'] ?? ''}';
+    final st = '${data['state'] ?? ''}';
+    final d = old == null
+        ? ['added ($st)']
+        : [
+            if (old.state != st) '${old.state} → $st',
+            if (old.carId != car)
+              car.isEmpty ? 'back to the workshop' : 'now kept for this car',
+          ];
+    for (final c in {car, ?old?.carId}) {
+      if (c.isNotEmpty && this.car(c) != null && d.isNotEmpty) {
+        logChange(c, 'Part: $name: ${d.join('; ')}', group: 'Inventory');
+      }
+    }
+    return nid;
+  }
+
+  /// Creates [rows] as items in one batch (e.g. from one purchase).
+  Future<SyncState> addItems(
+    List<Map<String, dynamic>> rows, {
+    String log = '',
+  }) {
+    final car = '${rows.isEmpty ? '' : rows.first['costCar'] ?? ''}';
+    final s = _commit([
+      for (final r in rows) (b) => b.set(itemsRef.doc(), clean(r)),
+    ], what: 'New parts');
+    if (log.isNotEmpty && car.isNotEmpty) {
+      logChange(car, log, group: 'Inventory');
+    }
+    return s;
+  }
+
+  /// Marks a purchase as not a physical part (labour, shipping, service),
+  /// or clears that. Only this field changes; totals are not affected.
+  void setCostInv(String car, String cost, String inv) =>
+      costsRef(car)
+          .doc(cost)
+          .update({'inv': inv.isEmpty ? FieldValue.delete() : inv})
+          .catchError(_onError);
+
+  /// Links [i] to a purchase ('' unlinks). Only the link fields change.
+  void linkItemToCost(
+    Item i,
+    String car,
+    String cost, {
+    double? unitCost,
+    String pb = '',
+  }) {
+    itemsRef
+        .doc(i.id)
+        .update({
+          'costCar': car,
+          'cost': cost,
+          'unitCost': unitCost ?? FieldValue.delete(),
+          'pb': pb,
+        })
+        .catchError(_onError);
+  }
+
+  /// Fits [i] into build sheet position [slot] of [car]: the item becomes
+  /// Fitted on that car and the position lists it, in one batch.
+  Future<SyncState> fitItem(Item i, String car, BuildItem slot) {
+    final old = i.slot.isEmpty ? null : i.slot;
+    final s = _commit([
+      (b) => b.update(itemsRef.doc(i.id), {
+        'carId': car,
+        'state': 'Fitted',
+        'slot': slot.id,
+      }),
+      if (old != null && old != slot.id && i.carId.isNotEmpty)
+        (b) => b.update(buildRef(i.carId).doc(old), {
+          'items': FieldValue.arrayRemove([i.id]),
+        }),
+      (b) => b.update(buildRef(car).doc(slot.id), {
+        'items': FieldValue.arrayUnion([i.id]),
+      }),
+    ], what: 'Fitting ${i.name}');
+    logChange(
+      car,
+      'Part: ${i.name} fitted as ${slot.name}',
+      group: 'Inventory',
+    );
+    return s;
+  }
+
+  /// Takes [i] off: it gets [state] (Removed, In stock, For sale, Sold…),
+  /// leaves its position, and goes back to the workshop when [toWorkshop].
+  Future<SyncState> unfitItem(
+    Item i, {
+    String state = 'Removed',
+    bool toWorkshop = false,
+  }) {
+    final s = _commit([
+      (b) => b.update(itemsRef.doc(i.id), {
+        'state': state,
+        'slot': '',
+        if (toWorkshop) 'carId': '',
+      }),
+      if (i.slot.isNotEmpty && i.carId.isNotEmpty)
+        (b) => b.update(buildRef(i.carId).doc(i.slot), {
+          'items': FieldValue.arrayRemove([i.id]),
+        }),
+    ], what: 'Moving ${i.name}');
+    if (i.carId.isNotEmpty) {
+      logChange(
+        i.carId,
+        'Part: ${i.name} → $state${toWorkshop ? ', back to the workshop' : ''}',
+        group: 'Inventory',
+      );
+    }
+    return s;
+  }
+
+  /// Copies spare parts of the old list into the inventory with the same
+  /// ids (ADR-1). The old records are not changed. Logged; can be undone.
+  Future<SyncState> copySpareParts(List<SparePart> list) async {
+    final log = migrationsRef.doc();
+    final today = todayStr();
+    final logged = await _commit([
+      (b) => b.set(log, {
+        'kind': 'spare-copy',
+        'at': DateTime.now().toIso8601String(),
+        'status': 'running',
+        'paths': [for (final p in list) 'items/${p.id}'],
+        'skipped': 0,
+      }),
+    ], what: 'Migration log');
+    if (logged == SyncState.failed) return logged;
+    final state = await _commit([
+      for (final p in list)
+        (b) => b.set(itemsRef.doc(p.id), clean(spareToItem(p, today))),
+    ], what: 'Copying spare parts');
+    if (state != SyncState.failed) {
+      log.update({'status': 'done'}).catchError(_onError);
+    }
+    return state;
+  }
+
+  /// Takes back a spare-part copy: deletes the copies it made (the old
+  /// spare parts were never changed).
+  Future<SyncState> undoSpareCopy(MigrationLog m) async {
+    final state = await _commit([
+      for (final p in m.paths)
+        if (p.startsWith('items/'))
+          (b) => b.delete(itemsRef.doc(p.substring(6))),
+    ], what: 'Undo spare part copy');
     if (state != SyncState.failed) {
       migrationsRef.doc(m.id).update({'status': 'undone'}).catchError(_onError);
     }
