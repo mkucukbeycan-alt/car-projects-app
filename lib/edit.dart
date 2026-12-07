@@ -290,7 +290,19 @@ List<(String, double, double)> _parseXlsx(Uint8List bytes) {
 /// Fields a record keeps that its editor does not show: where an import
 /// came from and its re-import keys (Phase 2), and the inventory flag
 /// (Phase 3). Editors save whole documents, so they carry these over.
-const keptFields = ['src', 'srcKey', 'fp', 'xl', 'inv', 'no', 'row'];
+const keptFields = [
+  'src',
+  'srcKey',
+  'fp',
+  'xl',
+  'inv',
+  'no',
+  'row',
+  'maint',
+  'job',
+  'reviewed',
+  'doneMoved',
+];
 
 /// [data] with the [keptFields] of [old] that it does not set itself.
 Map<String, dynamic> carryOver(

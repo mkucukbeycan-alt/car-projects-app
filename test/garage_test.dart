@@ -256,7 +256,7 @@ void main() {
     // Log sub-views.
     await t.tap(find.text('Log'));
     await t.pumpAndSettle();
-    for (final s in ['Notebook (0)', 'Jobs (0)', 'Maintenance (0)']) {
+    for (final s in ['Notebook (0)', 'Work done (0)', 'Maintenance (0)']) {
       await t.tap(find.text(s));
       await t.pumpAndSettle();
       expect(t.takeException(), isNull, reason: s);

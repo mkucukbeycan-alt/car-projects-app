@@ -3,6 +3,7 @@
 import 'package:garage_money/garage_money.dart';
 
 import 'calc.dart';
+import 'hdate.dart';
 import 'models.dart';
 
 /// Reads an interval as people write it: "Yılda 1", "2 Yılda 1",
@@ -27,7 +28,33 @@ import 'models.dart';
   return (years, km);
 }
 
+/// One time a maintenance item was done: from a Work done record that
+/// links to it, or a legacy entry (Excel tick, older app log).
+class DoneEntry {
+  final String date; // YYYY-MM-DD, YYYY-MM or YYYY
+  final int? km;
+  final Job? job; // null for a legacy entry
+  final String legacy; // the stored legacy entry, '' for a job
+  const DoneEntry(this.date, this.km, {this.job, this.legacy = ''});
+}
+
+/// The done history of [m], oldest first (ADR-5): the Work done records
+/// that link to it, and its legacy entries. Derived, never stored twice:
+/// correcting a job's date or km changes it here.
+List<DoneEntry> doneHistory(MaintItem m, Iterable<Job> jobs) {
+  final out = <DoneEntry>[
+    for (final j in jobs)
+      if (j.maint.contains(m.id) && isHistDate(j.tarih) && j.tarih.isNotEmpty)
+        DoneEntry(j.tarih, j.km, job: j),
+    for (final (d, k) in m.entries)
+      if (d.isNotEmpty) DoneEntry(d, k, legacy: doneEntry(d, k)),
+  ];
+  out.sort((a, b) => histSortKey(a.date).compareTo(histSortKey(b.date)));
+  return out;
+}
+
 enum DueState {
+  condition('When needed'),
   overdue('Overdue'),
   thisYear('Due this year'),
   soon('Due next year'),
@@ -44,25 +71,54 @@ class Due {
   final DueState state;
   final int? year; // year it is next due, when known
   final int? km; // odometer reading it is next due at, when known
-  const Due(this.item, this.state, this.year, [this.km]);
+  final String last; // last done, as precise as it is known
+  final bool plannedThisYear; // a green cell for this year, not done yet
+  const Due(
+    this.item,
+    this.state,
+    this.year, [
+    this.km,
+    this.last = '',
+    this.plannedThisYear = false,
+  ]);
 }
 
 int _year(String d) => int.parse(d.substring(0, 4));
 
 /// When [m] is next due, counted in years (km needs readings we don't have
-/// for every job yet). [today] is YYYY-MM-DD.
-Due dueOf(MaintItem m, String today, {int? carKm}) {
+/// for every job yet). [today] is YYYY-MM-DD. [jobs] are the car's Work
+/// done records; the last one linked to [m] counts. A date known only to
+/// the year gives a due year, never a day. Recurring items are never
+/// "completed": the next occurrence is always due.
+Due dueOf(
+  MaintItem m,
+  String today, {
+  int? carKm,
+  Iterable<Job> jobs = const [],
+}) {
   final now = _year(today);
+  final h = doneHistory(m, jobs);
+  final last = h.isEmpty ? null : h.last.date;
+  int? lastKm;
+  for (final e in h.reversed) {
+    if (e.km != null) {
+      lastKm = e.km;
+      break;
+    }
+  }
+  final planned =
+      m.planned.contains(now) && !h.any((e) => e.date.startsWith('$now'));
+  Due due(DueState s, int? y, [int? k]) => Due(m, s, y, k, last ?? '', planned);
+  if (m.condition) return due(DueState.condition, null);
   // By km, when the car's odometer and the km at the last job are known.
-  final kmDue = m.km != null && m.lastKm != null ? m.lastKm! + m.km! : null;
+  final kmDue = m.km != null && lastKm != null ? lastKm + m.km! : null;
   if (kmDue != null && carKm != null && carKm >= kmDue) {
-    return Due(m, DueState.overdue, null, kmDue);
+    return due(DueState.overdue, null, kmDue);
   }
   if (m.years == null) {
-    return Due(m, kmDue == null ? DueState.none : DueState.ok, null, kmDue);
+    return due(kmDue == null ? DueState.none : DueState.ok, null, kmDue);
   }
-  final last = m.lastDone;
-  if (last == null) return Due(m, DueState.unknown, null);
+  if (last == null) return due(DueState.unknown, null);
   final y = _year(last) + m.years!;
   final s = y < now
       ? DueState.overdue
@@ -71,7 +127,19 @@ Due dueOf(MaintItem m, String today, {int? carKm}) {
       : y == now + 1
       ? DueState.soon
       : DueState.ok;
-  return Due(m, s, y, kmDue);
+  return due(s, y, kmDue);
+}
+
+/// One cell of the year grid, as in Bakım_Planı.
+enum GridCell { none, planned, done, plannedDone }
+
+/// The year grid of [m]: green = planned, ✓ = done (from its history).
+GridCell gridCell(MaintItem m, List<DoneEntry> history, int year) {
+  final done = history.any((e) => e.date.startsWith('$year'));
+  final plan = m.planned.contains(year);
+  return done
+      ? (plan ? GridCell.plannedDone : GridCell.done)
+      : (plan ? GridCell.planned : GridCell.none);
 }
 
 /// The dates a garage cost falls on up to [today]: once, or every month.

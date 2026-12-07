@@ -6,6 +6,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../format.dart';
+import '../plan.dart' show doneHistory;
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -43,7 +44,7 @@ const searchKinds = {
   'Parts': ['Parts on the cars'],
   'Notes': ['Notes and decisions', 'Changes'],
   'Photos': ['Photos'],
-  'Jobs': ['Jobs'],
+  'Work done': ['Work done'],
   'Maintenance': ['Maintenance plan'],
   'Wishlist': ['Wishlist'],
   'Costs': ['Costs', 'Budget', 'Garage running costs'],
@@ -163,7 +164,7 @@ List<Hit> _search(Store st, String q) {
       if (_has(q, [j.title, j.note])) {
         out.add(
           Hit(
-            'Jobs',
+            'Work done',
             Icons.handyman_outlined,
             j.title,
             [c.title, if (j.tarih.isNotEmpty) fmtD(j.tarih)].join(' · '),
@@ -242,7 +243,8 @@ List<Hit> _search(Store st, String q) {
             [
               c.title,
               if (m.every.isNotEmpty) m.every,
-              if (m.lastDone != null) 'last ${m.lastDone}',
+              if (doneHistory(m, st.jobsOf(c.id)).lastOrNull case final d?)
+                'last ${d.date}',
             ].join(' · '),
             () => MaintEditor(car: c, item: m),
             c.id,

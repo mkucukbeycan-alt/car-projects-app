@@ -52,7 +52,8 @@ class _CarOverviewState extends State<CarOverview> {
     });
     final today = todayStr();
     final dues = [
-      for (final x in st.maintOf(car.id)) dueOf(x, today, carKm: car.km),
+      for (final x in st.maintOf(car.id))
+        dueOf(x, today, carKm: car.km, jobs: st.jobsOf(car.id)),
     ]..sort((a, b) => a.state.index.compareTo(b.state.index));
     final next = dues
         .where((d) => d.state.index <= DueState.soon.index)

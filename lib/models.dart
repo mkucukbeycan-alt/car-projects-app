@@ -310,10 +310,23 @@ class MaintItem {
   final String every; // the interval as written, e.g. "2 Yılda 1 / 20.000 km"
   final int? years;
   final int? km;
-  final List<String> done;
+  final List<String> done; // legacy entries; Work done records link instead
   final String note;
   final String src;
   final num ord;
+
+  /// Who set the interval: 'Manufacturer', 'Owner' or '' (not said).
+  final String basis;
+
+  /// Done when its condition calls for it (e.g. an oil top-up), not on a
+  /// fixed interval.
+  final bool condition;
+
+  /// Years it is planned for (the green cells of Bakım_Planı), editable.
+  final List<int> planned;
+
+  /// Legacy entries made Work done: "entry→jobId" (can be undone).
+  final List<String> doneMoved;
 
   MaintItem(this.id, Map<String, dynamic> m)
     : data = m,
@@ -325,7 +338,14 @@ class MaintItem {
       done = _l(m['done'])..sort(),
       note = _s(m['note']),
       src = _s(m['src']),
-      ord = (m['ord'] as num?) ?? 0;
+      ord = (m['ord'] as num?) ?? 0,
+      basis = maintBases.contains(_s(m['basis'])) ? _s(m['basis']) : '',
+      condition = m['condition'] == true,
+      doneMoved = _l(m['doneMoved']),
+      planned = [
+        for (final y in (m['planned'] as List?) ?? const [])
+          if (y is num) y.toInt() else ?int.tryParse('$y'),
+      ]..sort();
 
   /// Done entries as (date, km): "2026-09-01|85000", "2026-09-01" or "2025".
   List<(String, int?)> get entries => [
@@ -344,6 +364,8 @@ class MaintItem {
     return null;
   }
 }
+
+const maintBases = ['Manufacturer', 'Owner'];
 
 /// How a done entry is stored: date, and km when known.
 String doneEntry(String date, int? km) => km == null ? date : '$date|$km';
@@ -380,6 +402,12 @@ class Job {
   final String src;
   final num ord;
 
+  /// Maintenance plan items this work carried out (ADR-5).
+  final List<String> maint;
+
+  /// Odometer when the work was done, when known.
+  final int? km;
+
   Job(this.id, Map<String, dynamic> m)
     : data = m,
       tarih = _s(m['tarih']),
@@ -388,7 +416,9 @@ class Job {
       lines = [for (final l in _maps(m['lines'])) JobLine(l)],
       note = _s(m['note']),
       src = _s(m['src']),
-      ord = (m['ord'] as num?) ?? 0;
+      ord = (m['ord'] as num?) ?? 0,
+      maint = _l(m['maint']),
+      km = (m['km'] as num?)?.toInt();
 }
 
 const shelfKinds = [
@@ -897,11 +927,15 @@ class NoteEntry {
   bool get open => status == 'Open';
 }
 
-const wishStatuses = ['Open', 'Done', 'Dropped'];
+const wishStatuses = ['Open', 'Planned', 'In progress', 'Done', 'Dropped'];
+
+/// Statuses of work still to do: the wishlist (Open) and planned work.
+const wishActive = {'Open', 'Planned', 'In progress'};
 
 /// Something planned or wanted for the car: must-do jobs and nice-to-haves.
 class WishItem {
   final String id;
+  final Map<String, dynamic> data; // as stored
   final String title;
   final bool must;
   final String why;
@@ -913,8 +947,19 @@ class WishItem {
   final String src;
   final num ord;
 
+  /// The Work done record that completed it (ADR-5).
+  final String job;
+
+  /// Seen in the review of imported records and kept as it is.
+  final bool reviewed;
+
+  bool get active => wishActive.contains(status);
+
   WishItem(this.id, Map<String, dynamic> m)
-    : title = _s(m['title']),
+    : data = m,
+      job = _s(m['job']),
+      reviewed = m['reviewed'] == true,
+      title = _s(m['title']),
       must = m['must'] == true,
       why = _s(m['why']),
       parts = _s(m['parts']),

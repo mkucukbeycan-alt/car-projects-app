@@ -1,5 +1,7 @@
-// The maintenance plan of one car: each job, its interval, when it was last
-// done and when it is due next. Logging a job takes two taps.
+// The maintenance plan of one car (ADR-5): each policy item, its interval,
+// the years it is planned for, when it was last done and when it is due
+// next. Done = a Work done record linked to the item; logging one takes
+// two taps.
 import 'package:garage_money/garage_money.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -11,8 +13,11 @@ import '../store.dart';
 import '../sync.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'jobs.dart' show JobEditor;
+import 'maint_review.dart';
 
 Color dueColor(DueState s) => switch (s) {
+  DueState.condition => PL.blue,
   DueState.overdue => PL.red,
   DueState.thisYear => PL.orange,
   DueState.soon => PL.yellow,
@@ -30,11 +35,16 @@ String dueText(Due d) {
       _ => d.state.label,
     },
     if (d.km != null) 'at ${nf(d.km)} km',
+    if (d.plannedThisYear) 'planned this year',
   ];
   return parts.join(' ');
 }
 
 String fmtDone(String d) => d.length == 4 ? d : fmtD(d);
+
+/// Work done records linked to [m], from the car's jobs.
+List<DoneEntry> historyOf(Store st, Car car, MaintItem m) =>
+    doneHistory(m, st.jobsOf(car.id));
 
 /// Asks the date (and km) a job was done; returns the stored entry.
 Future<String?> askDone(BuildContext context, MaintItem m, Car car) async {
@@ -92,6 +102,8 @@ Future<String?> askDone(BuildContext context, MaintItem m, Car car) async {
   return doneEntry(yearOnly ? date.substring(0, 4) : date, k);
 }
 
+/// Logs [m] as done: a Work done record linked to it (ADR-5), with the
+/// date as precisely as it is known and the km when given.
 Future<void> logDone(
   BuildContext context,
   Store st,
@@ -100,11 +112,21 @@ Future<void> logDone(
 ) async {
   final e = await askDone(context, m, car);
   if (e == null) return;
+  final date = e.split('|').first;
+  final km = int.tryParse(e.contains('|') ? e.split('|')[1] : '');
   // Audit S2-M4: wait briefly for the save; never claim success for a
   // rejected write, and report a late rejection (see sync.dart).
+  final ref = st.jobsRef(car.id).doc();
   final (state, err) = await settle(
-    st.maintRef(car.id).doc(m.id).update({
-      'done': ([...m.done, e]..sort()),
+    ref.set({
+      'tarih': date,
+      'title': m.item,
+      'type': CostType.maintenance.key,
+      'lines': const [],
+      'maint': [m.id],
+      'km': ?km,
+      'src': 'app',
+      'ord': DateTime.now().millisecondsSinceEpoch,
     }),
     onLateError: (x) => st.reportSyncError('Logging ${m.item}', x),
   );
@@ -114,13 +136,12 @@ Future<void> logDone(
     return;
   }
   // Keep the car's odometer up to date when a newer reading is given.
-  final km = int.tryParse(e.contains('|') ? e.split('|')[1] : '');
   if (km != null && (car.km == null || km > car.km!)) {
-    st.saveCar({'km': km, 'kmTarih': e.split('|').first}, id: car.id);
+    st.saveCar({'km': km, 'kmTarih': date}, id: car.id);
   }
   st.logChange(
     car.id,
-    'Maintenance done: ${m.item} (${fmtDone(e)})',
+    'Work done: ${m.item} (${fmtDone(date)})',
     group: m.group.isEmpty ? 'Maintenance' : m.group,
   );
   if (context.mounted) {
@@ -128,7 +149,7 @@ Future<void> logDone(
       context,
       state == SyncState.pending
           ? 'Logged on this device (syncs when online): ${m.item}'
-          : 'Logged: ${m.item}',
+          : 'Logged as Work done: ${m.item}',
     );
   }
 }
@@ -142,7 +163,11 @@ class MaintTab extends StatelessWidget {
     final st = StoreScope.of(context);
     final items = st.maintOf(car.id);
     final today = todayStr();
-    final every = [for (final m in items) dueOf(m, today, carKm: car.km)];
+    final jobs = st.jobsOf(car.id);
+    final every = [
+      for (final m in items) dueOf(m, today, carKm: car.km, jobs: jobs),
+    ];
+    final review = reviewCount(st, car);
     int n(DueState s) => every.where((d) => d.state == s).length;
     const chips = {
       'Overdue': DueState.overdue,
@@ -201,11 +226,33 @@ class MaintTab extends StatelessWidget {
                 ],
               ),
             ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
+              child: Wrap(
+                spacing: 4,
+                children: [
+                  TextButton.icon(
+                    icon: const Icon(Icons.grid_on),
+                    label: const Text('Year grid'),
+                    onPressed: () => openPage(context, MaintGridPage(car: car)),
+                  ),
+                  TextButton.icon(
+                    icon: Icon(
+                      Icons.rule,
+                      color: review > 0 ? PL.yellow : null,
+                    ),
+                    label: Text('Review records ($review)'),
+                    onPressed: () =>
+                        openPage(context, MaintReviewPage(car: car)),
+                  ),
+                ],
+              ),
+            ),
             const Padding(
-              padding: EdgeInsets.fromLTRB(16, 4, 16, 0),
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 0),
               child: Text(
-                'Tap ✓ to log a job as done. Tap a job to change its interval '
-                'or past entries.',
+                'Tap ✓ to record Work done. Tap an item to change its '
+                'interval, planned years or history.',
                 style: TextStyle(color: PL.muted, fontSize: 12),
               ),
             ),
@@ -244,8 +291,12 @@ class _MaintTile extends StatelessWidget {
       title: Text(m.item),
       subtitle: Text(
         [
-          if (m.every.isNotEmpty) m.every,
-          if (m.lastDone != null) 'last ${fmtDone(m.lastDone!)}',
+          if (m.condition)
+            'Condition-based'
+          else if (m.every.isNotEmpty)
+            m.every,
+          if (m.basis.isNotEmpty) m.basis,
+          if (due.last.isNotEmpty) 'last ${fmtDone(due.last)}',
           dueText(due),
         ].join(' · '),
         style: TextStyle(fontSize: 12, color: c == PL.muted ? PL.muted : null),
@@ -275,7 +326,10 @@ class _MaintEditorState extends State<MaintEditor> {
   late final years = TextEditingController(text: m?.years?.toString() ?? '');
   late final km = TextEditingController(text: m?.km?.toString() ?? '');
   late final note = TextEditingController(text: m?.note);
-  late List<String> done = [...?m?.done];
+  late List<String> done = [...?m?.done]; // legacy entries
+  late String basis = m?.basis ?? '';
+  late bool condition = m?.condition ?? false;
+  late List<int> planned = [...?m?.planned];
 
   @override
   void initState() {
@@ -300,6 +354,9 @@ class _MaintEditorState extends State<MaintEditor> {
         'years': int.tryParse(years.text.trim()),
         'km': int.tryParse(km.text.replaceAll(RegExp(r'[.,\s]'), '')),
         'done': done..sort(),
+        'basis': basis,
+        'condition': condition,
+        'planned': planned..sort(),
         'note': note.text,
         'src': m?.src,
         'ord': m?.ord ?? DateTime.now().millisecondsSinceEpoch,
@@ -327,7 +384,7 @@ class _MaintEditorState extends State<MaintEditor> {
       ..remove('');
     return Scaffold(
       appBar: AppBar(
-        title: Text(m == null ? 'Add maintenance job' : 'Maintenance job'),
+        title: Text(m == null ? 'Add maintenance item' : 'Maintenance item'),
         actions: [
           if (m != null)
             IconButton(
@@ -372,38 +429,250 @@ class _MaintEditorState extends State<MaintEditor> {
               Expanded(child: tf(km, 'Every … km', kb: TextInputType.number)),
             ],
           ),
+          const SizedBox(height: 8),
+          const Text('Interval set by', style: TextStyle(color: PL.muted)),
+          const SizedBox(height: 6),
+          ChoiceRow(
+            ['Not said', ...maintBases],
+            basis.isEmpty ? 'Not said' : basis,
+            (v) => setState(() => basis = v == 'Not said' ? '' : v),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Condition-based'),
+            subtitle: const Text(
+              'Done when needed (e.g. an oil top-up), not on a fixed '
+              'interval. Never shown as due.',
+            ),
+            value: condition,
+            onChanged: (v) => setState(() => condition = v),
+          ),
           SectionTitle(
-            'Done',
+            'Planned years',
             trailing: TextButton.icon(
               icon: const Icon(Icons.add),
-              label: const Text('Add'),
+              label: const Text('Add year'),
               onPressed: () async {
-                final e = await askDone(
-                  context,
-                  m ?? MaintItem('', {'item': item.text}),
-                  widget.car,
-                );
-                if (e != null) setState(() => done = [...done, e]..sort());
+                final y = await _askYear(context);
+                if (y != null && !planned.contains(y)) {
+                  setState(() => planned = [...planned, y]..sort());
+                }
               },
             ),
           ),
+          if (planned.isEmpty)
+            const Text(
+              'None. Green cells of Bakım_Planı come in here on import.',
+              style: TextStyle(color: PL.muted, fontSize: 12),
+            )
+          else
+            Wrap(
+              spacing: 6,
+              children: [
+                for (final y in planned)
+                  InputChip(
+                    label: Text('$y'),
+                    backgroundColor: PL.green.withValues(alpha: .25),
+                    onDeleted: () =>
+                        setState(() => planned = [...planned]..remove(y)),
+                  ),
+              ],
+            ),
+          SectionTitle(
+            'Work done',
+            trailing: m == null
+                ? null
+                : TextButton.icon(
+                    icon: const Icon(Icons.add),
+                    label: const Text('Record'),
+                    onPressed: () => logDone(context, st, widget.car, m!),
+                  ),
+          ),
+          if (m != null)
+            for (final e in historyOf(st, widget.car, m!).reversed)
+              if (e.job != null)
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.build_circle, color: PL.green),
+                  title: Text(
+                    '${fmtDone(e.date)} · '
+                    '${e.job!.title.isEmpty ? '(no title)' : e.job!.title}',
+                  ),
+                  subtitle: e.km == null ? null : Text('${nf(e.km)} km'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () =>
+                      openPage(context, JobEditor(car: widget.car, job: e.job)),
+                ),
           for (final e in done.reversed)
             ListTile(
               dense: true,
-              leading: const Icon(Icons.check, color: PL.green),
+              leading: const Icon(Icons.check, color: PL.muted),
               title: Text(fmtDone(e.split('|').first)),
-              subtitle: e.contains('|')
-                  ? Text('${nf(int.tryParse(e.split('|')[1]))} km')
-                  : null,
+              subtitle: Text(
+                [
+                  if (e.contains('|'))
+                    '${nf(int.tryParse(e.split('|')[1]))} km',
+                  'older entry (Excel tick or earlier log); '
+                      'Review records makes it Work done',
+                ].join(' · '),
+              ),
               trailing: IconButton(
                 icon: const Icon(Icons.close),
                 onPressed: () => setState(() => done = [...done]..remove(e)),
               ),
             ),
-          if (done.isEmpty) const Empty('Not logged yet.'),
+          if (done.isEmpty &&
+              (m == null || historyOf(st, widget.car, m!).isEmpty))
+            const Empty('Not done yet.'),
           tf(note, 'Note', lines: 4),
         ],
       ),
+    );
+  }
+}
+
+Future<int?> _askYear(BuildContext context) async {
+  final c = TextEditingController(text: '${DateTime.now().year}');
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (d) => AlertDialog(
+      title: const Text('Planned for which year?'),
+      content: TextField(
+        controller: c,
+        autofocus: true,
+        keyboardType: TextInputType.number,
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(d, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(d, true),
+          child: const Text('Add'),
+        ),
+      ],
+    ),
+  );
+  final y = int.tryParse(c.text.trim());
+  c.dispose();
+  return ok == true && y != null && y >= 1950 && y <= 2100 ? y : null;
+}
+
+/// The plan as a year grid, like Bakım_Planı: green = planned that year,
+/// ✓ = done (from Work done and older entries).
+class MaintGridPage extends StatelessWidget {
+  final Car car;
+  const MaintGridPage({super.key, required this.car});
+
+  @override
+  Widget build(BuildContext context) {
+    final st = StoreScope.of(context);
+    final items = [...st.maintOf(car.id)]
+      ..sort((a, b) => a.ord.compareTo(b.ord));
+    final hist = {for (final m in items) m.id: historyOf(st, car, m)};
+    final now = DateTime.now().year;
+    final ys = <int>{now};
+    for (final m in items) {
+      ys.addAll(m.planned);
+      for (final e in hist[m.id]!) {
+        final y = int.tryParse(
+          e.date.length >= 4 ? e.date.substring(0, 4) : '',
+        );
+        if (y != null) ys.add(y);
+      }
+    }
+    final years = [
+      for (
+        var y = ys.reduce((a, b) => a < b ? a : b);
+        y <= ys.reduce((a, b) => a > b ? a : b);
+        y++
+      )
+        y,
+    ];
+    Widget cell(GridCell c) => Container(
+      width: 44,
+      height: 30,
+      margin: const EdgeInsets.all(1),
+      color: switch (c) {
+        GridCell.planned ||
+        GridCell.plannedDone => PL.green.withValues(alpha: .45),
+        _ => PL.surface2,
+      },
+      alignment: Alignment.center,
+      child: c == GridCell.done || c == GridCell.plannedDone
+          ? const Text('✓', style: TextStyle(fontWeight: FontWeight.bold))
+          : null,
+    );
+    var group = '';
+    return Scaffold(
+      appBar: AppBar(title: Text('${car.title}: year grid')),
+      body: items.isEmpty
+          ? const Empty('No maintenance plan yet.')
+          : SingleChildScrollView(
+              padding: const EdgeInsets.all(12),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const SizedBox(width: 220),
+                        for (final y in years)
+                          SizedBox(
+                            width: 46,
+                            child: Text(
+                              '$y',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontWeight: y == now ? FontWeight.bold : null,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    for (final m in items) ...[
+                      if (m.group != group && (group = m.group).isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 10, bottom: 2),
+                          child: Text(
+                            m.group,
+                            style: const TextStyle(color: PL.muted),
+                          ),
+                        ),
+                      Row(
+                        children: [
+                          SizedBox(
+                            width: 220,
+                            child: InkWell(
+                              onTap: () => openPage(
+                                context,
+                                MaintEditor(car: car, item: m),
+                              ),
+                              child: Text(
+                                m.condition
+                                    ? '${m.item} (when needed)'
+                                    : m.item,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                          for (final y in years)
+                            cell(gridCell(m, hist[m.id]!, y)),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Green: planned that year. ✓: done. Change planned '
+                      'years on the item; record work with ✓ on the plan.',
+                      style: TextStyle(color: PL.muted, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+            ),
     );
   }
 }
