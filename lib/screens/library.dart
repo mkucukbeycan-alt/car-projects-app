@@ -15,6 +15,21 @@ import '../store.dart';
 import '../systems.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'docs.dart' show openDoc;
+
+/// Car document kinds that are reference material, so they also show in
+/// the garage library (read from the car's documents; no copies).
+const libraryDocKinds = {'Manual', 'Spec sheet'};
+
+/// Manuals and spec sheets kept in the cars' own documents.
+List<(Car, CarDoc)> carReferenceDocs(Store st) => [
+  for (final c in st.cars)
+    for (final d in st.docsOf(c.id))
+      if (libraryDocKinds.contains(d.kind)) (c, d),
+];
+
+/// What the Library station counts: library items plus car manuals.
+int libraryCount(Store st) => st.library.length + carReferenceDocs(st).length;
 
 IconData libraryIcon(LibraryItem l) => !l.hasFile
     ? Icons.link
@@ -91,6 +106,7 @@ class LibraryPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final all = st.library;
+    final carDocs = carReferenceDocs(st);
     final cars = st.cars.where((c) => c.status != CarStatus.sold).toList();
     return Scaffold(
       appBar: AppBar(title: const Text('Library')),
@@ -103,7 +119,9 @@ class LibraryPage extends StatelessWidget {
         hint: 'Find a manual, catalogue or diagram',
         chips: [
           for (final c in cars)
-            if (all.any((l) => l.cars.contains(c.id))) c.title,
+            if (all.any((l) => l.cars.contains(c.id)) ||
+                carDocs.any((x) => x.$1.id == c.id))
+              c.title,
           if (all.any((l) => l.cars.isEmpty)) 'Whole garage',
         ],
         builder: (q, chip) {
@@ -122,17 +140,28 @@ class LibraryPage extends StatelessWidget {
                   ]))
                 l,
           ];
+          final docsShown = [
+            for (final x in carDocs)
+              if ((chip.isEmpty || chip == x.$1.title) &&
+                  matchesQuery(q, [
+                    x.$2.title,
+                    x.$2.kind,
+                    x.$2.note,
+                    x.$1.title,
+                  ]))
+                x,
+          ];
           return ListView(
             padding: const EdgeInsets.only(bottom: 96),
             children: [
-              if (all.isEmpty)
+              if (all.isEmpty && carDocs.isEmpty)
                 const Empty(
                   'No manuals yet. Add an owner\'s manual, workshop manual, '
                   'parts catalogue or wiring diagram as a PDF or picture, '
                   'or paste a web link to it. Link it to a car and it also '
                   'shows in that car\'s documents.',
                 )
-              else if (shown.isEmpty)
+              else if (shown.isEmpty && docsShown.isEmpty)
                 const Empty('Nothing matches.'),
               for (final k in libraryKinds)
                 if (shown.any((l) => l.kind == k)) ...[
@@ -140,6 +169,20 @@ class LibraryPage extends StatelessWidget {
                   for (final l in shown.where((l) => l.kind == k))
                     LibraryTile(l),
                 ],
+              if (docsShown.isNotEmpty) ...[
+                const SectionTitle('In car documents'),
+                for (final (c, d) in docsShown)
+                  ListTile(
+                    leading: Icon(
+                      d.isPdf
+                          ? Icons.picture_as_pdf_outlined
+                          : Icons.image_outlined,
+                    ),
+                    title: Text(d.title.isEmpty ? d.kind : d.title),
+                    subtitle: Text('${c.title} · ${d.kind}'),
+                    onTap: d.url.isEmpty ? null : () => openDoc(context, d),
+                  ),
+              ],
             ],
           );
         },

@@ -197,7 +197,7 @@ class WorkshopWall extends StatelessWidget {
                     asset: 'shelf_library',
                     icon: Icons.menu_book_outlined,
                     label: 'Library',
-                    counter: '${st.library.length} items',
+                    counter: '${libraryCount(st)} items',
                     onTap: () => openPage(context, const LibraryPage()),
                   ),
                   WorkshopStation(
