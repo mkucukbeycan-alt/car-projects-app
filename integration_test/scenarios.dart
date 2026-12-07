@@ -11,6 +11,7 @@ import 'dart:typed_data';
 import 'package:carprojects/car_files.dart';
 import 'package:carprojects/importer.dart';
 import 'package:carprojects/integrity.dart';
+import 'package:carprojects/knowledge_export.dart';
 import 'package:carprojects/models.dart';
 import 'package:carprojects/packages.dart';
 import 'package:carprojects/reimport.dart';
@@ -1149,5 +1150,51 @@ final scenarios = <Scenario>[
           'left ${r.filesLeft}; kept note: ${r.filesKept}',
       'Storage afterwards: ${left.toList()..sort()}',
     ];
+  }),
+  // ---------------- knowledge export (read-only) ----------------
+  Scenario('KX', 'knowledge export reads everything, writes nothing', (
+    e,
+  ) async {
+    await e.root.collection('garage').doc('p').set({'name': '997'});
+    await e.root.collection('garage/p/build').doc('BUILDaaaaaaaaaaaaaaa').set({
+      'part': 'Fabric protection',
+      'place': 'Fitted',
+      'origin': 'Original',
+    });
+    await e.root.collection('garage/p/photos').doc('PHOTOaaaaaaaaaaaaaaa').set({
+      'url': 'https://x/a.jpg',
+      'items': ['BUILDaaaaaaaaaaaaaaa'],
+      'taken': Timestamp.fromDate(DateTime.utc(2025, 7, 9)),
+    });
+    await e.root.collection('items').doc('dc1').set({'name': 'Diecast 911'});
+    final a = await e.device(e.dbA);
+    await e.until(() => a.car('p') != null, 'A loads');
+    Future<String> snapshot() async => [
+      for (final c in ['garage', 'garage/p/build', 'garage/p/photos', 'items'])
+        for (final d in await e.serverAll('users/${e.uid}/$c'))
+          '$c/${d.id}=${d.data()}',
+    ].join('\n');
+    final before = await snapshot();
+    final recs = await a.readCarKnowledge('p');
+    final ex = carExport(
+      carId: 'p',
+      records: recs,
+      carIds: const ['p'],
+      exportedAt: 'now',
+      appVersion: 'emu',
+    );
+    final zip = exportZip([('997', ex)], exportedAt: 'now', appVersion: 'emu');
+    await e.settle(500);
+    final after = await snapshot();
+    final rs = (ex['records'] as List).cast<Map<String, Object?>>();
+    final photo = rs.firstWhere((r) => r['collection'] == 'photos');
+    check(before == after, 'nothing written');
+    check(rs.length == 3, 'car, build entry, photo (no diecast): ${rs.length}');
+    check(
+      (photo['fields'] as Map)['taken'] == '2025-07-09T00:00:00.000Z',
+      'timestamp as ISO: ${(photo['fields'] as Map)['taken']}',
+    );
+    check(zip.isNotEmpty, 'zip built');
+    return ['records ${ex['counts']}; zip ${zip.length} bytes'];
   }),
 ];
