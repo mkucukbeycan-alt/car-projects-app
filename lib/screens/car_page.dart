@@ -150,7 +150,10 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
           tabAlignment: TabAlignment.start,
           tabs: [
             const Tab(text: 'Overview'),
-            Tab(text: 'Parts (${st.buildOf(car.id).length})'),
+            Tab(
+              text:
+                  'Parts (${st.buildOf(car.id).where((b) => b.isPart).length})',
+            ),
             Tab(text: 'Photos (${st.photosOf(car.id).length})'),
             const Tab(text: 'Log'),
             const Tab(text: 'Money'),

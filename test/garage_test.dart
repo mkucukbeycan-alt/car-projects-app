@@ -445,6 +445,18 @@ void main() {
     expect(b.confidence, 'Confirmed');
     expect(BuildItem('o', {'place': 'Ordered'}).installStatus, 'Ordered');
     expect(BuildItem('s', {'place': 'Spare'}).installStatus, 'Spare');
+    final nf = BuildItem('n', {'place': 'Not fitted', 'fate': 'For sale'});
+    expect(nf.installStatus, 'Not fitted');
+    expect(nf.isOff, isFalse);
+    expect(nf.fate, '');
+    expect(nf.isPart, isFalse);
+    final doc = documentation([b, nf], const []);
+    expect(doc['Part numbers recorded']!.total, 1); // the absent one is no part
+    expect(missingInfo(Car('c', {}), [nf], const [])['Parts not verified'], 1);
+    expect(
+      missingInfo(Car('c', {}), [nf], const [])['Parts without a number'],
+      0,
+    );
     expect(BuildItem('g', {'maker': 'Genuine'}).originality, 'OEM replacement');
     final notes = [
       NoteEntry('q', {

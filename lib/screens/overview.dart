@@ -59,7 +59,7 @@ class _CarOverviewState extends State<CarOverview> {
         .toList();
     final jobs = st.jobsOf(car.id).take(3).toList();
     final b = t.budgetLeft;
-    final parts = st.buildOf(car.id);
+    final parts = st.buildOf(car.id).where((b) => b.isPart).toList();
     final photos = [...st.photosOf(car.id)]
       ..sort((a, b) => b.tarih.compareTo(a.tarih));
     final before = photos.where((p) => p.role == 'Before').lastOrNull;
