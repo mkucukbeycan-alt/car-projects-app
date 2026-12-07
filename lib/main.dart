@@ -353,7 +353,8 @@ Future<void> _quickAdd(BuildContext context) async {
 Future<void> _pickMaint(BuildContext context, Store st, Car car) async {
   final today = todayStr();
   final dues = [
-    for (final m in st.maintOf(car.id)) dueOf(m, today, carKm: car.km),
+    for (final m in st.maintOf(car.id))
+      dueOf(m, today, carKm: car.km, jobs: st.jobsOf(car.id)),
   ]..sort((a, b) => a.state.index.compareTo(b.state.index));
   if (dues.isEmpty) {
     openPage(context, MaintEditor(car: car));

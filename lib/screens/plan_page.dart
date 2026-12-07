@@ -28,7 +28,7 @@ class PlanTab extends StatelessWidget {
 
     final byState = <DueState, List<Due>>{};
     for (final i in st.maintOf(c.id)) {
-      final d = dueOf(i, today, carKm: c.km);
+      final d = dueOf(i, today, carKm: c.km, jobs: st.jobsOf(c.id));
       byState.putIfAbsent(d.state, () => []).add(d);
     }
     for (final l in byState.values) {
@@ -41,10 +41,7 @@ class PlanTab extends StatelessWidget {
         if (!b.cancelled)
           if (budgetLine(b, costs, m) case final l when l.left > 0.005) l,
     ];
-    final must = st
-        .wishOf(c.id)
-        .where((w) => w.must && w.status == 'Open')
-        .toList();
+    final must = st.wishOf(c.id).where((w) => w.must && w.active).toList();
 
     List<Widget> section(DueState s, String title) {
       final l = byState[s] ?? const [];
@@ -143,7 +140,7 @@ class _DueTile extends StatelessWidget {
       title: Text(m.item),
       subtitle: Text(
         [
-          if (m.lastDone != null) 'last ${fmtDone(m.lastDone!)}',
+          if (due.last.isNotEmpty) 'last ${fmtDone(due.last)}',
           dueText(due),
         ].join(' · '),
         style: const TextStyle(fontSize: 12),

@@ -181,9 +181,9 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
             [
               'To do',
               'Notebook (${st.notesOf(car.id).length})',
-              'Jobs (${st.jobsOf(car.id).length})',
+              'Work done (${st.jobsOf(car.id).length})',
               'Maintenance (${st.maintOf(car.id).length})',
-              'Wishlist (${st.wishOf(car.id).where((w) => w.status == 'Open').length})',
+              'Wishlist (${st.wishOf(car.id).where((w) => w.active).length})',
             ],
             log,
             (i) => log = i,
@@ -239,12 +239,12 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
           () => openPage(context, NoteEditor(car: car)),
         ),
         'Jobs' => (
-          'Add job',
+          'Add work done',
           Icons.add,
           () => openPage(context, JobEditor(car: car)),
         ),
         'Maintenance' => (
-          'Add maintenance job',
+          'Add maintenance item',
           Icons.add,
           () => openPage(context, MaintEditor(car: car)),
         ),

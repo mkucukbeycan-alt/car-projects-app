@@ -427,6 +427,124 @@ class Store extends ChangeNotifier {
     return nid;
   }
 
+  // ---------------- maintenance review (ADR-5, ADR-8, Phase 5) ----------------
+
+  /// Records wishlist item [w] as Work done: a new job linked to [maint],
+  /// and the wish set Done with a link to it. One batch.
+  Future<SyncState> wishToWork(
+    String car,
+    WishItem w, {
+    required String date,
+    int? km,
+    List<String> maint = const [],
+  }) {
+    final job = jobsRef(car).doc();
+    final s = _commit([
+      (b) => b.set(job, {
+        'tarih': date,
+        'title': w.title,
+        'type': CostType.maintenance.key,
+        'lines': const [],
+        'maint': maint,
+        'km': ?km,
+        'note': [
+          'From the wishlist${w.from.isEmpty ? '' : ' (${w.from})'}.',
+          if (w.why.isNotEmpty) w.why,
+          if (w.note.isNotEmpty) w.note,
+        ].join(' '),
+        'src': 'review',
+        'wish': w.id,
+        'ord': DateTime.now().millisecondsSinceEpoch,
+      }),
+      (b) =>
+          b.update(wishRef(car).doc(w.id), {'status': 'Done', 'job': job.id}),
+    ], what: 'Recording ${w.title}');
+    logChange(
+      car,
+      'Wishlist: ${w.title} → Work done (${date.isEmpty ? 'date not known' : date})',
+      group: 'Wishlist',
+    );
+    return s;
+  }
+
+  /// Keeps [w] in the wishlist as it is; it leaves the review list.
+  void keepWish(String car, WishItem w) =>
+      wishRef(car).doc(w.id).update({'reviewed': true}).catchError(_onError);
+
+  /// Turns legacy done entry [entry] of [m] into Work done: links it to
+  /// [link] when given, otherwise makes a new record. The entry is kept in
+  /// `doneMoved` ("entry→jobId") so it can be undone. One batch.
+  Future<SyncState> moveDone(
+    String car,
+    MaintItem m,
+    String entry, {
+    Job? link,
+  }) {
+    final date = entry.split('|').first;
+    final km = entry.contains('|') ? int.tryParse(entry.split('|')[1]) : null;
+    final job = link == null ? jobsRef(car).doc() : jobsRef(car).doc(link.id);
+    final s = _commit([
+      if (link == null)
+        (b) => b.set(job, {
+          'tarih': date,
+          'title': m.item,
+          'type': CostType.maintenance.key,
+          'lines': const [],
+          'maint': [m.id],
+          'km': ?km,
+          'note': m.src == 'xlsx'
+              ? 'From the maintenance plan (ticked in Bakım_Planı).'
+              : 'From the maintenance plan.',
+          'src': 'migrated',
+          'ord': DateTime.now().millisecondsSinceEpoch,
+        })
+      else
+        (b) => b.update(job, {
+          'maint': FieldValue.arrayUnion([m.id]),
+          if (link.km == null && km != null) 'km': km,
+        }),
+      (b) => b.update(maintRef(car).doc(m.id), {
+        'done': FieldValue.arrayRemove([entry]),
+        'doneMoved': FieldValue.arrayUnion(['$entry→${job.id}']),
+      }),
+    ], what: 'Moving ${m.item}');
+    logChange(
+      car,
+      'Maintenance: ${m.item} $date → Work done'
+      '${link == null ? '' : ' (linked to ${link.title})'}',
+      group: m.group.isEmpty ? 'Maintenance' : m.group,
+    );
+    return s;
+  }
+
+  /// Takes back [moved] ("entry→jobId") of [m]: the entry returns, and the
+  /// Work done record made for it is deleted (a linked one only loses the
+  /// link).
+  Future<SyncState> undoMoveDone(String car, MaintItem m, String moved) {
+    final i = moved.lastIndexOf('→');
+    final entry = moved.substring(0, i), jobId = moved.substring(i + 1);
+    final j = jobsOf(car).where((x) => x.id == jobId).firstOrNull;
+    final made = j != null && j.src == 'migrated' && j.lines.isEmpty;
+    final s = _commit([
+      if (made)
+        (b) => b.delete(jobsRef(car).doc(jobId))
+      else if (j != null)
+        (b) => b.update(jobsRef(car).doc(jobId), {
+          'maint': FieldValue.arrayRemove([m.id]),
+        }),
+      (b) => b.update(maintRef(car).doc(m.id), {
+        'done': FieldValue.arrayUnion([entry]),
+        'doneMoved': FieldValue.arrayRemove([moved]),
+      }),
+    ], what: 'Undo ${m.item}');
+    logChange(
+      car,
+      'Maintenance: ${m.item} ${entry.split('|').first} back as an older entry',
+      group: m.group.isEmpty ? 'Maintenance' : m.group,
+    );
+    return s;
+  }
+
   void setWishStatus(String car, WishItem w, String status) {
     wishRef(car).doc(w.id).update({'status': status}).catchError(_onError);
     if (w.status != status) {

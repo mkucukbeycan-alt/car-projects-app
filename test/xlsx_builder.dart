@@ -11,6 +11,15 @@ class F {
   const F(this.formula, this.cached);
 }
 
+/// A cell with a solid fill: 'green' (theme 9), 'pink' or 'yellow' (RGB).
+class Fill {
+  final Object? value;
+  final String colour;
+  const Fill(this.value, this.colour);
+}
+
+const _styleOf = {'green': 1, 'pink': 2, 'yellow': 3};
+
 String _esc(String s) => s
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
@@ -37,6 +46,13 @@ Uint8List buildXlsx(Map<String, List<List<Object?>>> sheets) {
   }
 
   String cell(String ref, Object? v) {
+    if (v is Fill) {
+      final st = _styleOf[v.colour]!;
+      final inner = cell(ref, v.value);
+      return inner.isEmpty
+          ? '<c r="$ref" s="$st"/>'
+          : inner.replaceFirst('<c r="$ref"', '<c r="$ref" s="$st"');
+    }
     if (v == null) return '';
     if (v is DateTime) {
       final d = v.toUtc().difference(DateTime.utc(1899, 12, 30)).inDays;
@@ -52,6 +68,20 @@ Uint8List buildXlsx(Map<String, List<List<Object?>>> sheets) {
     return '<c r="$ref" t="inlineStr"><is><t>${_esc('$v')}</t></is></c>';
   }
 
+  add(
+    'xl/styles.xml',
+    '<?xml version="1.0" encoding="UTF-8"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        '<fills count="5"><fill><patternFill patternType="none"/></fill>'
+        '<fill><patternFill patternType="gray125"/></fill>'
+        '<fill><patternFill patternType="solid"><fgColor theme="9" tint="0.59"/><bgColor indexed="64"/></patternFill></fill>'
+        '<fill><patternFill patternType="solid"><fgColor rgb="FFFFC7CE"/></patternFill></fill>'
+        '<fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/></patternFill></fill></fills>'
+        '<cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>'
+        '<xf numFmtId="0" fontId="0" fillId="2" borderId="0" applyFill="1"/>'
+        '<xf numFmtId="0" fontId="0" fillId="3" borderId="0" applyFill="1"/>'
+        '<xf numFmtId="0" fontId="0" fillId="4" borderId="0" applyFill="1"/></cellXfs>'
+        '</styleSheet>',
+  );
   final names = sheets.keys.toList();
   add(
     'xl/workbook.xml',

@@ -149,10 +149,11 @@ String progressText(Progress p) => p.total == 0
     : '${p.done} of ${p.total} planned jobs completed — '
           '${(p.frac * 100).round()}%';
 
-/// Outstanding actionable work: open wishlist items and open notes marked
-/// as a task. Questions, diagnostics and missing information are not work.
+/// Outstanding actionable work: open and planned wishlist items and open
+/// notes marked as a task. Questions, diagnostics and missing information
+/// are not work.
 int openWork(List<WishItem> wishes, List<NoteEntry> notes) =>
-    wishes.where((w) => w.status == 'Open').length +
+    wishes.where((w) => w.active).length +
     notes.where((n) => n.open && n.task).length;
 
 /// Missing or unverified information, kept apart from the work to do.

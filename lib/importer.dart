@@ -383,6 +383,12 @@ void _maint(XSheet s, ImportPlan p) {
       for (final e in years.entries)
         if (_ticked(s.at(e.key, r))) '${e.value}',
     ];
+    // Green = planned that year. Pink (no intervention) and yellow (only a
+    // visual aid, Mehmet 7 Dec 2026) are not stored.
+    final planned = [
+      for (final e in years.entries)
+        if (isGreenFill(s.at(e.key, r)?.fill ?? '')) e.value,
+    ];
     // A group title: capitals, no interval, nothing ticked.
     if (every.isEmpty &&
         done.isEmpty &&
@@ -401,6 +407,7 @@ void _maint(XSheet s, ImportPlan p) {
       'years': ?y,
       'km': ?km,
       'done': done,
+      'planned': planned,
       'src': 'xlsx',
       'ord': n,
     });

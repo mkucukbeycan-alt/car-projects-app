@@ -4,6 +4,7 @@ import 'package:garage_money/garage_money.dart' show todayStr;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../edit.dart' show carryOver;
 import '../format.dart';
 import '../models.dart';
 import '../notebook_text.dart';
@@ -13,6 +14,7 @@ import '../store.dart';
 import '../systems.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'jobs.dart' show JobEditor;
 
 Color noteColor(String kind) => switch (kind) {
   'Decision' => PL.blue,
@@ -524,7 +526,7 @@ class WishTab extends StatelessWidget {
     final every = st.wishOf(car.id);
     return Searchable(
       hint: 'Search the wishlist',
-      chips: const ['Must do', 'Nice to have', 'Done', 'Dropped'],
+      chips: const ['Must do', 'Nice to have', 'Planned', 'Done', 'Dropped'],
       builder: (q, chip) {
         final all = [
           for (final w in every)
@@ -532,6 +534,8 @@ class WishTab extends StatelessWidget {
                 switch (chip) {
                   'Must do' => w.status == 'Open' && w.must,
                   'Nice to have' => w.status == 'Open' && !w.must,
+                  'Planned' =>
+                    w.status == 'Planned' || w.status == 'In progress',
                   'Done' => w.status == 'Done',
                   'Dropped' => w.status == 'Dropped',
                   _ => true,
@@ -551,7 +555,10 @@ class WishTab extends StatelessWidget {
     final open = all.where((w) => w.status == 'Open');
     final must = open.where((w) => w.must).toList();
     final nice = open.where((w) => !w.must).toList();
-    final closed = all.where((w) => w.status != 'Open').toList();
+    final planned = all
+        .where((w) => w.status == 'Planned' || w.status == 'In progress')
+        .toList();
+    final closed = all.where((w) => !w.active).toList();
     return ListView(
       padding: const EdgeInsets.only(bottom: 96),
       children: [
@@ -572,6 +579,12 @@ class WishTab extends StatelessWidget {
                 color: PL.blue,
               ),
               Stat(
+                '${every.where((w) => w.status == 'Planned' || w.status == 'In progress').length}',
+                'Planned work',
+                color: PL.yellow,
+                size: 20,
+              ),
+              Stat(
                 '${every.where((w) => w.status == 'Done').length}',
                 'Done',
                 color: PL.green,
@@ -584,6 +597,8 @@ class WishTab extends StatelessWidget {
         for (final w in must) _WishTile(car: car, w: w),
         if (nice.isNotEmpty) const SectionTitle('Nice to have'),
         for (final w in nice) _WishTile(car: car, w: w),
+        if (planned.isNotEmpty) const SectionTitle('Planned work'),
+        for (final w in planned) _WishTile(car: car, w: w),
         if (closed.isNotEmpty) const SectionTitle('Done or dropped'),
         for (final w in closed) _WishTile(car: car, w: w),
         if (all.isEmpty)
@@ -606,7 +621,7 @@ class _WishTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
-    final closed = w.status != 'Open';
+    final closed = !w.active;
     return ListTile(
       onTap: () => openPage(context, WishEditor(car: car, item: w)),
       leading: Checkbox(
@@ -627,7 +642,8 @@ class _WishTile extends StatelessWidget {
         [
           if (w.why.isNotEmpty) w.why,
           if (w.parts.isNotEmpty) 'Parts: ${w.parts}',
-          if (w.status == 'Dropped') 'Dropped',
+          if (w.status != 'Open' && w.status != 'Done') w.status,
+          if (w.job.isNotEmpty) 'Recorded as Work done',
         ].join('\n'),
         maxLines: 3,
         overflow: TextOverflow.ellipsis,
@@ -664,18 +680,22 @@ class _WishEditorState extends State<WishEditor> {
   void _save() {
     if (title.text.trim().isEmpty) return snack(context, 'Name the job.');
     final st = StoreScope.of(context);
-    st.saveWish(widget.car.id, {
-      'title': title.text,
-      'must': must,
-      'why': why.text,
-      'parts': parts.text,
-      'note': note.text,
-      'status': status,
-      'budget': budget,
-      'from': w?.from,
-      'src': w?.src,
-      'ord': w?.ord ?? DateTime.now().millisecondsSinceEpoch,
-    }, id: w?.id);
+    st.saveWish(
+      widget.car.id,
+      carryOver(w?.data, {
+        'title': title.text,
+        'must': must,
+        'why': why.text,
+        'parts': parts.text,
+        'note': note.text,
+        'status': status,
+        'budget': budget,
+        'from': w?.from,
+        'src': w?.src,
+        'ord': w?.ord ?? DateTime.now().millisecondsSinceEpoch,
+      }),
+      id: w?.id,
+    );
     Navigator.pop(context);
   }
 
@@ -748,6 +768,22 @@ class _WishEditorState extends State<WishEditor> {
             ],
             onChanged: (x) => setState(() => budget = x ?? ''),
           ),
+          if (w != null && w!.job.isNotEmpty)
+            if (StoreScope.of(context)
+                    .jobsOf(widget.car.id)
+                    .where((j) => j.id == w!.job)
+                    .firstOrNull
+                case final j?)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.build_circle, color: PL.green),
+                title: Text('Work done: ${j.title}'),
+                subtitle: Text(
+                  j.tarih.isEmpty ? 'Date not known' : fmtD(j.tarih),
+                ),
+                onTap: () =>
+                    openPage(context, JobEditor(car: widget.car, job: j)),
+              ),
           if (w != null && w!.from.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 12),

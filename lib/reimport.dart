@@ -52,7 +52,7 @@ const xlFields = {
     'project',
     'no',
   ],
-  XlKind.maint: ['item', 'group', 'every', 'years', 'km'],
+  XlKind.maint: ['item', 'group', 'every', 'years', 'km', 'planned'],
   XlKind.job: ['tarih', 'title', 'type', 'lines'],
 };
 

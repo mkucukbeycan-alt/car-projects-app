@@ -1,11 +1,14 @@
-// Jobs done on one car (the Yapılanlar sheet): what was done, when, and
-// what it cost, line by line. Lines can point at ledger costs.
+// Work done on one car (the Yapılanlar sheet, and Work done records from the
+// maintenance plan): what was done, when, at what km, which plan items it
+// carried out, and what it cost, line by line. Lines can point at ledger
+// costs. Records are called jobs in the code (Job).
 import 'package:garage_money/garage_money.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../calc.dart';
 import '../edit.dart';
 import '../format.dart';
+import '../hdate.dart';
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
@@ -41,7 +44,7 @@ class JobsTab extends StatelessWidget {
     final costs = st.costsOf(car.id);
     final m = st.money;
     return Searchable(
-      hint: 'Search jobs and what was done',
+      hint: 'Search work done',
       chips: [for (final t in CostType.values) t.label],
       builder: (q, chip) {
         final jobs = [
@@ -88,7 +91,12 @@ class JobsTab extends StatelessWidget {
                         Row(
                           children: [
                             Text(
-                              fmtD(j.tarih),
+                              [
+                                j.tarih.isEmpty
+                                    ? 'Date not known'
+                                    : fmtD(j.tarih),
+                                if (j.km != null) '${nf(j.km)} km',
+                              ].join(' · '),
                               style: const TextStyle(
                                 color: PL.muted,
                                 fontSize: 12,
@@ -98,6 +106,17 @@ class JobsTab extends StatelessWidget {
                             Pill(j.type.label, typeColor(j.type)),
                           ],
                         ),
+                        if (j.maint.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              'Plan: ${[for (final id in j.maint) st.maintOf(car.id).where((m) => m.id == id).firstOrNull?.item ?? '(removed item)'].join(', ')}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: PL.green,
+                              ),
+                            ),
+                          ),
                         const SizedBox(height: 6),
                         for (final l in j.lines)
                           Padding(
@@ -135,9 +154,10 @@ class JobsTab extends StatelessWidget {
             if (jobs.isEmpty)
               Empty(
                 all.isEmpty
-                    ? 'No jobs logged yet. Import a workbook with a Yapılanlar '
-                          'sheet, or add one with the + button.'
-                    : 'No jobs match.',
+                    ? 'No work done recorded yet. Import a workbook with a '
+                          'Yapılanlar sheet, tick an item on the maintenance '
+                          'plan, or add one with the + button.'
+                    : 'Nothing matches.',
               ),
           ],
         );
@@ -179,6 +199,8 @@ class _JobEditorState extends State<JobEditor> {
   late final note = TextEditingController(text: j?.note);
   late String date = j?.tarih ?? todayStr();
   late CostType type = j?.type ?? CostType.maintenance;
+  late final km = TextEditingController(text: j?.km?.toString() ?? '');
+  late List<String> maint = [...?j?.maint];
   late final lines = [
     for (final l in j?.lines ?? const <JobLine>[]) _LineCtl(l),
     if (j == null) _LineCtl(),
@@ -202,9 +224,32 @@ class _JobEditorState extends State<JobEditor> {
         }).toMap(),
       );
     }
+    // Money needs an exact day (DEF-02); a date known only to the month or
+    // year is fine for work with no amounts of its own.
+    if (precisionOf(date) != DatePrecision.day &&
+        out.any((l) => l['tutar'] != null && (l['costIds'] as List).isEmpty)) {
+      return snack(
+        context,
+        'Lines with an amount need an exact day. Pick a day, or link the '
+        'lines to ledger costs.',
+      );
+    }
+    final k = int.tryParse(km.text.replaceAll(RegExp(r'[.,\s]'), ''));
     final st = StoreScope.of(context);
     if (j == null) {
-      st.logChange(widget.car.id, 'Job: ${title.text.trim()}', group: 'Jobs');
+      st.logChange(
+        widget.car.id,
+        'Work done: ${title.text.trim()}',
+        group: 'Jobs',
+      );
+    } else if (j!.tarih != date || j!.km != k) {
+      // Corrections move the due dates of the linked plan items.
+      st.logChange(
+        widget.car.id,
+        'Work done corrected: ${title.text.trim()} '
+        '(${[if (j!.tarih != date) '${j!.tarih} → $date', if (j!.km != k) 'km ${j!.km ?? '–'} → ${k ?? '–'}'].join(', ')})',
+        group: 'Jobs',
+      );
     }
     st.saveDoc(
       st.jobsRef(widget.car.id),
@@ -213,6 +258,8 @@ class _JobEditorState extends State<JobEditor> {
         'title': title.text,
         'type': type.key,
         'lines': out,
+        'maint': maint,
+        'km': k,
         'note': note.text,
         'src': j?.src,
         'ord': j?.ord ?? DateTime.now().millisecondsSinceEpoch,
@@ -226,6 +273,7 @@ class _JobEditorState extends State<JobEditor> {
   void dispose() {
     title.dispose();
     note.dispose();
+    km.dispose();
     for (final x in lines) {
       x.dispose();
     }
@@ -237,7 +285,7 @@ class _JobEditorState extends State<JobEditor> {
     final st = StoreScope.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: Text(j == null ? 'Add job' : 'Job'),
+        title: Text(j == null ? 'Add work done' : 'Work done'),
         actions: [
           if (j != null)
             IconButton(
@@ -263,9 +311,9 @@ class _JobEditorState extends State<JobEditor> {
             children: [
               OutlinedButton.icon(
                 icon: const Icon(Icons.event),
-                label: Text(fmtD(date)),
+                label: Text(date.isEmpty ? 'Date not known' : fmtD(date)),
                 onPressed: () async {
-                  final p = await pickDate(context, date);
+                  final p = await pickHistDate(context, date);
                   if (p != null) setState(() => date = p);
                 },
               ),
@@ -286,6 +334,47 @@ class _JobEditorState extends State<JobEditor> {
                   onSelectionChanged: (v) => setState(() => type = v.first),
                 ),
               ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          tf(km, 'Km at the time (optional)', kb: TextInputType.number),
+          SectionTitle(
+            'Maintenance plan items done',
+            trailing: TextButton.icon(
+              icon: const Icon(Icons.add_link),
+              label: const Text('Link'),
+              onPressed: () async {
+                final add = await _pickMaint(
+                  context,
+                  st.maintOf(widget.car.id),
+                  maint,
+                );
+                if (add != null) setState(() => maint = [...maint, add]);
+              },
+            ),
+          ),
+          if (maint.isEmpty)
+            const Text(
+              'None linked. Linking an item records it as done on this '
+              'date and km, and moves its next due date.',
+              style: TextStyle(color: PL.muted, fontSize: 12),
+            ),
+          Wrap(
+            spacing: 6,
+            children: [
+              for (final id in maint)
+                InputChip(
+                  label: Text(
+                    st
+                            .maintOf(widget.car.id)
+                            .where((m) => m.id == id)
+                            .firstOrNull
+                            ?.item ??
+                        '(removed item)',
+                  ),
+                  onDeleted: () =>
+                      setState(() => maint = [...maint]..remove(id)),
+                ),
             ],
           ),
           SectionTitle(
@@ -351,3 +440,26 @@ class _JobEditorState extends State<JobEditor> {
     );
   }
 }
+
+Future<String?> _pickMaint(
+  BuildContext context,
+  List<MaintItem> items,
+  List<String> have,
+) => showDialog<String>(
+  context: context,
+  builder: (d) => SimpleDialog(
+    title: const Text('Which maintenance item?'),
+    children: [
+      for (final m in items.where((m) => !have.contains(m.id)))
+        SimpleDialogOption(
+          onPressed: () => Navigator.pop(d, m.id),
+          child: Text([m.item, if (m.group.isNotEmpty) m.group].join(' · ')),
+        ),
+      if (items.isEmpty)
+        const Padding(
+          padding: EdgeInsets.all(16),
+          child: Text('This car has no maintenance plan yet.'),
+        ),
+    ],
+  ),
+);
