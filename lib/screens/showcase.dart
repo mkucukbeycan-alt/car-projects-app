@@ -3,6 +3,7 @@
 // pictures and the work, never costs, invoices or private notes.
 import 'package:material_ui/material_ui.dart';
 
+import '../brand.dart';
 import '../format.dart';
 import '../models.dart';
 import '../net_photo.dart';
@@ -95,7 +96,15 @@ class ShowcasePage extends StatelessWidget {
       ..sort((a, b) => b.tarih.compareTo(a.tarih));
     return Scaffold(
       appBar: AppBar(
-        title: Text(presentation ? title : 'Before & after'),
+        title: presentation
+            ? Row(
+                children: [
+                  const BrandIcon(size: 28),
+                  const SizedBox(width: 10),
+                  Flexible(child: Text(title)),
+                ],
+              )
+            : const Text('Before & after'),
         actions: [
           if (!presentation)
             TextButton.icon(
@@ -115,6 +124,8 @@ class ShowcasePage extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 40),
             children: [
               if (presentation) ...[
+                const Center(child: SizedBox(height: 110, child: BrandLogo())),
+                const SizedBox(height: 8),
                 Text(
                   car.name.isEmpty ? title : car.name,
                   style: PL.display(30),

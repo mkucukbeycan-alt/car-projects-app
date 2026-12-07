@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../bay_picture.dart';
+import '../brand.dart';
 import '../format.dart';
 import '../logos.dart';
 import '../models.dart';
@@ -138,31 +139,16 @@ class WorkshopWall extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text.rich(
-                          TextSpan(
-                            children: [
-                              TextSpan(text: "MK'S ", style: PL.display(32)),
-                              TextSpan(
-                                text: 'GARAGE',
-                                style: PL.display(32, color: GC.red),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        const Text(
-                          'PRIVATE WORKSHOP',
-                          style: TextStyle(
-                            color: GC.meta,
-                            fontSize: 11,
-                            letterSpacing: 3,
-                          ),
-                        ),
-                      ],
+                  // The official logo, edges faded into the wall.
+                  Flexible(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: SizedBox(
+                        height: MediaQuery.sizeOf(context).width >= 700
+                            ? 132
+                            : 96,
+                        child: const BrandLogo(),
+                      ),
                     ),
                   ),
                   Column(
