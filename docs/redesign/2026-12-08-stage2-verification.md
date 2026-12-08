@@ -112,4 +112,4 @@ counted against the shelf.
   monthly until it is unlinked. Data checks lists a shelf item whose garage
   cost is gone. Garage costs are not Excel-owned, so no link guard applies.
 
-Tests: test/garage_shelf_cost_test.dart (3). Full suite 367 pass.
+Tests: test/garage_shelf_cost_test.dart (3). Full suite 368 pass.
