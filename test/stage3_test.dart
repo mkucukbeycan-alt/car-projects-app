@@ -521,6 +521,29 @@ void main() {
   });
 
   group('Parts in Work done (R4) and garage-cost parts', () {
+    test('car sold: spare parts move to the workshop, cost stays', () async {
+      final (db, st) = await garage();
+      await col(db, 'inventory').doc('v8').set({
+        'name': 'V8 engine',
+        'state': 'In stock',
+        'carId': 'm',
+        'costCar': 'm',
+        'cost': 'v8buy',
+        'unitCost': 3000.0,
+        'pb': 'USD',
+        'createdAt': '2026-01-01',
+      });
+      await settleDown();
+      await st.moveSparesToWorkshop([st.item('v8')!], '2027-05-01');
+      await settleDown();
+      final v8 = await item(db, 'v8');
+      expect(v8.carId, '');
+      expect(v8.state, 'In stock');
+      expect(v8.costCar, 'm');
+      expect(v8.cost, 'v8buy');
+      expect(v8.history.last['tarih'] ?? v8.history.last['date'], isNotNull);
+    });
+
     test('Taken off lists parts by name, position underneath', () async {
       final (_, st) = await garage();
       final a = await st.saveJobAllocated(

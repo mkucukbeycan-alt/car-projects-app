@@ -96,7 +96,7 @@ class _CarEditorState extends State<CarEditor> {
   static String _pct(double v) =>
       (v * 100).toStringAsFixed(2).replaceAll(RegExp(r'\.?0+$'), '');
 
-  void _save() {
+  Future<void> _save() async {
     final st = StoreScope.of(context);
     final f = parseNum(faiz.text), s = parseNum(stopaj.text);
     final price = parseAmt(salePrice.text);
@@ -108,6 +108,19 @@ class _CarEditorState extends State<CarEditor> {
       return snack(context, 'Give the car a name.');
     }
     final sold = status == CarStatus.sold;
+    // Becoming Sold: its spare parts may stay in the garage (owner
+    // 2026-12-08). Asked per part; only their place changes.
+    final spares = c == null || c!.status == CarStatus.sold || !sold
+        ? const <Item>[]
+        : [
+            for (final i in st.itemsOf(c!.id))
+              if (!i.fitted && i.state != 'Sold') i,
+          ];
+    List<Item>? move;
+    if (spares.isNotEmpty) {
+      move = await _askSpares(spares);
+      if (move == null || !mounted) return;
+    }
     st.saveCar(
       {
         'name': name.text,
@@ -143,7 +156,60 @@ class _CarEditorState extends State<CarEditor> {
       id: _id(st),
       isNew: c == null,
     );
+    if (move != null && move.isNotEmpty) {
+      st.moveSparesToWorkshop(move, saleDate.isEmpty ? todayStr() : saleDate);
+    }
     Navigator.pop(context);
+  }
+
+  /// Which spare parts of the car being sold stay in the garage. Null when
+  /// cancelled (nothing is saved).
+  Future<List<Item>?> _askSpares(List<Item> spares) {
+    final keep = {for (final i in spares) i.id};
+    return showDialog<List<Item>>(
+      context: context,
+      builder: (d) => StatefulBuilder(
+        builder: (d, set) => AlertDialog(
+          title: const Text('Spare parts of this car'),
+          content: SizedBox(
+            width: 420,
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                const Text(
+                  'Ticked parts stay in the garage: they move to the '
+                  'workshop. Their purchase stays in this car\'s costs.',
+                  style: TextStyle(fontSize: 13),
+                ),
+                for (final i in spares)
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: keep.contains(i.id),
+                    title: Text(i.name),
+                    subtitle: Text(i.state),
+                    onChanged: (v) => set(
+                      () => v == true ? keep.add(i.id) : keep.remove(i.id),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(d),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(d, [
+                for (final i in spares)
+                  if (keep.contains(i.id)) i,
+              ]),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _delete() async {

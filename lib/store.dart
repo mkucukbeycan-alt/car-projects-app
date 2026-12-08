@@ -2232,6 +2232,33 @@ class Store extends ChangeNotifier {
     return s;
   }
 
+  /// Moves spare parts [list] of a car being sold to the workshop (owner
+  /// 2026-12-08: the V8 stays in the garage when the Mustang goes). Only
+  /// where they are changes; their purchase stays with the car. Each part
+  /// gets a dated history event.
+  Future<SyncState> moveSparesToWorkshop(List<Item> list, String date) {
+    final s = _commit([
+      for (final i in list)
+        (b) => b.update(itemsRef.doc(i.id), {
+          'carId': '',
+          'slot': '',
+          'history': FieldValue.arrayUnion(
+            handEvents(i, act: 'state', date: date, state: i.state, car: ''),
+          ),
+        }),
+    ], what: 'Moving spare parts to the workshop');
+    for (final car in {for (final i in list) i.carId}) {
+      if (car.isEmpty) continue;
+      logChange(
+        car,
+        'Sold: ${list.where((i) => i.carId == car).length} spare part(s) '
+        'moved to the workshop',
+        group: 'Inventory',
+      );
+    }
+    return s;
+  }
+
   /// Copies spare parts of the old list into the inventory with the same
   /// ids (ADR-1). The old records are not changed. Logged, with what each
   /// copy looked like, so an undo can tell later changes (audit ARC-07).
