@@ -736,6 +736,7 @@ const garageCostKinds = [
   'Utilities',
   'Insurance',
   'Security',
+  'Parts',
   'Tools',
   'Consumables',
   'Other',

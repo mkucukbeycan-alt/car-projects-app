@@ -710,6 +710,9 @@ class _GarageCostEditorState extends State<GarageCostEditor> {
     text: c?.item ?? (widget.forShelf == 'shelf' ? '' : widget.forShelf),
   );
   late bool toShelf = false;
+  // Stage 3 follow-up (V-29): a garage purchase of parts makes its parts
+  // right after saving, without reopening it.
+  late bool toParts = false;
   late final amount = TextEditingController(
     text: c == null ? '' : amountText(c!.tutar, c!.tutarF),
   );
@@ -734,7 +737,7 @@ class _GarageCostEditorState extends State<GarageCostEditor> {
     final st = StoreScope.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: Text(c == null ? 'Add garage cost' : 'Garage cost'),
+        title: Text(c == null ? 'Garage purchase or cost' : 'Garage cost'),
         actions: [
           if (c != null)
             IconButton(
@@ -816,6 +819,20 @@ class _GarageCostEditorState extends State<GarageCostEditor> {
               if (widget.forShelf.isNotEmpty) {
                 return Navigator.pop(context, id);
               }
+              if (c == null && toParts && !monthly) {
+                await createPartsFromPurchase(
+                  context,
+                  garageLedger,
+                  Cost(id, {
+                    'item': item.text,
+                    'tutar': a.v,
+                    'pb': pb,
+                    'tarih': date,
+                  }),
+                );
+                if (context.mounted) Navigator.pop(context);
+                return;
+              }
               if (c == null && toShelf) {
                 // The shelf item takes this page's place.
                 Navigator.of(context).pushReplacement(
@@ -844,7 +861,17 @@ class _GarageCostEditorState extends State<GarageCostEditor> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          ChoiceRow(garageCostKinds, kind, (v) => setState(() => kind = v)),
+          ChoiceRow(
+            garageCostKinds,
+            kind,
+            (v) => setState(() {
+              kind = v;
+              if (c == null && widget.forShelf.isEmpty) {
+                toParts = v == 'Parts';
+                if (toParts) toShelf = false;
+              }
+            }),
+          ),
           tf(item, 'Description (optional)'),
           Row(
             children: [
@@ -916,7 +943,24 @@ class _GarageCostEditorState extends State<GarageCostEditor> {
                 'cost',
               ),
               value: toShelf,
-              onChanged: (v) => setState(() => toShelf = v),
+              onChanged: (v) => setState(() {
+                toShelf = v;
+                if (v) toParts = false;
+              }),
+            ),
+          if (c == null && widget.forShelf.isEmpty && !monthly)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Make parts from it'),
+              subtitle: const Text(
+                'Parts for any car: they wait in Parts with their price; '
+                'fitting one moves its share to that car',
+              ),
+              value: toParts,
+              onChanged: (v) => setState(() {
+                toParts = v;
+                if (v) toShelf = false;
+              }),
             ),
           // Stage 3: parts not bought for one car stay a garage cost; a
           // piece fitted in a Work done moves only its share to that car.
