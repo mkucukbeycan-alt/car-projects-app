@@ -136,3 +136,13 @@ Owner: asked per part at sale, with three choices. Examples: the Mustang's V8 ke
   - The original purchase stays linked: it is not listed as unlinked, and it can't be deleted while the part exists (`outgoingLinks` item `xfer`).
 - **Fix found on the way:** the garage cost editor rewrote the whole document. That dropped `alloc`/`allocRev` (the Stage 3 conflict point) and would have dropped `from`. It now merges, and emptied fields are still removed (`Store.saveGarageCost`).
 - Test: `car sold: per part, with the car / stays / cost moves`. 424 tests pass.
+
+## v0.25.8 (UAT V-29: taking off a part fitted later)
+
+- **Finding.** On the strut Work done, Mehmet took off "Porsche Strut Mount Kit #1", one of the new kits, which was fitted in another record. After saving, the part still showed as Fitted.
+- **Why.** The removal is dated on the Work done's day, which is earlier than the kit's fitted event. A back-dated event goes into history only and never changes the current state (board doc 35). So the save changed nothing visible.
+- **Change.** The Taken off list now shows when each part was fitted ("fitted 08.12.2026").
+  - A part fitted after the Work done's day is refused, with the reason.
+  - A part fitted on the same day asks for confirmation; it may be the new part.
+  - Both messages point to Add “…” for an old part that has no record.
+- Helper `fittedOn` in lib/part_history.dart. 425 tests pass.

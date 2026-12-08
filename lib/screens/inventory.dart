@@ -691,6 +691,10 @@ Future<Object?> pickPositionOrName(
           [
             if (o.item == null) 'no part recorded here',
             if (o.pos != null) o.pos!.name else 'not at a build position',
+            // When it went on: a part fitted days ago is rarely the one
+            // that came off (UAT V-29).
+            if (o.item != null && fittedOn(o.item!).isNotEmpty)
+              'fitted ${fmtD(fittedOn(o.item!))}',
           ].join(' · '),
         ),
         onTap: () => Navigator.pop(d, o),

@@ -623,6 +623,18 @@ void main() {
       );
     });
 
+    test('fittedOn: the day a part last went on', () async {
+      final (_, st) = await garage();
+      expect(fittedOn(st.item('fog1')!), '');
+      final a = await st.saveJobAllocated(
+        'p',
+        job('Fog lights to LED', '2026-05-10', [fit('p1', 'fog1', 'fogL')]),
+      );
+      expect(a.ok, isTrue, reason: a.message);
+      await settleDown();
+      expect(fittedOn(st.item('fog1')!), '2026-05-10');
+    });
+
     test('Taken off lists parts by name, position underneath', () async {
       final (_, st) = await garage();
       final a = await st.saveJobAllocated(
