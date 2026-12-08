@@ -108,3 +108,45 @@ Derived, not stored:
 4. R7 with the Stage 2 subjects. R8: merging and splitting jobs.
 
 Each step: tests, an emulator scenario, owner UAT, then the next step.
+
+## Board response (doc 33, 2026-12-08) and reconciled roadmap
+
+The board's joint response ([33](../audits/2026-12-07-v0.18.0/33-board-records-relationships-response.md)) accepts R1–R8 as roadmap input. It authorises no implementation. Its clarifications become acceptance criteria. How each will be met:
+
+| Board clarification | How it is met |
+|---|---|
+| Shares never exceed the cost, even with two devices; rounding must not block | Shares are written in a transaction that rereads every job's share of that cost from the server. Tolerance is 0.01 in the cost's currency. |
+| Allocation in the original currency and amount, at the purchase date | A share is stored in the cost's own currency. Conversion uses the cost's date, as `jobTotal` does today. |
+| Financial allocation ≠ technical association | Only job line shares carry money. `for[]`, `ctx[]`, subjects and note `costs[]` are references without amounts. |
+| Investigation totals: dedupe by `costId` is not enough | Total = the sum of the distinct (job, cost) shares of its attempts, plus the costs linked directly to the question that no attempt already uses. |
+| A line that is real expenditure but has no ledger record | "Record as a cost" on the line creates the ledger cost from the line's text, amount, currency and the job's date, and links it. Descriptive lines need nothing. |
+| History append-only, with corrections | A correction is a new event that points to the event it corrects. Nothing is deleted. Undo of a job save adds a reversal. |
+| Retrospective entry must not overwrite a newer state | Events carry the work date. The current state and slot come from the latest **dated** event, never from the latest entered one. A back-dated event is added to history only. |
+| Removed factory parts without inventing a purchase | Item with an empty purchase link and no price (already allowed). Created from the build-sheet position. |
+| Failed attempts stay valid | A job's validity never depends on the question's status. Closing or dropping a question keeps its attempts and links. |
+| `followUp` cycles | Self-links are refused, and so are chains that return to the start (same walk as `canNest`). |
+| Grouping ≠ merging | Grouping is via question, subject or package (`for[]`). Merge only for duplicates of the same job. Split keeps dates, shares and fit events, and checks for orphaned shares. |
+| Photos independently valid | Unchanged: every photo field stays optional. |
+
+**Reconciled stages** (one sequence, replacing the separate R-step order above):
+
+| Stage | Contents |
+|---|---|
+| 2 | DB-1 need levels, DB-3 timing, privacy filter (`lib/privacy.dart`), **R3** (expenses linked by hand, shares, "Record as a cost", "Purchases not linked" counting job links) |
+| 3 | DB-2 parts readiness, **R4 + R5** (parts in Work done, part history) |
+| 4a | **R1, R2, R6**: questions with attempts, follow-ups, question costs |
+| 4b | DB-4 subjects and knowledge fields, **R7** photo context and subjects, **R8** merge and split |
+
+**Workflow acceptance scenarios** (end-to-end tests, then owner UAT). Each checks that a title and a date are still enough to save:
+
+| Scenario | Stage |
+|---|---|
+| Front struts: purchases in USD, EUR and TL on different dates, one job on 1 Sep 2026 | 2 |
+| AOS: parts bought this year, job next year | 3 |
+| Halogen fog lights: removed, stored, refitted | 3 |
+| Morimoto side markers: follow-up job with the resistors | 4a |
+| Charging fault: three attempts, one question, no double counting | 4a |
+| Dashboard colour: opportunistic job linked to the open plan item | 2 (plan link exists) / 4b (subject) |
+| Engine casting photos: captured unclassified, tagged and linked later | 4b |
+
+Stage 1 is unchanged. Stage 2 starts only after owner V-27 acceptance and Mehmet's go.
