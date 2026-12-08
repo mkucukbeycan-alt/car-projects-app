@@ -216,3 +216,9 @@ List<Map<String, dynamic>> handEvents(
     'by': 'hand',
   },
 ];
+
+/// The day [i] was last fitted, from its history ('' when unknown).
+String fittedOn(Item i) {
+  final f = effectiveEvents(i.history).where((x) => x.act == 'fitted');
+  return f.isEmpty ? '' : f.last.date;
+}

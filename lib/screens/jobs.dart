@@ -12,6 +12,7 @@ import '../format.dart';
 import '../hdate.dart';
 import '../job_parts.dart';
 import '../models.dart';
+import '../part_history.dart' show fittedOn, periodStart;
 import '../store.dart';
 import '../shelf.dart';
 import '../theme.dart';
@@ -569,6 +570,34 @@ class _JobEditorState extends State<JobEditor> {
     // The recorded piece, if one was picked; else a record is made on
     // save (no purchase, no price) unless it is thrown away.
     final on = [if (pick?.item case final i?) i.id];
+    // Fitted after this Work done's day: it cannot have come off then, and
+    // the save would only add history (a back-dated event never changes
+    // the current state). Fitted the same day: most likely the new part
+    // (UAT V-29, strut mount kit).
+    if (pick?.item case final i?) {
+      final f = fittedOn(i);
+      final c = f.isEmpty ? -1 : periodStart(f).compareTo(periodStart(date));
+      if (c > 0) {
+        snack(
+          context,
+          '${i.name} was fitted on ${fmtD(f)}, after this Work done '
+          '(${fmtD(date)}), so it cannot have come off then. If the old '
+          'part has no record, use Add “…” at the bottom of the list.',
+        );
+        return;
+      }
+      if (c == 0 &&
+          !await confirm(
+            context,
+            'Take off ${i.name}?',
+            'It was fitted on ${fmtD(f)}, the same day as this Work done: '
+                'it may be the new part. If the old part has no record of '
+                'its own, cancel and use Add “…” at the bottom of the list.',
+          )) {
+        return;
+      }
+      if (!context.mounted) return;
+    }
     final fate = await showDialog<String>(
       context: context,
       builder: (d) => SimpleDialog(
