@@ -169,3 +169,28 @@ Map<String, double> garageUsedByCost(
   });
   return out;
 }
+
+/// Part costs moved from car [car] to the garage when it was sold, as
+/// negative ledger-like costs for the car's totals only (never saved):
+/// dated and typed like the purchase, so the car's spending drops by the
+/// part's share exactly (owner 2026-12-08).
+List<Cost> movedOutOf(
+  String car,
+  Iterable<GarageCost> gcosts,
+  Iterable<Cost> costs,
+) {
+  final byId = {for (final c in costs) c.id: c};
+  return [
+    for (final g in gcosts)
+      if (g.fromCar == car && g.tutar != null)
+        Cost('moved:${g.id}', {
+          'item': 'Moved to the garage: ${g.item}',
+          'tutar': -g.tutar!,
+          'pb': g.pb,
+          'tarih': g.tarih,
+          'type': byId['${g.from['cost']}']?.type.key,
+          'project': byId['${g.from['cost']}']?.project ?? '',
+          'inv': 'none',
+        }),
+  ];
+}

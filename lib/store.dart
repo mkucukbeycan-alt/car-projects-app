@@ -156,6 +156,22 @@ class Store extends ChangeNotifier {
     return ref.id;
   }
 
+  /// Saves a garage cost from its editor. An existing one is merged, so
+  /// fields the editor does not show (alloc/allocRev, `from`) are kept.
+  String saveGarageCost(Map<String, dynamic> data, {String? id}) {
+    if (id == null) return saveDoc(gcostsRef, data);
+    // Emptied fields are removed, as a full save would.
+    final kept = clean(data);
+    gcostsRef
+        .doc(id)
+        .set({
+          for (final k in data.keys)
+            k: kept.containsKey(k) ? kept[k] : FieldValue.delete(),
+        }, SetOptions(merge: true))
+        .catchError(_onError);
+    return id;
+  }
+
   /// Changes only the given fields of a photo (BD-03): a field not named
   /// here, such as a presentation choice made on another device, is never
   /// overwritten by an older copy of the photo.
@@ -2257,6 +2273,86 @@ class Store extends ChangeNotifier {
       );
     }
     return s;
+  }
+
+  /// What happens to each spare part of car [car] when it is sold (owner
+  /// 2026-12-08, asked per part): [withCar] go with the car to the new
+  /// owner (state Sold); [moveCost] stay in the garage and their purchase
+  /// share moves to the garage: a garage cost of kind Parts dated like the
+  /// purchase, marked `from`, which the car's totals take off again. The
+  /// purchase itself stays in the car's ledger as it was paid. Parts
+  /// without a known purchase share only move. One batch, logged without
+  /// amounts.
+  Future<SyncState> sellSpares(
+    Car car, {
+    List<Item> withCar = const [],
+    List<Item> stay = const [],
+    List<Item> moveCost = const [],
+    required String date,
+  }) {
+    final writes = <void Function(WriteBatch)>[];
+    for (final i in withCar) {
+      writes.add(
+        (b) => b.update(itemsRef.doc(i.id), {
+          'state': 'Sold',
+          'slot': '',
+          'history': FieldValue.arrayUnion(
+            handEvents(i, act: 'state', date: date, state: 'Sold', car: car.id),
+          ),
+        }),
+      );
+    }
+    final purchases = {for (final c in costsOf(car.id)) c.id: c};
+    var moved = 0;
+    for (final i in [...stay, ...moveCost]) {
+      final buy = purchases[i.cost];
+      final share = i.unitCost;
+      final toGarage =
+          moveCost.contains(i) &&
+          i.costCar == car.id &&
+          buy != null &&
+          share != null &&
+          share > 0;
+      final gid = toGarage ? gcostsRef.doc().id : '';
+      if (toGarage) {
+        moved++;
+        writes.add(
+          (b) => b.set(gcostsRef.doc(gid), {
+            'item': '${i.name} (from ${car.title})',
+            'kind': 'Parts',
+            'tutar': share,
+            'pb': i.pb.isEmpty ? buy.pb : i.pb,
+            'tarih': buy.tarih,
+            'until': '',
+            'note': 'Moved from ${car.title} when it was sold ($date).',
+            'from': {'car': car.id, 'cost': buy.id, 'item': i.id, 'date': date},
+          }),
+        );
+      }
+      writes.add(
+        (b) => b.update(itemsRef.doc(i.id), {
+          'carId': '',
+          'slot': '',
+          if (toGarage) ...{
+            'costCar': garageLedger,
+            'cost': gid,
+            'xfer': {'car': car.id, 'cost': buy.id, 'date': date},
+          },
+          'history': FieldValue.arrayUnion(
+            handEvents(i, act: 'state', date: date, state: i.state, car: ''),
+          ),
+        }),
+      );
+    }
+    final st = _commit(writes, what: 'Spare parts of ${car.title}');
+    logChange(
+      car.id,
+      'Sold: ${withCar.length} spare part(s) went with the car, '
+      '${stay.length + moveCost.length} stayed in the garage'
+      '${moved > 0 ? ' ($moved with their cost moved to the garage)' : ''}',
+      group: 'Inventory',
+    );
+    return st;
   }
 
   /// Copies spare parts of the old list into the inventory with the same

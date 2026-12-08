@@ -121,3 +121,18 @@ Stage 4a (R1 Job `for[]`, R2 `followUp`, R6 Note `costs[]`) and 4b (DB-4 subject
   - Their purchase stays on the car's ledger.
   - Cancel saves nothing.
 - Step 2 (money moving to the garage per part at sale) is proposed and waits for the owner's go.
+
+## v0.25.7 (selling a car: per-part choice, cost can move to the garage)
+
+Owner: asked per part at sale, with three choices. Examples: the Mustang's V8 kept for a later build; a second set of tyres given to the new owner.
+
+- **Goes with the car:** the part's state becomes Sold and it keeps the car. Its cost stays in the car's history.
+- **Stays, cost stays with this car:** the part moves to the workshop. Its purchase stays with the car (v0.25.6 behaviour).
+- **Stays, cost moves to garage:** offered only for parts with a known share of this car's purchase. Parts that came with the car have no cost to move.
+  - A garage cost of kind Parts is created. It holds the part's share, dated and in the currency of the purchase, and is marked `from {car, cost, item, date}`.
+  - The part's `costCar`/`cost` then point to that garage cost, and `xfer {car, cost, date}` records where it came from.
+  - The car's purchase stays in its ledger as paid. The car's totals add a negative line "Moved to the garage: …" of the same date, type and project (`movedOutOf`), so its spending drops by exactly that share; interest stops at the sale date as before.
+  - A later car that fits the part takes the share from the garage, as with any garage-cost part.
+  - The original purchase stays linked: it is not listed as unlinked, and it can't be deleted while the part exists (`outgoingLinks` item `xfer`).
+- **Fix found on the way:** the garage cost editor rewrote the whole document. That dropped `alloc`/`allocRev` (the Stage 3 conflict point) and would have dropped `from`. It now merges, and emptied fields are still removed (`Store.saveGarageCost`).
+- Test: `car sold: per part, with the car / stays / cost moves`. 424 tests pass.

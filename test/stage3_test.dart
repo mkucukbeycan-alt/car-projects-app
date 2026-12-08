@@ -7,7 +7,9 @@ import 'dart:math';
 import 'package:carprojects/allocation.dart';
 import 'package:carprojects/edit.dart';
 import 'package:carprojects/integrity.dart';
+import 'package:carprojects/inventory.dart' show unlinkedPurchases;
 import 'package:carprojects/protect.dart';
+import 'package:carprojects/reimport.dart' show XlKind, refKey;
 import 'package:carprojects/screens/inventory.dart'
     show ItemPage, takeOffChoices;
 import 'package:carprojects/screens/jobs.dart' show JobEditor;
@@ -542,6 +544,83 @@ void main() {
       expect(v8.costCar, 'm');
       expect(v8.cost, 'v8buy');
       expect(v8.history.last['tarih'] ?? v8.history.last['date'], isNotNull);
+    });
+
+    test('car sold: per part, with the car / stays / cost moves', () async {
+      final (db, st) = await garage();
+      await carDoc(db, 'm').collection('costs').doc('v8buy').set({
+        'item': 'V8 engine and parts',
+        'tutar': 3500.0,
+        'pb': 'USD',
+        'tarih': '2026-01-10',
+        'type': 'restoration',
+        'project': 'V8',
+        'inv': 'parts',
+      });
+      for (final (id, name, u) in [
+        ('v8', 'V8 engine', 3000.0),
+        ('hd', 'Headers', 500.0),
+        ('v6p', 'V6 water pump', null),
+      ]) {
+        await col(db, 'inventory').doc(id).set({
+          'name': name,
+          'state': 'In stock',
+          'carId': 'm',
+          if (u != null) ...{
+            'costCar': 'm',
+            'cost': 'v8buy',
+            'unitCost': u,
+            'pb': 'USD',
+          },
+          'createdAt': '2026-01-10',
+        });
+      }
+      await settleDown();
+      final car = st.car('m')!;
+      await st.sellSpares(
+        car,
+        withCar: [st.item('hd')!],
+        stay: [st.item('v6p')!],
+        moveCost: [st.item('v8')!],
+        date: '2027-05-01',
+      );
+      await settleDown();
+      final hd = await item(db, 'hd');
+      expect(hd.state, 'Sold');
+      expect(hd.carId, 'm');
+      final v6p = await item(db, 'v6p');
+      expect(v6p.carId, '');
+      expect(v6p.cost, '');
+      final v8 = await item(db, 'v8');
+      expect(v8.carId, '');
+      expect(v8.costCar, garageLedger);
+      expect(v8.xfer['car'], 'm');
+      final g = st.gcosts.singleWhere((g) => g.fromCar == 'm');
+      expect(g.tutar, 3000.0);
+      expect(g.tarih, '2026-01-10');
+      expect(g.kind, 'Parts');
+      // The car's totals take the share off again, typed like the purchase.
+      final out = movedOutOf('m', st.gcosts, st.costsOf('m'));
+      expect(out.single.tutar, -3000.0);
+      expect(out.single.type, CostType.restoration);
+      expect(out.single.project, 'V8');
+      // The purchase is still linked (not "unlinked"), and protected.
+      expect(unlinkedPurchases({'m': st.costsOf('m')}, st.items), isEmpty);
+      expect(
+        outgoingLinks('item', '', v8.toMap()).keys,
+        contains(refKey(XlKind.cost, 'm', 'v8buy')),
+      );
+      // A later car fitting it takes the whole share from the garage.
+      final a = await st.saveJobAllocated(
+        'p',
+        job('V8 swap', '2027-06-01', [fit('p1', 'v8', 'strutFL')]),
+      );
+      expect(a.ok, isTrue, reason: a.message);
+      await settleDown();
+      expect(
+        cents(garageUsedByCost(st.shelf, st.jobsByCar, st.gcosts)[g.id] ?? 0),
+        3000.0,
+      );
     });
 
     test('Taken off lists parts by name, position underneath', () async {
