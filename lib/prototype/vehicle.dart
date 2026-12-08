@@ -99,7 +99,15 @@ class VehiclePage extends StatelessWidget {
         children: [
           _Header(vehicle: vehicle, compact: section != Section.home),
           if (!wide)
-            _SectionStrip(current: section, onTap: (s) => _open(context, s)),
+            sectionPicker
+                ? _SectionPickerBar(
+                    current: section,
+                    onTap: (s) => _open(context, s),
+                  )
+                : _SectionStrip(
+                    current: section,
+                    onTap: (s) => _open(context, s),
+                  ),
           Expanded(
             child: wide
                 ? Row(
@@ -201,6 +209,122 @@ class _Header extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Which phone section navigation is shown: the scrolling strip (false) or
+/// the compact picker (true, opened with `?nav=picker`). For review only.
+bool sectionPicker = false;
+
+/// Phone alternative (board, 2026-12-08): one row with the current section,
+/// a Home shortcut and "All sections", which opens a sheet with all nine as
+/// a 3 × 3 grid, so Parts, Photos and Documents are never off screen.
+class _SectionPickerBar extends StatelessWidget {
+  final Section current;
+  final ValueChanged<Section> onTap;
+  const _SectionPickerBar({required this.current, required this.onTap});
+
+  Future<void> _sheet(BuildContext context) async {
+    final s = await showModalBottomSheet<Section>(
+      context: context,
+      backgroundColor: PL.surface2,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+          child: GridView.count(
+            crossAxisCount: 3,
+            shrinkWrap: true,
+            mainAxisSpacing: 8,
+            crossAxisSpacing: 8,
+            childAspectRatio: 1.25,
+            children: [
+              for (final x in Section.values)
+                InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => Navigator.of(c).pop(x),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: x == current ? PL.red : PL.border,
+                        width: x == current ? 2 : 1,
+                      ),
+                    ),
+                    alignment: Alignment.center,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          x.icon,
+                          size: 26,
+                          color: x == current ? PL.text : PL.muted,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          x.label,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: x == current ? PL.text : PL.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (s != null) onTap(s);
+  }
+
+  @override
+  Widget build(BuildContext context) => Container(
+    height: 48,
+    padding: const EdgeInsets.symmetric(horizontal: 8),
+    decoration: const BoxDecoration(
+      border: Border(bottom: BorderSide(color: PL.border)),
+    ),
+    child: Row(
+      children: [
+        Expanded(
+          child: InkWell(
+            onTap: () => _sheet(context),
+            child: Row(
+              children: [
+                Icon(current.icon, size: 20, color: PL.text),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    current.label,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const Icon(Icons.arrow_drop_down, color: PL.muted),
+              ],
+            ),
+          ),
+        ),
+        if (current != Section.home)
+          TextButton.icon(
+            onPressed: () => onTap(Section.home),
+            icon: const Icon(Icons.dashboard_outlined, size: 18),
+            label: const Text('Home'),
+          ),
+        TextButton.icon(
+          onPressed: () => _sheet(context),
+          icon: const Icon(Icons.apps, size: 18),
+          label: const Text('All sections'),
+        ),
+      ],
+    ),
+  );
 }
 
 /// Phone: the sections as one scrolling strip under the header.

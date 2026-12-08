@@ -52,7 +52,11 @@ MaterialPageRoute<void> _route(String name) => MaterialPageRoute(
 
 /// The page for a prototype path.
 Widget pageFor(String name) {
-  final p = Uri.parse(name).pathSegments;
+  final u = Uri.parse(name);
+  final p = u.pathSegments;
+  if (u.queryParameters['nav'] != null) {
+    sectionPicker = u.queryParameters['nav'] == 'picker';
+  }
   if (p.isEmpty) return const GarageHome();
   switch (p[0]) {
     case 'search':
