@@ -4,7 +4,7 @@ import 'package:garage_money/garage_money.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../edit.dart';
-import '../inventory.dart' show shelfKindOf, sparesNotCopied;
+import '../inventory.dart' show shelfKindOf, sparesNotCopied, itemGroupKey;
 import 'inventory.dart';
 import '../format.dart';
 import '../models.dart';
@@ -604,7 +604,7 @@ class _CostsTab extends StatelessWidget {
     final t = garageTotals(
       st.gcosts,
       m,
-      charged: chargesByGarageCost(st.shelf),
+      charged: garageUsedByCost(st.shelf, st.jobsByCar, st.gcosts),
     );
     double v(Sum s) => s.inCur(cur);
     return Searchable(
@@ -750,6 +750,22 @@ class _GarageCostEditorState extends State<GarageCostEditor> {
                     'Unlink it there first.',
                   );
                 }
+                // Stage 3: parts made from it, or Work done shares.
+                final parts = st.items.where(
+                  (i) => i.costCar == garageLedger && i.cost == c!.id,
+                );
+                final used =
+                    jobSharesByGarageCost(st.jobsByCar, [c!])[c!.id] ?? 0;
+                if (parts.isNotEmpty || used > 0) {
+                  return snack(
+                    context,
+                    parts.isNotEmpty
+                        ? 'Parts are made from this purchase '
+                              '(${parts.first.name}). It stays.'
+                        : 'Work done records carry part of this purchase. '
+                              'It stays.',
+                  );
+                }
                 if (!await confirm(context, 'Delete this cost?', c!.item)) {
                   return;
                 }
@@ -773,12 +789,17 @@ class _GarageCostEditorState extends State<GarageCostEditor> {
               }
               final charged = c == null
                   ? 0.0
-                  : chargesByGarageCost(st.shelf)[c!.id] ?? 0.0;
+                  : garageUsedByCost(
+                          st.shelf,
+                          st.jobsByCar,
+                          st.gcosts,
+                        )[c!.id] ??
+                        0.0;
               if (!fits(a.v!, 0, charged)) {
                 return snack(
                   context,
-                  'Shelf uses charge ${amt(charged, pb)} of this purchase to '
-                  'cars. The amount cannot be lower.',
+                  'Shelf uses and Work done records take ${amt(charged, pb)} '
+                  'of this purchase. The amount cannot be lower.',
                 );
               }
               final id = st.saveDoc(st.gcostsRef, {
@@ -897,6 +918,12 @@ class _GarageCostEditorState extends State<GarageCostEditor> {
               value: toShelf,
               onChanged: (v) => setState(() => toShelf = v),
             ),
+          // Stage 3: parts not bought for one car stay a garage cost; a
+          // piece fitted in a Work done moves only its share to that car.
+          if (c != null &&
+              !c!.monthly &&
+              !st.shelf.any((x) => x.garageBought && x.cost == c!.id))
+            ..._garageParts(context, st, c!),
           for (final x in st.shelf)
             if (c != null && x.garageBought && x.cost == c!.id)
               ListTile(
@@ -909,6 +936,50 @@ class _GarageCostEditorState extends State<GarageCostEditor> {
       ),
     );
   }
+}
+
+/// Parts made from garage cost [c], what Work done records took of it,
+/// and the button to make parts (Stage 3).
+List<Widget> _garageParts(BuildContext context, Store st, GarageCost c) {
+  final parts = [
+    for (final i in st.items)
+      if (i.costCar == garageLedger && i.cost == c.id) i,
+  ];
+  final left = garageLeft(c, st.shelf, st.jobsByCar);
+  return [
+    const SizedBox(height: 8),
+    if (parts.isEmpty)
+      Align(
+        alignment: Alignment.centerLeft,
+        child: OutlinedButton.icon(
+          icon: const Icon(Icons.add_box_outlined),
+          label: const Text('Make parts from this purchase'),
+          onPressed: () => createPartsFromPurchase(
+            context,
+            garageLedger,
+            Cost(c.id, {
+              'item': c.item,
+              'tutar': c.tutar,
+              'pb': c.pb,
+              'tarih': c.tarih,
+            }),
+          ),
+        ),
+      )
+    else ...[
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.category_outlined),
+        title: Text('${parts.length} part(s) made from it'),
+        subtitle: Text(
+          '${parts.where((i) => i.inStock).length} in stock · '
+          '${amt(left, c.pb)} still a garage cost',
+        ),
+        onTap: () =>
+            openPage(context, ItemGroupPage(key0: itemGroupKey(parts.first))),
+      ),
+    ],
+  ];
 }
 
 /// One use of shelf item [item] on a car (v0.24.4): car, day, optional
@@ -973,7 +1044,13 @@ class _ShelfUseEditorState extends State<ShelfUseEditor> {
         : null;
     final left = g == null || g.monthly
         ? null
-        : chargeLeft(g, st.shelf, item: widget.item.id, exceptUse: u?.id ?? '');
+        : garageLeft(
+            g,
+            st.shelf,
+            st.jobsByCar,
+            item: widget.item.id,
+            exceptUse: u?.id ?? '',
+          );
     final jobs = car.isEmpty ? const <Job>[] : st.jobsOf(car);
     return Scaffold(
       appBar: AppBar(

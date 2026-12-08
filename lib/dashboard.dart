@@ -12,6 +12,7 @@ import 'inventory.dart';
 import 'models.dart';
 import 'packages.dart';
 import 'plan.dart';
+import 'readiness.dart' show staleLinksOf;
 import 'reconcile.dart';
 import 'timing.dart';
 
@@ -249,6 +250,9 @@ CarDashboard dashboardFor({
         items,
         jobsByCar: {car.id: jobs},
       ).length,
+      staleLinks: staleLinksOf(wishes, notes, {
+        for (final i in items) i.id,
+      }).length,
     ))
       if (f.$3 > 0) f,
   ];

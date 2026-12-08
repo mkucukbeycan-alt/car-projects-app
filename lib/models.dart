@@ -402,8 +402,13 @@ class JobLine {
   /// Part of a linked cost this line takes (R3): cost id -> amount in the
   /// cost's own currency. A cost not listed is taken whole.
   final Map<String, double> shares;
+
+  /// Stage 3: the key (`e`) of the fitted part whose purchase share this
+  /// line carries; '' for any other line.
+  final String part;
   JobLine(Map<String, dynamic> m)
     : item = _s(m['item']),
+      part = _s(m['part']),
       tutar = _d(m['tutar']),
       pb = _s(m['pb']).isEmpty ? 'TL' : _s(m['pb']),
       costIds = _l(m['costIds']),
@@ -418,6 +423,7 @@ class JobLine {
     'tutar': ?tutar,
     'pb': pb,
     if (costIds.isNotEmpty) 'costIds': costIds,
+    if (part.isNotEmpty) 'part': part,
     if (shares.isNotEmpty)
       'shares': {
         for (final e in shares.entries)
@@ -444,8 +450,12 @@ class Job {
   /// Odometer when the work was done, when known.
   final int? km;
 
+  /// Stage 3 (R4): parts fitted and removed by this work.
+  final List<JobPart> parts;
+
   Job(this.id, Map<String, dynamic> m)
     : data = m,
+      parts = [for (final p in _maps(m['parts'])) JobPart(p)],
       tarih = _s(m['tarih']),
       title = _s(m['title']),
       type = CostType.of(m['type']),
@@ -455,6 +465,65 @@ class Job {
       ord = (m['ord'] as num?) ?? 0,
       maint = _l(m['maint']),
       km = (m['km'] as num?)?.toInt();
+}
+
+/// What happens to a part taken off the car (Stage 3).
+const removedFates = {
+  'spare': 'Keep as spare',
+  'kept': 'Kept for this car',
+  'sold': 'Sold',
+  'discarded': 'Thrown away',
+};
+
+/// The item state a removed part goes to, by fate.
+String stateOfFate(String fate) => switch (fate) {
+  'kept' => 'Removed',
+  'sold' => 'Sold',
+  'discarded' => 'Scrapped',
+  _ => 'In stock',
+};
+
+/// One part fitted or removed by a Work done record (Stage 3, R4).
+/// [e] is a stable key in the job, never reused.
+class JobPart {
+  final String e;
+  final String act; // 'fitted' | 'removed'
+  final String item; // inventory id ('' = a removed part with no record)
+  final String slot; // build sheet position
+  final String fate; // removed only: a key of [removedFates]
+  final String note;
+
+  /// For a discarded part without a record: the build record's place and
+  /// fate before, so a reversal restores them.
+  final Map<String, dynamic> was;
+
+  JobPart(Map<String, dynamic> m)
+    : e = _s(m['e']),
+      act = _s(m['act']) == 'removed' ? 'removed' : 'fitted',
+      item = _s(m['item']),
+      slot = _s(m['slot']),
+      fate = _s(m['fate']),
+      note = _s(m['note']),
+      was = m['was'] is Map
+          ? Map<String, dynamic>.from(m['was'] as Map)
+          : const {};
+
+  bool get fitted => act == 'fitted';
+
+  Map<String, dynamic> toMap() => {
+    'e': e,
+    'act': act,
+    if (item.isNotEmpty) 'item': item,
+    if (slot.isNotEmpty) 'slot': slot,
+    if (!fitted) 'fate': fate.isEmpty ? 'spare' : fate,
+    if (note.isNotEmpty) 'note': note,
+    if (was.isNotEmpty) 'was': was,
+  };
+
+  /// Same technical content (a change of any of these is a reversal plus
+  /// a new event).
+  bool sameAs(JobPart o) =>
+      act == o.act && item == o.item && slot == o.slot && fate == o.fate;
 }
 
 const shelfKinds = [
@@ -609,8 +678,22 @@ class Item {
   final String src; // 'purchase', 'spare part', or '' (added by hand)
   final String createdAt;
 
+  /// Stage 3 (R5): what happened to it, append-only, as stored (order of
+  /// entry). Read through lib/part_history.dart, never edited.
+  final List<Map<String, dynamic>> history;
+
+  /// Stage 3: the Work done record that carries this piece's share of its
+  /// purchase ('' = none yet). Set on the first fit only: a refit is a new
+  /// technical event, not a new cost (board doc 35).
+  final String alloc;
+
   Item(this.id, Map<String, dynamic> m)
     : name = _s(m['name']),
+      history = [
+        for (final h in (m['history'] as List?) ?? const [])
+          if (h is Map) Map<String, dynamic>.from(h),
+      ],
+      alloc = _s(m['alloc']),
       partNo = _s(m['partNo']),
       brand = _s(m['brand']),
       carId = _s(m['carId']),
@@ -643,6 +726,8 @@ class Item {
     'note': note,
     'src': src,
     'createdAt': createdAt,
+    if (history.isNotEmpty) 'history': history,
+    if (alloc.isNotEmpty) 'alloc': alloc,
   };
 }
 
@@ -1100,6 +1185,25 @@ class WishItem {
   final bool visit;
 
   bool get better => need == 'better';
+
+  /// Stage 3 (DB-2): parts this work needs, as stored.
+  List<PartNeed> get needs => [
+    for (final n in (data['needs'] as List?) ?? const [])
+      if (n is Map) PartNeed(Map<String, dynamic>.from(n)),
+  ];
+
+  /// Stage 3: what this work waits for: (kind 'note' | 'wish', id).
+  List<(String, String)> get waitFor => [
+    for (final w in (data['waitFor'] as List?) ?? const [])
+      if (w is Map && '${w['id'] ?? ''}'.isNotEmpty)
+        ('${w['kind'] ?? 'wish'}' == 'note' ? 'note' : 'wish', '${w['id']}'),
+  ];
+
+  /// Stage 3: on a project, each milestone waits for the earlier ones.
+  bool get sequential => data['sequential'] == true;
+
+  /// Stage 3: the owner says no parts are needed (readiness can be Ready).
+  bool get partsNone => data['partsNone'] == true;
   bool get active => wishActive.contains(status);
   bool get merged => status == wishMerged;
 
@@ -1136,6 +1240,58 @@ class WishItem {
       src = _s(m['src']),
       ord = (m['ord'] as num?) ?? 0;
 }
+
+/// One part a piece of work needs (Stage 3, DB-2). Availability is never
+/// stored here: it is read live from the linked inventory items.
+class PartNeed {
+  final String k; // stable key in the work item, never reused
+  final String name;
+  final String partNo;
+  final int qty;
+  final String route; // overseas | local | workshop | opportunistic | ''
+  final List<String> items; // inventory ids allocated to this need
+  final String shelf; // a shelf item (not reserved)
+  final String fit; // ok | unsure | no | '' (not checked)
+  final String note;
+
+  PartNeed(Map<String, dynamic> m)
+    : k = _s(m['k']),
+      name = _s(m['name']),
+      partNo = _s(m['partNo']),
+      qty = ((m['qty'] as num?)?.toInt() ?? 1).clamp(1, 999),
+      route = _s(m['route']),
+      items = _l(m['items']),
+      shelf = _s(m['shelf']),
+      fit = _s(m['fit']),
+      note = _s(m['note']);
+
+  Map<String, dynamic> toMap() => {
+    'k': k,
+    'name': name,
+    if (partNo.isNotEmpty) 'partNo': partNo,
+    if (qty != 1) 'qty': qty,
+    if (route.isNotEmpty) 'route': route,
+    if (items.isNotEmpty) 'items': items,
+    if (shelf.isNotEmpty) 'shelf': shelf,
+    if (fit.isNotEmpty) 'fit': fit,
+    if (note.isNotEmpty) 'note': note,
+  };
+}
+
+const needRoutes = {
+  '': 'Not decided',
+  'local': 'Buy locally',
+  'overseas': 'Order from abroad',
+  'workshop': 'Workshop supplies it',
+  'opportunistic': 'When one turns up',
+};
+
+const fitLabels = {
+  '': 'Fit not checked',
+  'ok': 'Fits',
+  'unsure': 'Fit unsure',
+  'no': 'Does not fit',
+};
 
 /// A step of an agreed-price deal, e.g. "Primer" or "Paint", with what is
 /// due at it.

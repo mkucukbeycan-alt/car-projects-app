@@ -43,6 +43,9 @@ import 'knowledge_export.dart' show ExportRecord;
 import 'own_rates.dart';
 import 'review.dart' show keepMovedJobReasons;
 import 'inventory.dart';
+import 'shelf.dart';
+import 'job_parts.dart';
+import 'part_history.dart';
 import 'integrity.dart'
     show
         DocCopyPlan,
@@ -224,6 +227,11 @@ class Store extends ChangeNotifier {
   List<Budget> budgetOf(String car) => budgets[car] ?? const [];
   List<MaintItem> maintOf(String car) => maint[car] ?? const [];
   List<Job> jobsOf(String car) => jobs[car] ?? const [];
+
+  /// Every car's Work done, for garage-cost shares (Stage 3).
+  Map<String, List<Job>> get jobsByCar => {
+    for (final c in cars) c.id: jobsOf(c.id),
+  };
   List<BuildItem> buildOf(String car) => build[car] ?? const [];
   List<CarPhoto> photosOf(String car) => photos[car] ?? const [];
   List<NoteEntry> notesOf(String car) => notes[car] ?? const [];
@@ -2158,6 +2166,16 @@ class Store extends ChangeNotifier {
         'carId': car,
         'state': 'Fitted',
         'slot': slot.id,
+        // Stage 3: by hand, dated today, appended (R5).
+        'history': FieldValue.arrayUnion(
+          handEvents(
+            i,
+            act: 'fitted',
+            date: todayStr(),
+            car: car,
+            slot: slot.id,
+          ),
+        ),
       }),
       if (old != null && old != slot.id && i.carId.isNotEmpty)
         (b) => b.update(buildRef(i.carId).doc(old), {
@@ -2181,12 +2199,23 @@ class Store extends ChangeNotifier {
     Item i, {
     String state = 'Removed',
     bool toWorkshop = false,
+    bool history = true,
   }) {
     final s = _commit([
       (b) => b.update(itemsRef.doc(i.id), {
         'state': state,
         'slot': '',
         if (toWorkshop) 'carId': '',
+        if (history && i.fitted)
+          'history': FieldValue.arrayUnion(
+            handEvents(
+              i,
+              act: 'removed',
+              date: todayStr(),
+              car: i.carId,
+              state: state,
+            ),
+          ),
       }),
       if (i.slot.isNotEmpty && i.carId.isNotEmpty)
         (b) => b.update(buildRef(i.carId).doc(i.slot), {

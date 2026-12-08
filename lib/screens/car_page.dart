@@ -106,7 +106,11 @@ class _CarMoneyState extends State<CarMoney> {
     final budgets = st.budgetOf(car.id);
     // Parts of garage costs charged to this car by shelf uses (counted
     // here, left out of the garage totals).
-    final charged = chargedCostsOf(car.id, st.shelf, st.gcosts);
+    // Stage 3: shares of garage-cost parts fitted in this car's Work done.
+    final charged = [
+      ...chargedCostsOf(car.id, st.shelf, st.gcosts),
+      ...garageJobCostsOf(car.id, st.jobsOf(car.id), st.gcosts),
+    ];
     final t = carTotals(car, [...costs, ...charged], budgets, m);
     final projects = {...car.projects, ...costs.map((c) => c.project)}
       ..remove('');

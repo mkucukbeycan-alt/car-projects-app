@@ -1282,4 +1282,126 @@ final scenarios = <Scenario>[
       ];
     },
   ),
+  // ---------------- Stage 3 (proposal §5, board doc 35) ----------------
+  Scenario(
+    'PIECE',
+    'two devices fit the SAME piece in two Work done records at once',
+    (e) async {
+      await e.root.collection('garage').doc('p').set({'name': '997'});
+      final build = e.root.collection('garage').doc('p').collection('build');
+      await build.doc('l').set({'name': 'Fog light left', 'place': 'Fitted'});
+      await build.doc('r').set({'name': 'Fog light right', 'place': 'Fitted'});
+      await e.root.collection('inventory').doc('fog').set({
+        'name': 'LED fog light',
+        'state': 'In stock',
+        'createdAt': '2026-05-02',
+      });
+      final a = await e.device(e.dbA), b = await e.device(e.dbB);
+      await e.until(() => a.items.isNotEmpty, 'A sees the part');
+      await e.until(() => b.items.isNotEmpty, 'B sees the part');
+      Map<String, dynamic> job(String t, String slot) => {
+        'tarih': '2026-09-01',
+        'title': t,
+        'lines': const [],
+        'parts': [
+          {'e': 'p1', 'act': 'fitted', 'item': 'fog', 'slot': slot},
+        ],
+      };
+      final res = await Future.wait([
+        a.saveJobAllocated('p', job('Left fog', 'l')),
+        b.saveJobAllocated('p', job('Right fog', 'r')),
+      ]);
+      await e.settle(800);
+      final it = await e.server('users/${e.uid}/inventory/fog');
+      final h = (it?['history'] as List?) ?? const [];
+      final fits = h.where((x) => (x as Map)['act'] == 'fitted').length;
+      final oks = res.where((r) => r.ok).length;
+      check(oks == 1, 'exactly one fit passes: $oks');
+      check(fits == 1, 'one fitted event: $fits');
+      check(it?['state'] == 'Fitted', 'fitted: ${it?['state']}');
+      b.dispose();
+      return [
+        'results ${[for (final r in res) r.ok ? 'ok' : r.message]}',
+        'slot ${it?['slot']}, events ${h.length}',
+      ];
+    },
+  ),
+  Scenario(
+    'GCOST',
+    'two devices charge the SAME garage cost (shelf use + job share) at once',
+    (e) async {
+      await e.root.collection('garage').doc('p').set({'name': '997'});
+      await e.root.collection('garage').doc('m').set({'name': 'Mustang'});
+      await e.root
+          .collection('garage')
+          .doc('p')
+          .collection('build')
+          .doc('t')
+          .set({'name': 'Door trim', 'place': 'Fitted'});
+      await e.root.collection('gcosts').doc('g').set({
+        'item': 'Trim clips x10',
+        'tutar': 10.0,
+        'pb': 'USD',
+        'tarih': '2026-04-01',
+      });
+      await e.root.collection('inventory').doc('c').set({
+        'name': 'Trim clip',
+        'state': 'In stock',
+        'costCar': '@garage',
+        'cost': 'g',
+        'unitCost': 2.0,
+        'pb': 'USD',
+        'createdAt': '2026-04-01',
+      });
+      await e.root.collection('shelf').doc('s').set({
+        'name': 'Clip box',
+        'costCar': '@garage',
+        'cost': 'g',
+        'uses': [
+          {'id': 'u0', 'tarih': '2026-05-01', 'car': 'm', 'charge': 7.0},
+        ],
+      });
+      final a = await e.device(e.dbA), b = await e.device(e.dbB);
+      await e.until(
+        () => a.items.isNotEmpty && a.gcosts.isNotEmpty,
+        'A sees the part and the garage cost',
+      );
+      await e.until(() => b.shelf.isNotEmpty, 'B sees the shelf');
+      // 7 charged already; 2 (piece) + 2 (charge) would be 11 > 10.
+      final res = await Future.wait([
+        a.saveJobAllocated('p', {
+          'tarih': '2026-09-01',
+          'title': 'Door trim',
+          'lines': const [],
+          'parts': [
+            {'e': 'p1', 'act': 'fitted', 'item': 'c', 'slot': 't'},
+          ],
+        }),
+        b.saveShelfUse('s', {'tarih': '2026-09-01', 'car': 'm', 'charge': 2.0}),
+      ]);
+      await e.settle(800);
+      final g = await e.server('users/${e.uid}/gcosts/g');
+      final sh = await e.server('users/${e.uid}/shelf/s');
+      final jobs = await e.serverAll('users/${e.uid}/garage/p/jobs');
+      var total = 0.0;
+      for (final u in (sh?['uses'] as List?) ?? const []) {
+        total += (((u as Map)['charge'] as num?) ?? 0).toDouble();
+      }
+      for (final j in jobs) {
+        for (final l in (j['lines'] as List?) ?? const []) {
+          final v = ((l as Map)['shares'] as Map?)?['@garage:g'];
+          if (v is num) total += v.toDouble();
+        }
+      }
+      final oks = res.where((r) => r.ok).length;
+      check(oks == 1, 'exactly one passes: $oks');
+      check(total <= 10.01, 'total never above the cost: $total');
+      check(g?['tutar'] == 10.0, 'garage cost amount untouched');
+      b.dispose();
+      return [
+        'results ${[for (final r in res) r.ok ? 'ok' : r.message]}',
+        'charged total $total; alloc ${g?['alloc']} rev ${g?['allocRev']}',
+      ];
+    },
+  ),
 ];

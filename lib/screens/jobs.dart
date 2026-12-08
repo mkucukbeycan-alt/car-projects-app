@@ -10,10 +10,14 @@ import '../calc.dart';
 import '../edit.dart';
 import '../format.dart';
 import '../hdate.dart';
+import '../inventory.dart' show groupItems;
+import '../job_parts.dart';
 import '../models.dart';
 import '../store.dart';
+import '../shelf.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'inventory.dart' show pickBuildPosition;
 
 /// A job's total in the car's currency: linked costs at their own dates,
 /// other lines at the job's date.
@@ -47,7 +51,8 @@ class JobsTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final all = st.jobsOf(car.id);
-    final costs = st.costsOf(car.id);
+    // Garage-cost parts fitted here carry a share under '@garage:' ids.
+    final costs = [...st.costsOf(car.id), ...garageCostsAsCosts(st.gcosts)];
     final m = st.money;
     return Searchable(
       hint: 'Search work done',
@@ -210,8 +215,18 @@ class _JobEditorState extends State<JobEditor> {
   late final km = TextEditingController(text: j?.km?.toString() ?? '');
   late List<String> maint = [...?j?.maint];
   late final lines = [
-    for (final l in j?.lines ?? const <JobLine>[]) _LineCtl(l),
+    for (final l in j?.lines ?? const <JobLine>[])
+      if (l.part.isEmpty) _LineCtl(l),
     if (j == null) _LineCtl(),
+  ];
+
+  /// Stage 3: parts fitted and removed (as stored), and the lines that
+  /// carry fitted pieces' purchase shares (kept as they are; the save
+  /// brings them in step with the parts).
+  late var parts = [for (final p in j?.parts ?? const <JobPart>[]) p.toMap()];
+  late final partLines = [
+    for (final l in j?.lines ?? const <JobLine>[])
+      if (l.part.isNotEmpty) l.toMap(),
   ];
 
   /// Part of a cost taken from another Work done record, moved on save:
@@ -237,6 +252,7 @@ class _JobEditorState extends State<JobEditor> {
         }).toMap(),
       );
     }
+    out.addAll(partLines);
     // Money needs an exact day (DEF-02); a date known only to the month or
     // year is fine for work with no amounts of its own.
     if (precisionOf(date) != DatePrecision.day &&
@@ -256,6 +272,7 @@ class _JobEditorState extends State<JobEditor> {
         'title': title.text,
         'type': type.key,
         'lines': out,
+        'parts': parts,
         'maint': maint,
         'km': k,
         'note': note.text,
@@ -298,7 +315,12 @@ class _JobEditorState extends State<JobEditor> {
     Navigator.pop(context);
   }
 
-  List<Cost> _costs(Store st) => st.costsOf(widget.car.id);
+  /// The car's ledger plus the garage costs (Stage 3: a fitted piece of a
+  /// garage-cost part carries its share under an '@garage:' id).
+  List<Cost> _costs(Store st) => [
+    ...st.costsOf(widget.car.id),
+    ...garageCostsAsCosts(st.gcosts),
+  ];
 
   /// What other Work done records take of [c] (this job left out).
   double _takenElsewhere(Store st, Cost c, {bool picking = false}) {
@@ -324,6 +346,221 @@ class _JobEditorState extends State<JobEditor> {
       }
     }
     return t;
+  }
+
+  // ---------------- Stage 3: parts fitted and removed ----------------
+
+  String _slotName(Store st, String slot) =>
+      st.buildOf(widget.car.id).where((b) => b.id == slot).firstOrNull?.name ??
+      '';
+
+  /// Fitted and removed parts: optional; a Work done with neither saves.
+  List<Widget> _partsSection(BuildContext context, Store st) {
+    final ps = [for (final p in parts) JobPart(p)];
+    return [
+      SectionTitle(
+        'Parts fitted and taken off',
+        trailing: Wrap(
+          children: [
+            TextButton.icon(
+              icon: const Icon(Icons.build_circle_outlined),
+              label: const Text('Fitted'),
+              onPressed: () => _addFitted(context, st),
+            ),
+            TextButton.icon(
+              icon: const Icon(Icons.output),
+              label: const Text('Taken off'),
+              onPressed: () => _addRemoved(context, st),
+            ),
+          ],
+        ),
+      ),
+      if (ps.isEmpty)
+        const Text(
+          'Optional. Fitting a part from the inventory records it on the '
+          'car and puts its share of the purchase on this work.',
+          style: TextStyle(color: PL.muted, fontSize: 12),
+        ),
+      // Shelf uses recorded on this Work done (v0.24.4), read only.
+      if (j != null)
+        for (final x in st.shelf)
+          for (final u in x.uses)
+            if (u.job == j!.id && u.car == widget.car.id)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.shelves, size: 20),
+                title: Text('From the shelf: ${x.name}'),
+                subtitle: u.note.isEmpty ? null : Text(u.note),
+              ),
+      for (final (k, p) in ps.indexed)
+        ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(
+            p.fitted ? Icons.build_circle_outlined : Icons.output,
+            size: 20,
+          ),
+          title: Text(_partTitle(st, p)),
+          subtitle: p.fitted
+              ? Text(_partMoney(st, p))
+              : Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final f in removedFates.entries)
+                      ChoiceChip(
+                        label: Text(f.value),
+                        selected: (p.fate.isEmpty ? 'spare' : p.fate) == f.key,
+                        onSelected: (_) => setState(
+                          () => parts[k] = {...parts[k], 'fate': f.key},
+                        ),
+                      ),
+                  ],
+                ),
+          trailing: IconButton(
+            tooltip: 'Remove from this record',
+            icon: const Icon(Icons.close),
+            onPressed: () => setState(() => parts = [...parts]..removeAt(k)),
+          ),
+        ),
+    ];
+  }
+
+  String _partTitle(Store st, JobPart p) {
+    final name = st.item(p.item)?.name ?? '';
+    final pos = _slotName(st, p.slot);
+    if (p.fitted) {
+      return [
+        'Fitted: ${name.isEmpty ? '(part removed from inventory)' : name}',
+        if (pos.isNotEmpty) pos,
+      ].join(' → ');
+    }
+    return 'Taken off: ${pos.isEmpty ? name : pos}';
+  }
+
+  /// Where a fitted piece's money stays (owner rules, proposal §2.6).
+  String _partMoney(Store st, JobPart p) {
+    final i = st.item(p.item);
+    if (i == null) return '';
+    if (i.cost.isEmpty || i.unitCost == null) return 'No purchase linked';
+    if (i.alloc.isNotEmpty && i.alloc != j?.id) {
+      return 'Refit: its share stays with the Work done that first fitted it';
+    }
+    if (i.costCar == garageLedger) {
+      return 'Its share moves from the garage costs to this car';
+    }
+    if (i.costCar != widget.car.id) {
+      return 'Bought on ${st.car(i.costCar)?.title ?? 'another car'}: '
+          'the money stays there';
+    }
+    return 'Its share of the purchase goes on this work';
+  }
+
+  Future<void> _addFitted(BuildContext context, Store st) async {
+    final taken = {for (final p in parts) '${p['item'] ?? ''}'};
+    final stock = [
+      for (final i in st.items)
+        if (i.inStock &&
+            !taken.contains(i.id) &&
+            (i.carId.isEmpty || i.carId == widget.car.id))
+          i,
+    ];
+    if (stock.isEmpty) {
+      return snack(
+        context,
+        'No part in stock for this car or the workshop. Make parts from a '
+        'purchase first.',
+      );
+    }
+    final g = await showDialog<List<Item>>(
+      context: context,
+      builder: (d) => SimpleDialog(
+        title: const Text('Which part?'),
+        children: [
+          // Identical pieces as one line; any of them is taken.
+          for (final g in groupItems(stock))
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(d, g),
+              child: Text(
+                '${g.first.name}'
+                '${g.length > 1 ? ' × ${g.length}' : ''}'
+                '${g.first.partNo.isEmpty ? '' : ' · ${g.first.partNo}'}',
+              ),
+            ),
+        ],
+      ),
+    );
+    if (g == null || !context.mounted) return;
+    var n = 1;
+    if (g.length > 1) {
+      final c = await showDialog<int>(
+        context: context,
+        builder: (d) => SimpleDialog(
+          title: Text('How many of ${g.length}?'),
+          children: [
+            for (var k = 1; k <= g.length && k <= 20; k++)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(d, k),
+                child: Text('$k'),
+              ),
+          ],
+        ),
+      );
+      if (c == null || !context.mounted) return;
+      n = c;
+    }
+    final pos = await pickBuildPosition(context, st, widget.car);
+    if (!context.mounted) return;
+    setState(() {
+      for (final i in g.take(n)) {
+        parts = [
+          ...parts,
+          {
+            'e': nextPartKey([for (final p in parts) JobPart(p)]),
+            'act': 'fitted',
+            'item': i.id,
+            if (pos != null) 'slot': pos.id,
+          },
+        ];
+      }
+    });
+  }
+
+  Future<void> _addRemoved(BuildContext context, Store st) async {
+    final pos = await pickBuildPosition(context, st, widget.car);
+    if (pos == null || !context.mounted) return;
+    // The piece recorded at that position, if any; else a record is made
+    // on save (no purchase, no price) unless it is thrown away.
+    final on = [
+      for (final id in pos.items)
+        if (st.item(id)?.fitted ?? false) id,
+    ];
+    final fate = await showDialog<String>(
+      context: context,
+      builder: (d) => SimpleDialog(
+        title: Text('${pos.name}: what happens to it?'),
+        children: [
+          for (final f in removedFates.entries)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(d, f.key),
+              child: Text(f.value),
+            ),
+        ],
+      ),
+    );
+    if (fate == null) return;
+    setState(() {
+      parts = [
+        ...parts,
+        {
+          'e': nextPartKey([for (final p in parts) JobPart(p)]),
+          'act': 'removed',
+          'slot': pos.id,
+          'fate': fate,
+          if (on.isNotEmpty) 'item': on.first,
+        },
+      ];
+    });
   }
 
   Widget _lineMenu(BuildContext context, Store st, _LineCtl l) =>
@@ -388,12 +625,28 @@ class _JobEditorState extends State<JobEditor> {
   /// The job's total from what is on screen (linked costs at their own
   /// dates; typed amounts at the job's date).
   List<Widget> _totalLine(Store st) {
-    if (!lines.any((l) => l.costIds.isNotEmpty || l.amount.text.isNotEmpty)) {
+    if (!lines.any((l) => l.costIds.isNotEmpty || l.amount.text.isNotEmpty) &&
+        parts.isEmpty) {
       return const [];
     }
     final tmp = Job(j?.id ?? '', {
       'tarih': date,
       'lines': [
+        ...(withPartLines(
+                  {'parts': parts, 'lines': partLines},
+                  car: widget.car.id,
+                  jobId: j?.id ?? '',
+                  items: {for (final i in st.items) i.id: i},
+                  whole: (cid) =>
+                      (_costs(st)
+                                  .where((c) => c.id == cid)
+                                  .firstOrNull
+                                  ?.tutar ??
+                              0)
+                          .toDouble(),
+                )['lines']
+                as List)
+            .cast<Map<String, dynamic>>(),
         for (final l in lines)
           {
             'item': l.item.text,
@@ -417,7 +670,10 @@ class _JobEditorState extends State<JobEditor> {
   }
 
   Future<void> _pickCosts(BuildContext context, Store st, _LineCtl l) async {
-    final all = [..._costs(st)]..sort((a, b) => b.tarih.compareTo(a.tarih));
+    // The car's own ledger only; garage-cost pieces come in by fitting
+    // the part (Fitted parts below), never by hand-linking.
+    final all = [...st.costsOf(widget.car.id)]
+      ..sort((a, b) => b.tarih.compareTo(a.tarih));
     final picked = await openPage<List<String>>(
       context,
       _CostPicker(
@@ -683,7 +939,9 @@ class _JobEditorState extends State<JobEditor> {
                   return;
                 }
                 if (!context.mounted) return;
-                st.deleteDoc(st.jobsRef(widget.car.id), j!.id);
+                // Stage 3: its part events are reversed, never deleted.
+                final r = await st.deleteJobChecked(widget.car.id, j!.id);
+                if (!context.mounted || !linkSaved(context, r)) return;
                 Navigator.pop(context);
               },
             ),
@@ -764,6 +1022,7 @@ class _JobEditorState extends State<JobEditor> {
                 ),
             ],
           ),
+          ..._partsSection(context, st),
           SectionTitle(
             'Lines',
             trailing: TextButton.icon(

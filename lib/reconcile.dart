@@ -118,7 +118,14 @@ Map<XlKind, Map<RecState, int>> recCounts(List<RecRow> rows) {
 }
 
 /// The review lists a car can have (UX-01). Each one is an existing page.
-enum ReviewKind { readsDone, oldTicks, pricedNoWork, duplicates, purchases }
+enum ReviewKind {
+  readsDone,
+  oldTicks,
+  pricedNoWork,
+  duplicates,
+  purchases,
+  staleLinks, // Stage 3: prerequisites or parts no longer there
+}
 
 /// The open review lists of a car, with how many flags each has. Flags,
 /// not confirmed problems: one record can raise more than one. Used by the
@@ -128,6 +135,7 @@ List<(ReviewKind, String, int)> reviewFlags({
   required List<MaintItem> maint,
   required List<Budget> budgets,
   required int unlinkedPurchases,
+  int staleLinks = 0,
 }) => [
   (
     ReviewKind.readsDone,
@@ -153,6 +161,11 @@ List<(ReviewKind, String, int)> reviewFlags({
     ReviewKind.purchases,
     'Purchases not linked to a part or the shelf',
     unlinkedPurchases,
+  ),
+  (
+    ReviewKind.staleLinks,
+    'Planned work with a prerequisite or part no longer there',
+    staleLinks,
   ),
 ];
 
