@@ -33,6 +33,7 @@ import 'build.dart' show forSaving;
 import 'record.dart';
 import 'reimport.dart';
 import 'protect.dart';
+import 'knowledge_export.dart' show ExportRecord;
 import 'review.dart' show keepMovedJobReasons;
 import 'inventory.dart';
 import 'integrity.dart'
@@ -47,6 +48,7 @@ import 'integrity.dart'
         parseStepPath;
 
 part 'store_protect.dart';
+part 'store_export.dart';
 
 /// The car is still on the server (audit ARC-05).
 class _StillThere implements Exception {}

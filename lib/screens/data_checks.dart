@@ -9,6 +9,7 @@ import '../store.dart';
 import '../sync.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'knowledge_export.dart';
 import 'reconcile.dart';
 
 const _kindLabel = {
@@ -104,6 +105,17 @@ class _DataChecksPageState extends State<DataChecksPage> {
               trailing: const Icon(Icons.chevron_right),
               onTap: () => openPage(context, ReconcilePage(carId: c.id)),
             ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.download_outlined),
+            title: const Text('Knowledge export (read-only)'),
+            subtitle: const Text(
+              'Every record of every car in one file, for review. Changes '
+              'nothing.',
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => openPage(context, const KnowledgeExportPage()),
+          ),
           const SectionTitle('Links between records'),
           if (broken.isEmpty)
             const ListTile(
