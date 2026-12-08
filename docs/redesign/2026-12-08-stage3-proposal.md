@@ -1,6 +1,6 @@
 # Stage 3 proposal: parts readiness, parts in Work done, part history
 
-Status: **proposal, not authorised.** It needs the owner's go, and the board may review it. It covers the reconciled Stage 3: DB-2 parts readiness and R4 + R5 (parts in Work done, part history). It also takes in the board's Stage 3 clarifications (doc 31), Gemini's chronology check (doc 34, check 5) and the owner's decisions of 8 December (below). Nothing in it is built.
+Status: **proposal, not authorised.** Board response received 2026-12-08 ([doc 35](../audits/2026-12-07-v0.18.0/35-board-stage3-response.md)): approval recommended with the safeguards in §8, which this version adopts. It needs the owner's go, and the board may review it. It covers the reconciled Stage 3: DB-2 parts readiness and R4 + R5 (parts in Work done, part history). It also takes in the board's Stage 3 clarifications (doc 31), Gemini's chronology check (doc 34, check 5) and the owner's decisions of 8 December (below). Nothing in it is built.
 
 Principles that govern it: "Capture freely. Link flexibly. Preserve history. Count costs once. Retrieve intelligently." Every new field is optional. A Work done record with a title and a date still saves.
 
@@ -78,7 +78,8 @@ parts: [ { e: 'p1',                    // stable key in the job
 - **Removed:** pick the build sheet position. The fate decides what happens:
   - `spare` or `kept`: an inventory item is made from the position if it has none. It has **no purchase and no price** (board: "removed factory parts without inventing a purchase") and is In stock (`spare`) or Removed (`kept`).
   - `sold`: as spare, then state Sold.
-  - `discarded`: **no inventory item.** The build record gets the removal event and its existing fate "Gone".
+  - `discarded`, uncatalogued factory part: **no inventory item.** The build record gets the removal event and its existing fate "Gone".
+  - `discarded`, an existing inventory item: the item is **kept** with state `Scrapped`, so its purchase and fitting history stay (board doc 35, decision 2).
 - Re-saving the job only applies what changed. Removing a line from the job appends a reversal (R5), never deletes history.
 - **Piece cost (owner 10:29Z):** a fitted piece with a purchase and a unit cost adds a line share of that purchase to the job, through the R3 transaction (`alloc` + `allocRev` on the cost document). See §2.6 for garage purchases.
 
@@ -141,3 +142,20 @@ Questions with attempts, follow-ups and question costs (4a); subjects, photo con
 2. **Thrown-away parts:** history on the build record only, with no inventory item (recommended).
 3. **Garage-cost charges:** one conflict point (`alloc` + `allocRev` on the garage cost) for shelf charges and job shares (recommended; it tightens v0.24.4 without migrating data).
 4. **A piece of one car's purchase fitted to another car:** money stays with the buying car, shown as "bought on <car>" (recommended), *or* offer a manual "move this share to the other car".
+
+## 8. Board response (doc 35) and how each criterion is met
+
+The board recommends approving all four §7 decisions. Decision 2 has one distinction, now in §2.4: an existing inventory item that is thrown away becomes `Scrapped` and is kept. Production authorisation stays with the owner. Each safeguard below becomes an acceptance test.
+
+| Board criterion | How Stage 3 meets it | Test |
+|---|---|---|
+| **Refitting is not a new acquisition** | A piece carries its financial allocation once: `Item.alloc = <job id>`, set when it is first fitted from a purchase in a Work done (that job gets the piece's share). A later removal, storage or refit adds technical events only, with no share. Editing or undoing the first job releases its share. Refitting in another job never takes one. Labour or new material in the refit job is linked as usual. | Fog lights: fit (share), remove, refit: Σ shares unchanged; undo of the refit job leaves the first share; undo of the first job releases it. |
+| **Existing v0.24.4 shelf charges count in the headroom** | The garage-cost transaction always reads every shelf item on that garage cost (server query, as v0.24.4 does) **and** every job in the cost's `alloc` list. The first write of `alloc` on a garage cost includes the shelf items that already charge it. Combined garage + car totals are unchanged by the change. | Shelf charge made before the upgrade + a job share after: refused beyond the cost; garage + car totals equal before and after. |
+| **Cumulative rounding** | Unit shares are stored to the cent. The **last** piece of a purchase takes the remainder (cost − Σ other pieces), so the pieces always add up to exactly the cost. The check is always on the total (Σ ≤ cost + 0.01), never per piece. Multi-currency summaries convert each share once, at its cost's date. | 1,000 random fits, refits and edits across jobs on one cost: total never above cost + 0.01; 3 currencies. |
+| **Baseline for unmigrated items** | Items without `history` keep their current `state`, `carId` and `slot` as a baseline event dated at the item's `createdAt`. Nothing is back-filled. | Existing item opens with its state unchanged; the first new event appends. |
+| **Retrospective first events** | An event dated before the baseline (or before the latest dated event) is added to history only; the current state comes from the latest dated event, and the baseline counts as dated at `createdAt`. | Back-dated "fitted 2024" on an item created in 2026 as In stock: history shows it, state stays In stock. |
+| **Chronology uncertainty** | As §2.5: partial dates sort at the start of their period. Between periods the order is deterministic (date, then entry order). Within one period with mixed precision the order is flagged "order uncertain" and the state is not changed silently. | Month vs day in the same month; year vs month; different periods. |
+| **Job edits and reversals** | Each fitted/removed entry has a stable key `e`. Changing its piece, slot or count appends a reversal for the old (e, piece, slot) and a new event, both naming the job and `e`. Nothing is deleted. A piece is never left with two open fits. | Edit slot, edit count 2→1, remove line, undo: the history replays to the same state as never-edited. |
+| **Broken references never satisfy a need** | §2.2 rule 4 governs: a missing or deleted item is an **unsatisfied need** ("Awaiting parts: link broken"), never Ready. It is also listed under *To review on this car*. Stale `waitFor` prerequisites are listed there too and do not block. | Delete an allocated item (after the strict check is bypassed by a server-side delete): need = awaiting parts, not Ready. |
+| **Live cross-car conflicts** | The Store already listens to every car's `wish` collection. Readiness and conflicts are derived on read from all cars' wishes (memoised by snapshot identity, as the Stage 1 dashboard is), so a change on one car updates the other car's view without a refresh. | Widget test: Mustang page open; a Porsche need links the same item; the Mustang need shows "allocation conflict" on the next frame. |
+| **Grouped parts, optional detail, no duplicate entry** | Groups from v0.24.5 are used in every picker. Fitted/removed parts stay optional, and a Work done still saves with a title and a date. History and shares follow from recording the work, with nothing to back-fill. | Work done with title + date only saves; picking "Trim clip × 10" › 2 links two pieces. |
