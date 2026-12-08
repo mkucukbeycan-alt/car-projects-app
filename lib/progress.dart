@@ -177,20 +177,24 @@ String projectText(ProjectProgress p) {
 /// active planned-work items only; Done, Dropped and the Work done history
 /// are not outstanding work.
 String outstandingText(List<WishItem> wishes) {
-  var must = 0, nice = 0, going = 0;
+  var must = 0, better = 0, nice = 0, going = 0;
   for (final w in countable(wishes)) {
     if (!w.active) continue;
     if (w.status == 'In progress') going++;
-    if (w.must) {
-      must++;
-    } else {
-      nice++;
+    switch (w.need) {
+      case 'must':
+        must++;
+      case 'better':
+        better++;
+      default:
+        nice++;
     }
   }
-  if (must + nice == 0) return 'No outstanding work recorded';
+  if (must + better + nice == 0) return 'No outstanding work recorded';
   return [
     '$must must do',
-    if (nice > 0) '$nice nice to have',
+    if (better > 0) '$better better to do',
+    if (nice > 0) '$nice on the wishlist',
     if (going > 0) '$going in progress',
   ].join(' · ');
 }

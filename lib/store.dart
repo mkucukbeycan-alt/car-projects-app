@@ -38,6 +38,7 @@ import 'build.dart' show forSaving;
 import 'record.dart';
 import 'reimport.dart';
 import 'protect.dart';
+import 'allocation.dart';
 import 'knowledge_export.dart' show ExportRecord;
 import 'own_rates.dart';
 import 'review.dart' show keepMovedJobReasons;

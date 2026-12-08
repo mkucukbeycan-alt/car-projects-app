@@ -21,6 +21,7 @@ import 'notebook.dart' show NoteEditor, WishEditor;
 import 'spec.dart' show FactoryVsNowPage;
 import 'inventory.dart' show ItemPage;
 import 'workshop.dart';
+import '../privacy.dart';
 
 class Hit {
   final String kind;
@@ -69,8 +70,12 @@ List<Hit> searchGarage(
   String query, {
   String car = '',
   String kind = '',
+  bool finances = false,
 }) {
   final q = query.trim().toLowerCase();
+  // Private finances (lib/privacy.dart) only when asked for: the switch, or
+  // the Costs type picked on purpose.
+  final money = finances || kind == 'Costs';
   if (q.length < 2 && car.isEmpty && kind.isEmpty) return const [];
   if (q.length == 1) return const [];
   final all = _search(st, q);
@@ -78,7 +83,8 @@ List<Hit> searchGarage(
     for (final h in all)
       if ((car.isEmpty || h.carId == car) &&
           (kind.isEmpty || (searchKinds[kind] ?? []).contains(h.kind)) &&
-          (kind.isNotEmpty || q.isNotEmpty || h.kind != 'Changes'))
+          (kind.isNotEmpty || q.isNotEmpty || h.kind != 'Changes') &&
+          (money || !privateSearchGroups.contains(h.kind)))
         h,
   ];
 }
@@ -388,6 +394,9 @@ class _SearchPageState extends State<SearchPage> {
   late String car = widget.car;
   late String kind = widget.kind;
 
+  /// Off again every time the page opens (privacy, board 2026-12-08).
+  bool finances = false;
+
   @override
   void dispose() {
     ctl.dispose();
@@ -397,14 +406,33 @@ class _SearchPageState extends State<SearchPage> {
   @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
-    final hits = searchGarage(st, ctl.text, car: car, kind: kind);
+    final hits = searchGarage(
+      st,
+      ctl.text,
+      car: car,
+      kind: kind,
+      finances: finances,
+    );
     final browsing = ctl.text.trim().length < 2 && car.isEmpty && kind.isEmpty;
     final groups = <String, List<Hit>>{};
     for (final h in hits) {
       groups.putIfAbsent(h.kind, () => []).add(h);
     }
     return Scaffold(
-      appBar: AppBar(title: Text('SEARCH', style: PL.display(26))),
+      appBar: AppBar(
+        title: Text('SEARCH', style: PL.display(26)),
+        actions: [
+          IconButton(
+            tooltip: finances
+                ? 'Hide private finances'
+                : 'Include private finances',
+            isSelected: finances,
+            icon: const Icon(Icons.lock_outline),
+            selectedIcon: const Icon(Icons.lock_open, color: PL.yellow),
+            onPressed: () => setState(() => finances = !finances),
+          ),
+        ],
+      ),
       body: Column(
         children: [
           Padding(

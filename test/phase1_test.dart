@@ -58,7 +58,7 @@ void main() {
     }
 
     test('"Mega" finds both fuse purchases, with car, date and budget', () {
-      final hits = searchGarage(store(), 'Mega');
+      final hits = searchGarage(store(), 'Mega', finances: true);
       final costs = hits.where((h) => h.kind == 'Costs').toList();
       expect(costs.length, 2);
       expect(costs.every((h) => h.carId == 'c1'), isTrue);
@@ -81,7 +81,11 @@ void main() {
         contains('Documents'),
       );
       expect(
-        searchGarage(st, 'electrical refresh').map((h) => h.kind),
+        searchGarage(
+          st,
+          'electrical refresh',
+          finances: true,
+        ).map((h) => h.kind),
         contains('Budget'),
       );
       expect(

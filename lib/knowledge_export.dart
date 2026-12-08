@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'package:archive/archive.dart';
 
 import 'protect.dart' show incomingAll, outgoingLinks, LinkFrom;
+import 'privacy.dart';
 
 /// One record as read: where it lives, its id and its stored fields.
 class ExportRecord {
@@ -19,6 +20,20 @@ class ExportRecord {
   final Map<String, dynamic> data;
   const ExportRecord(this.col, this.id, this.data);
 }
+
+/// The records an export may contain: without [finances], private
+/// collections are left out and money fields are removed (lib/privacy.dart;
+/// board decision 2026-12-08: finances excluded by default).
+List<ExportRecord> exportable(
+  List<ExportRecord> records, {
+  required bool finances,
+}) => finances
+    ? records
+    : [
+        for (final r in records)
+          if (!isPrivateCollection(r.col))
+            ExportRecord(r.col, r.id, withoutPrivate(r.col, r.data)),
+      ];
 
 /// What each collection holds, in plain words (the record type).
 const exportTypes = <String, String>{
@@ -332,6 +347,7 @@ List<int> exportZip(
   List<(String, Map<String, Object?>)> cars, {
   required String exportedAt,
   required String appVersion,
+  bool finances = false,
 }) {
   final a = Archive();
   void add(String name, String text) {
@@ -350,6 +366,15 @@ List<int> exportZip(
     ..writeln(
       'Per car: `<car>.json` (complete, machine-readable) and '
       '`<car>.md` (the same, readable).',
+    )
+    ..writeln()
+    ..writeln(
+      finances
+          ? '**Mode: finances INCLUDED** (costs, budget lines and amount '
+                'fields), at the owner\'s explicit request.'
+          : '**Mode: finances EXCLUDED** (default). No costs, budget lines, '
+                'garage running costs or amount fields; links to costs are '
+                'kept as ids only.',
     )
     ..writeln()
     ..writeln('| Car | Records | Files |')

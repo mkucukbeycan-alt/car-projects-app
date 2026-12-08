@@ -314,6 +314,15 @@ const keptFields = [
   'keepAfter',
   'project',
   'effort',
+  // Stage 2 (DB-1, DB-3): kept by editors that don't show them
+  'need',
+  'when',
+  'whenKind',
+  'due',
+  'visit',
+  // R3: which Work done records use a cost, and the conflict counter
+  'alloc',
+  'allocRev',
 ];
 
 /// [data] with the [keptFields] of [old] that it does not set itself.

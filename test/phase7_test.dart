@@ -68,7 +68,7 @@ void main() {
         m('d', 'Done', true),
         m('e', 'Dropped', false),
       ]),
-      '2 must do · 1 nice to have · 1 in progress',
+      '2 must do · 1 on the wishlist · 1 in progress',
     );
     expect(
       outstandingText([m('d', 'Done', true)]),

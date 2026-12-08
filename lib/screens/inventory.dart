@@ -35,7 +35,11 @@ class InventoryTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final old = sparesNotCopied(st.parts, st.items);
-    final unlinked = unlinkedPurchases(st.costs, st.items).length;
+    final unlinked = unlinkedPurchases(
+      st.costs,
+      st.items,
+      jobsByCar: st.jobs,
+    ).length;
     return Searchable(
       hint: 'Search parts: name, part number, place, car',
       chips: [...itemStates, 'Workshop', for (final c in st.cars) c.title],
@@ -603,7 +607,7 @@ class UnlinkedPurchasesPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
-    final all = unlinkedPurchases(st.costs, st.items)
+    final all = unlinkedPurchases(st.costs, st.items, jobsByCar: st.jobs)
       ..sort((a, b) => b.$2.tarih.compareTo(a.$2.tarih));
     return Scaffold(
       appBar: AppBar(title: Text('Purchases not linked (${all.length})')),

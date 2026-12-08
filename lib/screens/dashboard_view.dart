@@ -164,7 +164,9 @@ class _Block extends StatelessWidget {
 
   /// Where the block's title leads.
   VoidCallback? _more(BuildContext context) => switch (block.kind) {
-    BlockKind.project || BlockKind.mustDo => () => onOpen(VSection.work),
+    BlockKind.project ||
+    BlockKind.mustDo ||
+    BlockKind.better => () => onOpen(VSection.work),
     BlockKind.wishlist => () => onOpen(VSection.work, 1),
     BlockKind.maintenance => () => onOpen(VSection.maintenance),
     BlockKind.investigations => () => onOpen(VSection.investigations),

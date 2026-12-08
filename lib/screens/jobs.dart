@@ -5,6 +5,7 @@
 import 'package:garage_money/garage_money.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../allocation.dart';
 import '../calc.dart';
 import '../edit.dart';
 import '../format.dart';
@@ -24,7 +25,12 @@ double jobTotal(Job j, Car car, List<Cost> costs, Money m) {
       for (final id in l.costIds) {
         final c = byId[id];
         final v = c == null ? null : valueOf(c, car, m);
-        if (v != null) t += v.inCur(car.currency);
+        if (v == null) continue;
+        // A share (R3) takes its part of the cost's value at the cost's
+        // own date and currency.
+        final whole = (c!.tutar ?? 0).toDouble();
+        final part = whole == 0 ? 1.0 : shareOf(l, c) / whole;
+        t += v.inCur(car.currency) * part;
       }
     } else if (l.tutar != null && j.tarih.isNotEmpty) {
       t += m.convert(l.tutar!, l.pb, car.currency, j.tarih) ?? 0;
@@ -171,12 +177,14 @@ class _LineCtl {
   final amount = TextEditingController();
   String pb = 'TL';
   List<String> costIds = [];
+  Map<String, double> shares = {};
   _LineCtl([JobLine? l]) {
     if (l == null) return;
     item.text = l.item;
     amount.text = l.tutar == null ? '' : amountText(l.tutar, '');
     pb = l.pb;
     costIds = [...l.costIds];
+    shares = {...l.shares};
   }
 
   void dispose() {
@@ -221,6 +229,7 @@ class _JobEditorState extends State<JobEditor> {
           'tutar': a.v,
           'pb': l.pb,
           'costIds': l.costIds,
+          'shares': l.shares,
         }).toMap(),
       );
     }
@@ -236,7 +245,7 @@ class _JobEditorState extends State<JobEditor> {
     }
     final k = int.tryParse(km.text.replaceAll(RegExp(r'[.,\s]'), ''));
     final st = StoreScope.of(context);
-    final r = await st.saveJobChecked(
+    final r = await st.saveJobAllocated(
       widget.car.id,
       carryOver(j?.data, {
         'tarih': date,
@@ -268,6 +277,249 @@ class _JobEditorState extends State<JobEditor> {
       );
     }
     Navigator.pop(context);
+  }
+
+  List<Cost> _costs(Store st) => st.costsOf(widget.car.id);
+
+  /// What other Work done records take of [c] (this job left out).
+  double _takenElsewhere(Store st, Cost c) {
+    final whole = (c.tutar ?? 0).toDouble();
+    var t = 0.0;
+    for (final (_, v) in usesOf(
+      c.id,
+      whole,
+      st.jobsOf(widget.car.id),
+      exceptJob: j?.id ?? '',
+    )) {
+      t += v;
+    }
+    // Other lines of this same job.
+    for (final o in lines) {
+      if (o.costIds.contains(c.id)) t += o.shares[c.id] ?? whole;
+    }
+    return t;
+  }
+
+  Widget _lineMenu(BuildContext context, Store st, _LineCtl l) =>
+      PopupMenuButton<String>(
+        tooltip: 'Line',
+        onSelected: (v) async {
+          switch (v) {
+            case 'link':
+              await _pickCosts(context, st, l);
+            case 'record':
+              await _recordAsCost(context, st, l);
+            case 'remove':
+              setState(() => lines.remove(l));
+          }
+        },
+        itemBuilder: (_) => [
+          const PopupMenuItem(value: 'link', child: Text('Link expenses…')),
+          if (l.costIds.isEmpty)
+            const PopupMenuItem(
+              value: 'record',
+              child: Text('Record as a cost in the ledger'),
+            ),
+          const PopupMenuItem(value: 'remove', child: Text('Remove line')),
+        ],
+      );
+
+  /// The ledger costs a line uses, each with its share; tap to share.
+  List<Widget> _linkedCosts(BuildContext context, Store st, _LineCtl l) {
+    if (l.costIds.isEmpty) return const [];
+    final byId = {for (final c in _costs(st)) c.id: c};
+    return [
+      Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        children: [
+          for (final id in l.costIds)
+            InputChip(
+              avatar: const Icon(Icons.receipt_long, size: 16),
+              label: Text(switch (byId[id]) {
+                null => '(cost removed)',
+                final c => [
+                  c.item,
+                  fmtD(c.tarih),
+                  l.shares[id] == null
+                      ? amt(c.tutar, c.pb)
+                      : '${amt(l.shares[id], c.pb)} of ${amt(c.tutar, c.pb)}',
+                ].join(' · '),
+              }),
+              onPressed: byId[id] == null
+                  ? null
+                  : () => _editShare(context, st, l, byId[id]!),
+              onDeleted: () => setState(() {
+                l.costIds = [...l.costIds]..remove(id);
+                l.shares.remove(id);
+              }),
+            ),
+        ],
+      ),
+    ];
+  }
+
+  /// The job's total from what is on screen (linked costs at their own
+  /// dates; typed amounts at the job's date).
+  List<Widget> _totalLine(Store st) {
+    if (!lines.any((l) => l.costIds.isNotEmpty || l.amount.text.isNotEmpty)) {
+      return const [];
+    }
+    final tmp = Job(j?.id ?? '', {
+      'tarih': date,
+      'lines': [
+        for (final l in lines)
+          {
+            'item': l.item.text,
+            'tutar': parseAmt(l.amount.text).v,
+            'pb': l.pb,
+            'costIds': l.costIds,
+            'shares': l.shares,
+          },
+      ],
+    });
+    final t = jobTotal(tmp, widget.car, _costs(st), st.money);
+    return [
+      Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Text(
+          'Total: ${cm(t, widget.car.currency)}',
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+      ),
+    ];
+  }
+
+  Future<void> _pickCosts(BuildContext context, Store st, _LineCtl l) async {
+    final all = [..._costs(st)]..sort((a, b) => b.tarih.compareTo(a.tarih));
+    final picked = await openPage<List<String>>(
+      context,
+      _CostPicker(
+        costs: all,
+        chosen: l.costIds,
+        left: (c) => leftOf((c.tutar ?? 0).toDouble(), _takenElsewhere(st, c)),
+      ),
+    );
+    if (picked == null) return;
+    setState(() {
+      l.costIds = picked;
+      l.shares.removeWhere((k, _) => !picked.contains(k));
+      // A cost partly used elsewhere: take what is left, not the whole.
+      for (final id in picked) {
+        final c = all.where((c) => c.id == id).firstOrNull;
+        if (c == null || l.shares.containsKey(id)) continue;
+        final whole = (c.tutar ?? 0).toDouble();
+        final others = _takenElsewhere(st, c) - whole; // minus this line
+        if (others > 0) l.shares[id] = leftOf(whole, others);
+      }
+      if (l.item.text.trim().isEmpty && picked.length == 1) {
+        l.item.text = all.firstWhere((c) => c.id == picked.first).item;
+      }
+      l.amount.clear();
+    });
+  }
+
+  Future<void> _editShare(
+    BuildContext context,
+    Store st,
+    _LineCtl l,
+    Cost c,
+  ) async {
+    final whole = (c.tutar ?? 0).toDouble();
+    final mine = l.shares[c.id] ?? whole;
+    final left = leftOf(whole, _takenElsewhere(st, c) - mine);
+    final ctl = TextEditingController(text: amountText(mine, ''));
+    final v = await showDialog<double>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text('Share of ${c.item}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${amt(c.tutar, c.pb)} on ${fmtD(c.tarih)}. Free for this '
+              'line: ${amt(left, c.pb)}.',
+              style: const TextStyle(color: PL.muted),
+            ),
+            TextField(
+              controller: ctl,
+              autofocus: true,
+              keyboardType: decimalKb,
+              decoration: InputDecoration(labelText: 'Amount (${c.pb})'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(d),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(d, whole),
+            child: const Text('Whole cost'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(d, parseAmt(ctl.text).v),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+    ctl.dispose();
+    if (v == null || !context.mounted) return;
+    if (v <= 0 || !fits(left, 0, v)) {
+      return snack(
+        context,
+        'Choose an amount above 0 and up to ${amt(left, c.pb)}.',
+      );
+    }
+    setState(() {
+      if (cents(v) == cents(whole)) {
+        l.shares.remove(c.id);
+      } else {
+        l.shares[c.id] = cents(v);
+      }
+    });
+  }
+
+  /// A line that is real spending not yet in the ledger: makes the ledger
+  /// cost from the line (text, amount, currency, the job's date and type)
+  /// through the normal cost save, then links the line to it.
+  Future<void> _recordAsCost(BuildContext context, Store st, _LineCtl l) async {
+    final a = parseAmt(l.amount.text);
+    if (l.item.text.trim().isEmpty || a.err || a.v == null) {
+      return snack(context, 'Give the line a text and an amount first.');
+    }
+    if (precisionOf(date) != DatePrecision.day) {
+      return snack(
+        context,
+        'A cost needs an exact day: pick the job\'s day first.',
+      );
+    }
+    if (!await confirm(
+      context,
+      'Add this to the ledger?',
+      '${l.item.text.trim()} · ${amt(a.v, l.pb)} on ${fmtD(date)}. It is '
+          'saved as a cost now and linked to this line.',
+    )) {
+      return;
+    }
+    if (!context.mounted) return;
+    final r = await st.saveCostChecked(widget.car.id, {
+      'item': l.item.text.trim(),
+      'tutar': a.v,
+      'tutarF': a.f,
+      'pb': l.pb,
+      'tarih': date,
+      'type': type.key,
+    });
+    if (!context.mounted || !linkSaved(context, r)) return;
+    setState(() {
+      l.costIds = [r.id];
+      l.shares.clear();
+      l.amount.clear();
+    });
   }
 
   @override
@@ -389,51 +641,63 @@ class _JobEditorState extends State<JobEditor> {
           for (final l in lines)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    flex: 3,
-                    child: TextField(
-                      controller: l.item,
-                      decoration: InputDecoration(
-                        labelText: 'Part or work',
-                        suffixIcon: l.costIds.isEmpty
-                            ? null
-                            : const Tooltip(
-                                message: 'Linked to a cost in the ledger',
-                                child: Icon(Icons.link, size: 18),
-                              ),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: TextField(
+                          controller: l.item,
+                          decoration: InputDecoration(
+                            labelText: 'Part or work',
+                            suffixIcon: l.costIds.isEmpty
+                                ? null
+                                : const Tooltip(
+                                    message: 'Linked to a cost in the ledger',
+                                    child: Icon(Icons.link, size: 18),
+                                  ),
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: l.amount,
-                      keyboardType: decimalKb,
-                      decoration: const InputDecoration(labelText: 'Amount'),
-                    ),
-                  ),
-                  DropdownButton<String>(
-                    value: l.pb,
-                    items: [
-                      for (final p in currencies)
-                        DropdownMenuItem(value: p, child: Text(p)),
+                      // A line linked to the ledger takes its amounts from
+                      // there; an amount typed here would count twice.
+                      if (l.costIds.isEmpty) ...[
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: l.amount,
+                            keyboardType: decimalKb,
+                            decoration: const InputDecoration(
+                              labelText: 'Amount',
+                            ),
+                          ),
+                        ),
+                        DropdownButton<String>(
+                          value: l.pb,
+                          items: [
+                            for (final p in currencies)
+                              DropdownMenuItem(value: p, child: Text(p)),
+                          ],
+                          onChanged: (v) => setState(() => l.pb = v!),
+                        ),
+                      ],
+                      _lineMenu(context, st, l),
                     ],
-                    onChanged: (v) => setState(() => l.pb = v!),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () => setState(() => lines.remove(l)),
-                  ),
+                  ..._linkedCosts(context, st, l),
                 ],
               ),
             ),
+          ..._totalLine(st),
           const SizedBox(height: 8),
           tf(note, 'Note', lines: 4),
           const Text(
-            'Lines linked to a ledger cost count that cost in the job total. '
-            'The job does not add to the car\'s spending: the ledger does.',
+            'Link a line to expenses already in the ledger (⋮ › Link '
+            'expenses): they count in this job\'s total at their own date '
+            'and currency, and can be shared between jobs. The job never '
+            'adds to the car\'s spending: the ledger does.',
             style: TextStyle(color: PL.muted, fontSize: 12),
           ),
         ],
@@ -464,3 +728,101 @@ Future<String?> _pickMaint(
     ],
   ),
 );
+
+/// Picks ledger costs of the car for a Work done line: newest first, with
+/// a search, and what is still free of each.
+class _CostPicker extends StatefulWidget {
+  final List<Cost> costs;
+  final List<String> chosen;
+  final double Function(Cost) left;
+  const _CostPicker({
+    required this.costs,
+    required this.chosen,
+    required this.left,
+  });
+  @override
+  State<_CostPicker> createState() => _CostPickerState();
+}
+
+class _CostPickerState extends State<_CostPicker> {
+  late final sel = {...widget.chosen};
+  String q = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = [
+      for (final c in widget.costs)
+        if (matchesQuery(q, [c.item, c.note, c.tarih, c.project])) c,
+    ];
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Link expenses'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, [
+              for (final c in widget.costs)
+                if (sel.contains(c.id)) c.id,
+            ]),
+            child: Text('Done (${sel.length})'),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: TextField(
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search),
+                hintText: 'Search the ledger',
+              ),
+              onChanged: (v) => setState(() => q = v),
+            ),
+          ),
+          Expanded(
+            child: ListView(
+              children: [
+                for (final c in shown)
+                  Builder(
+                    builder: (context) {
+                      final whole = (c.tutar ?? 0).toDouble();
+                      final free = widget.left(c);
+                      final mine = sel.contains(c.id);
+                      final full = !mine && free <= 0 && whole > 0;
+                      return CheckboxListTile(
+                        value: mine,
+                        onChanged: full
+                            ? null
+                            : (v) => setState(
+                                () => v! ? sel.add(c.id) : sel.remove(c.id),
+                              ),
+                        title: Text(c.item),
+                        subtitle: Text(
+                          [
+                            fmtD(c.tarih),
+                            amt(c.tutar, c.pb),
+                            if (full)
+                              'used in full by other Work done'
+                            else if (cents(free) < cents(whole))
+                              '${amt(free, c.pb)} still free',
+                          ].join(' · '),
+                        ),
+                      );
+                    },
+                  ),
+                if (shown.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text(
+                      'No costs match.',
+                      style: TextStyle(color: PL.muted),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

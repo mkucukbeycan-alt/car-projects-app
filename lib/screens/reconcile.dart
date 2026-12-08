@@ -84,9 +84,11 @@ class _ReconcilePageState extends State<ReconcilePage> {
       wishes: st.wishOf(car.id),
       maint: st.maintOf(car.id),
       budgets: st.budgetOf(car.id),
-      unlinkedPurchases: unlinkedPurchases({
-        car.id: st.costsOf(car.id),
-      }, st.items).length,
+      unlinkedPurchases: unlinkedPurchases(
+        {car.id: st.costsOf(car.id)},
+        st.items,
+        jobsByCar: {car.id: st.jobsOf(car.id)},
+      ).length,
     );
     final ai = aiRecordsOf(st, car);
     return Scaffold(
