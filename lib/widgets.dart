@@ -510,3 +510,29 @@ class DeletedCarPage extends StatelessWidget {
     body: const Center(child: Text('This car was deleted.')),
   );
 }
+
+/// One line of text in a dialog; null when cancelled.
+Future<String?> askText(BuildContext context, String label, String initial) {
+  final c = TextEditingController(text: initial);
+  return showDialog<String>(
+    context: context,
+    builder: (d) => AlertDialog(
+      content: TextField(
+        controller: c,
+        autofocus: true,
+        decoration: InputDecoration(labelText: label),
+        onSubmitted: (v) => Navigator.pop(d, v),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(d),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(d, c.text),
+          child: const Text('OK'),
+        ),
+      ],
+    ),
+  );
+}

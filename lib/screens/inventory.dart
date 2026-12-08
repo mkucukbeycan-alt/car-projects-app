@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import '../format.dart';
 import '../inventory.dart';
 import '../models.dart';
+import '../part_history.dart';
+import '../shelf.dart';
 import '../store.dart';
 import '../sync.dart';
 import '../theme.dart';
@@ -24,8 +26,12 @@ String _where(Store st, Item i) {
 }
 
 /// The purchase an item came from, if it still exists.
+/// A garage-cost purchase (Stage 3) comes as a cost-like record under its
+/// '@garage:' id.
 Cost? purchaseOf(Store st, Item i) => i.cost.isEmpty
     ? null
+    : i.costCar == garageLedger
+    ? garageCostsAsCosts(st.gcosts.where((g) => g.id == i.cost)).firstOrNull
     : st.costsOf(i.costCar).where((c) => c.id == i.cost).firstOrNull;
 
 /// The Parts tab of the workshop: every physical item, by state.
@@ -321,12 +327,24 @@ class _ItemPageState extends State<ItemPage> {
       // Leaving "Fitted" or changing car frees its position.
       if (i != null && (state != 'Fitted' || carId != i.carId)) 'slot': '',
       if (i == null) 'createdAt': todayStr(),
+      // Stage 3: a state set by hand is an event too (R5, appended).
+      if (i != null && (state != i.state || carId != i.carId))
+        'history': [
+          ...i.history,
+          ...handEvents(
+            i,
+            act: 'state',
+            date: todayStr(),
+            state: state,
+            car: carId,
+          ),
+        ],
     }, id: i?.id);
     if (!mounted || !linkSaved(context, r)) return;
     if (i != null &&
         i.slot.isNotEmpty &&
         (state != 'Fitted' || carId != i.carId)) {
-      st.unfitItem(i, state: state, toWorkshop: carId.isEmpty);
+      st.unfitItem(i, state: state, toWorkshop: carId.isEmpty, history: false);
     }
     Navigator.pop(context);
   }
@@ -378,9 +396,13 @@ class _ItemPageState extends State<ItemPage> {
                 )) {
                   return;
                 }
-                if (i.slot.isNotEmpty) await st.unfitItem(i);
-                st.deleteDoc(st.itemsRef, i.id);
-                if (context.mounted) Navigator.pop(context);
+                // Stage 3: strict link check on the server (doc 31).
+                final kept = await st.deleteItemChecked(i);
+                if (!context.mounted) return;
+                if (kept.isNotEmpty) {
+                  return snack(context, 'Kept: ${kept.join('; ')}.');
+                }
+                Navigator.pop(context);
               },
             ),
           TextButton(onPressed: () => _save(st), child: const Text('Save')),
@@ -451,12 +473,16 @@ class _ItemPageState extends State<ItemPage> {
                 title: Text(buy.item),
                 subtitle: Text(
                   [
-                    st.car(i.costCar)?.title ?? '',
+                    i.costCar == garageLedger
+                        ? 'Garage cost'
+                        : st.car(i.costCar)?.title ?? '',
                     fmtD(buy.tarih),
                     amt(buy.tutar, buy.pb),
                     if (i.unitCost != null)
                       'this part: ${amt(i.unitCost, i.pb)} (a share, not '
                           'added to totals)',
+                    if (i.alloc.isNotEmpty)
+                      'share carried by ${_jobName(st, i.alloc)}',
                   ].where((s) => s.isNotEmpty).join(' · '),
                 ),
                 trailing: TextButton(
@@ -501,11 +527,78 @@ class _ItemPageState extends State<ItemPage> {
                 ),
               ),
             ],
+            ..._historyOf(st, i),
           ],
         ],
       ),
     );
   }
+}
+
+/// The Work done record [id] by title, on any car.
+String _jobName(Store st, String id) {
+  for (final c in st.cars) {
+    for (final j in st.jobsOf(c.id)) {
+      if (j.id == id) return '“${j.title}” (${c.title})';
+    }
+  }
+  return 'a Work done record';
+}
+
+/// The part's history (Stage 3, R5): every event as entered, in date
+/// order, undone ones struck through. Read only.
+List<Widget> _historyOf(Store st, Item i) {
+  if (i.history.isEmpty) return const [];
+  final live = {for (final e in effectiveEvents(i.history)) e.id};
+  final all = [for (final (k, m) in i.history.indexed) PartEvent(m, k)]
+    ..sort((a, b) {
+      final c = periodStart(a.date).compareTo(periodStart(b.date));
+      return c != 0 ? c : a.seq.compareTo(b.seq);
+    });
+  final cur = currentState(i.history);
+  String carName(String c) => st.car(c)?.title ?? c;
+  String slotName(String c, String s) =>
+      st.buildOf(c).where((b) => b.id == s).firstOrNull?.name ?? '';
+  String jobTitle(String c, String j) =>
+      st.jobsOf(c).where((x) => x.id == j).firstOrNull?.title ?? '';
+  return [
+    const SectionTitle('History'),
+    if (cur.uncertain)
+      const Text(
+        'Order uncertain: two events fall in the same period with dates of '
+        'different precision. The state was left as it was; make a date '
+        'exact to settle it.',
+        style: TextStyle(color: PL.orange, fontSize: 12),
+      ),
+    for (final e in all)
+      if (e.act != 'reversed')
+        ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(switch (e.act) {
+            'fitted' => Icons.build_circle_outlined,
+            'removed' => Icons.output,
+            'baseline' => Icons.flag_outlined,
+            _ => Icons.edit_note,
+          }, size: 20),
+          title: Text(
+            eventLine(e, carName, slotName),
+            style: live.contains(e.id)
+                ? null
+                : const TextStyle(
+                    decoration: TextDecoration.lineThrough,
+                    color: PL.muted,
+                  ),
+          ),
+          subtitle: Text(
+            [
+              e.date.isEmpty ? 'date not known' : fmtD(e.date),
+              if (e.job.isNotEmpty) jobTitle(e.car, e.job),
+              if (!live.contains(e.id)) 'undone',
+            ].where((s) => s.isNotEmpty).join(' · '),
+          ),
+        ),
+  ];
 }
 
 /// Photos that show this physical part (tagged on the photo page).

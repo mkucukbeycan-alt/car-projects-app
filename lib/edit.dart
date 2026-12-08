@@ -323,6 +323,14 @@ const keptFields = [
   // R3: which Work done records use a cost, and the conflict counter
   'alloc',
   'allocRev',
+  // Stage 3 (DB-2, R4, R5): parts needed, blockers, parts in Work done,
+  // part history
+  'needs',
+  'waitFor',
+  'sequential',
+  'partsNone',
+  'parts',
+  'history',
 ];
 
 /// [data] with the [keptFields] of [old] that it does not set itself.

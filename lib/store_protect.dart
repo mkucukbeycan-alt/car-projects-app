@@ -119,7 +119,12 @@ extension ProtectedStore on Store {
   /// The record a link key names, or null for a key of another kind.
   DocumentReference<Map<String, dynamic>>? refOfKey(String key) {
     if (key.startsWith('library:')) return libraryRef.doc(key.substring(8));
+    if (key.startsWith('item:')) return itemsRef.doc(key.substring(5));
+    if (key.startsWith('shelf:')) return shelfRef.doc(key.substring(6));
+    if (key.startsWith('gcost:')) return gcostsRef.doc(key.substring(6));
     final p = key.split(':');
+    if (p.length == 3 && p[0] == 'wish') return wishRef(p[1]).doc(p[2]);
+    if (p.length == 3 && p[0] == 'note') return notesRef(p[1]).doc(p[2]);
     if (p.length != 3) return null;
     final k = XlKind.values.where((x) => x.name == p[0]).firstOrNull;
     if (k == null) return null;
@@ -379,14 +384,30 @@ extension ProtectedStore on Store {
   /// Any other job save goes through [saveJobChecked].
   Future<LinkSave> saveJobAllocated(
     String car,
-    Map<String, dynamic> data, {
+    Map<String, dynamic> jobData, {
     String? id,
     Map<String, Map<String, double>> takeFrom = const {},
   }) async {
+    var data = jobData;
     final ref = id == null ? jobsRef(car).doc() : jobsRef(car).doc(id);
     final local = jobsOf(car).where((j) => j.id == id).firstOrNull;
-    final costs = {for (final c in costsOf(car)) c.id: c};
+    final costs = {
+      for (final c in costsOf(car)) c.id: c,
+      for (final c in garageCostsAsCosts(gcosts)) c.id: c,
+    };
     double whole(String cid) => (costs[cid]?.tutar ?? 0).toDouble();
+    // Stage 3: fitted pieces carry their purchase share on a line.
+    final hasParts =
+        partsOf(data).isNotEmpty || (local?.parts.isNotEmpty ?? false);
+    if (hasParts) {
+      data = withPartLines(
+        data,
+        car: car,
+        jobId: ref.id,
+        items: {for (final i in items) i.id: i},
+        whole: whole,
+      );
+    }
     final before = jobShares(local?.data, whole);
     final after = jobShares(data, whole);
     final changed = {
@@ -404,9 +425,10 @@ extension ProtectedStore on Store {
         if (v > 0) (takes[d.key] ??= {})[e.key] = v;
       }
     }
-    if (changed.isEmpty && takes.isEmpty) {
+    if (changed.isEmpty && takes.isEmpty && !hasParts) {
       return saveJobChecked(car, data, id: id);
     }
+    final partLogs = <String>[];
     final carIds = [for (final c in cars) c.id];
     final clean_ = clean(data);
     final tx = db.runTransaction((t) async {
@@ -429,7 +451,7 @@ extension ProtectedStore on Store {
       }
       final costSnaps = <String, DocumentSnapshot<Map<String, dynamic>>>{};
       for (final cid in touched) {
-        costSnaps[cid] = await t.get(costsRef(car).doc(cid));
+        costSnaps[cid] = await t.get(_costDoc(car, cid));
       }
       double amountOf(String cid) =>
           ((costSnaps[cid]?.data()?['tutar'] as num?) ?? 0).toDouble();
@@ -462,6 +484,7 @@ extension ProtectedStore on Store {
         donors[d.key] = dd!;
       }
       if (problems.isNotEmpty) return problems;
+      final gUsers = <String, Set<String>>{};
       for (final cid in touched) {
         final cs = costSnaps[cid]!;
         final mine = after[cid] ?? 0;
@@ -471,6 +494,25 @@ extension ProtectedStore on Store {
         }
         if (mine <= 0) continue;
         final amount = ((cs.data()!['tutar'] as num?) ?? 0).toDouble();
+        if (isGarageCostId(cid)) {
+          gUsers[cid] = await _garageUsers(garageIdOf(cid), cs.data()!);
+          // A garage cost: shared by every car's Work done and the shelf
+          // charges (v0.24.4), all counted against it (board doc 35).
+          final others = await _garageTaken(
+            t,
+            garageIdOf(cid),
+            cs.data()!,
+            exceptJob: '$car/${ref.id}',
+          );
+          if (!fits(amount, others, mine)) {
+            problems.add(
+              '“${cs.data()!['item'] ?? 'the garage cost'}” has only '
+              '${leftOf(amount, others).toStringAsFixed(2)} '
+              '${cs.data()!['pb'] ?? ''} left to share',
+            );
+          }
+          continue;
+        }
         final users = <String>{
           for (final x in (cs.data()!['alloc'] as List?) ?? const []) '$x',
           for (final (j, _) in usesOf(cid, amount, jobsOf(car))) j.id,
@@ -495,7 +537,15 @@ extension ProtectedStore on Store {
         }
       }
       if (problems.isNotEmpty) return problems;
+      final pw = await _jobPartsTx(t, car, ref.id, cur.data(), clean_);
+      if (pw.problems.isNotEmpty) return pw.problems;
       t.set(ref, clean_);
+      for (final x in pw.writes) {
+        x(t);
+      }
+      partLogs
+        ..clear()
+        ..addAll(pw.logs);
       for (final d in donors.entries) {
         t.set(jobsRef(car).doc(d.key), d.value);
       }
@@ -503,6 +553,17 @@ extension ProtectedStore on Store {
         final cs = costSnaps[cid]!;
         if (!cs.exists) continue;
         final using = (after[cid] ?? 0) > 0;
+        if (isGarageCostId(cid)) {
+          final key = '$car/${ref.id}';
+          t.update(cs.reference, {
+            'alloc': {
+              ...gUsers[cid] ?? await _garageUsers(garageIdOf(cid), cs.data()!),
+              if (using) key,
+            }.where((x) => using || x != key).toList(),
+            'allocRev': FieldValue.increment(1),
+          });
+          continue;
+        }
         final gone = released[cid] ?? const <String>{};
         // Read in this transaction, so the full list is safe to write.
         final alloc = <String>{
@@ -516,7 +577,82 @@ extension ProtectedStore on Store {
       }
       return const <String>[];
     });
-    return _linkResult(ref.id, tx, 'Saving ${data['title'] ?? 'Work done'}');
+    final r = await _linkResult(
+      ref.id,
+      tx,
+      'Saving ${data['title'] ?? 'Work done'}',
+    );
+    if (r.ok) {
+      for (final l in partLogs) {
+        logChange(car, l, group: 'Inventory');
+      }
+    }
+    return r;
+  }
+
+  /// The document of cost [cid] of [car]: a ledger cost, or a garage cost
+  /// for an '@garage:' id (Stage 3).
+  DocumentReference<Map<String, dynamic>> _costDoc(String car, String cid) =>
+      isGarageCostId(cid)
+      ? gcostsRef.doc(garageIdOf(cid))
+      : costsRef(car).doc(cid);
+
+  /// Who uses garage cost [gid]: its `alloc` list ('car/job' and
+  /// `shelf:id`) plus, read from the server, every shelf item charging
+  /// it, so charges made before this list existed are included.
+  Future<Set<String>> _garageUsers(String gid, Map<String, dynamic> g) async {
+    final out = <String>{
+      for (final x in (g['alloc'] as List?) ?? const []) '$x',
+    };
+    final sh = await serverGet(shelfRef.where('cost', isEqualTo: gid));
+    for (final d in sh.docs) {
+      final x = ShelfItem(d.id, d.data());
+      if (x.garageBought && x.charged > 0) out.add('shelf:${d.id}');
+    }
+    return out;
+  }
+
+  /// What every user of garage cost [gid] takes, read in [t] (jobs) and
+  /// from the server (shelf items), leaving out [exceptJob] ('car/job')
+  /// and use [exceptUse] of shelf item [exceptShelf].
+  Future<double> _garageTaken(
+    Transaction t,
+    String gid,
+    Map<String, dynamic> g, {
+    String exceptJob = '',
+    String exceptShelf = '',
+    String exceptUse = '',
+  }) async {
+    final whole = ((g['tutar'] as num?) ?? 0).toDouble();
+    final key = garageCostId(gid);
+    final users = await _garageUsers(gid, g);
+    // Jobs this device knows of that use it, in case the list lags.
+    for (final c in cars) {
+      for (final j in jobsOf(c.id)) {
+        if (jobShare(j.data, key, whole) > 0) users.add('${c.id}/${j.id}');
+      }
+    }
+    var taken = 0.0;
+    for (final u in users) {
+      if (u.startsWith('shelf:')) {
+        final sid = u.substring(6);
+        final d = await t.get(shelfRef.doc(sid));
+        if (!d.exists) continue;
+        final x = ShelfItem(sid, d.data()!);
+        if (!x.garageBought || x.cost != gid) continue;
+        for (final use in x.uses) {
+          if (sid == exceptShelf && use.id == exceptUse) continue;
+          taken += use.charge ?? 0;
+        }
+        continue;
+      }
+      if (u == exceptJob) continue;
+      final i = u.indexOf('/');
+      if (i <= 0) continue;
+      final d = await t.get(jobsRef(u.substring(0, i)).doc(u.substring(i + 1)));
+      taken += jobShare(d.data(), key, whole);
+    }
+    return taken;
   }
 
   /// An inventory part from its page.
@@ -578,6 +714,11 @@ extension ProtectedStore on Store {
       'budget' => 'the budget line',
       'maint' => 'the maintenance item',
       'job' => 'the Work done record',
+      'item' => 'the part',
+      'shelf' => 'the shelf item',
+      'gcost' => 'the garage cost',
+      'wish' => 'the planned work',
+      'note' => 'the notebook entry',
       _ => 'the record',
     };
   }
@@ -1038,6 +1179,8 @@ extension ShelfInUse on Store {
       final d = cur.data();
       if (d == null) return ['the shelf item no longer exists'];
       final x = ShelfItem(item, d);
+      Set<String>? gUsers;
+      DocumentReference<Map<String, dynamic>>? gRef;
       if (charge > 0 && !remove) {
         if (!x.garageBought) {
           return [
@@ -1052,25 +1195,23 @@ extension ShelfInUse on Store {
           return ['a monthly garage cost cannot be charged to a car'];
         }
         final whole = ((gd['tutar'] as num?) ?? 0).toDouble();
-        // Every shelf item on this garage cost, as on the server now.
-        final others = await serverGet(
-          shelfRef.where('cost', isEqualTo: x.cost),
+        // Every shelf charge and Work done share on this garage cost, as on
+        // the server now (one conflict point, board doc 35).
+        final taken = await _garageTaken(
+          t,
+          x.cost,
+          gd,
+          exceptShelf: item,
+          exceptUse: uid,
         );
-        var taken = 0.0;
-        for (final o in others.docs) {
-          final ox = o.id == item ? x : ShelfItem(o.id, o.data());
-          if (!ox.garageBought) continue;
-          for (final ou in ox.uses) {
-            if (o.id == item && ou.id == uid) continue;
-            taken += ou.charge ?? 0;
-          }
-        }
         if (!fits(whole, taken, charge)) {
           return [
             'only ${leftOf(whole, taken).toStringAsFixed(2)} '
                 '${gd['pb'] ?? ''} of the purchase is left to charge',
           ];
         }
+        gUsers = await _garageUsers(x.cost, gd);
+        gRef = g.reference;
       }
       final uses = [
         for (final o in x.uses)
@@ -1078,6 +1219,12 @@ extension ShelfInUse on Store {
         if (!remove) u,
       ];
       t.update(ref, {'uses': uses});
+      if (gRef != null) {
+        t.update(gRef, {
+          'alloc': {...gUsers!, 'shelf:$item'}.toList(),
+          'allocRev': FieldValue.increment(1),
+        });
+      }
       return const <String>[];
     });
     return _linkResult(item, tx, 'Saving the use of ${use['note'] ?? ''}');
@@ -1170,5 +1317,444 @@ extension ShelfInUse on Store {
       );
     }
     return '';
+  }
+}
+
+/// The writes a Work done save makes to parts (Stage 3, R4/R5), worked
+/// out inside its transaction after every read.
+class _PartWrites {
+  final problems = <String>[];
+  final writes = <void Function(Transaction t)>[];
+  final logs = <String>[];
+}
+
+extension JobParts on Store {
+  /// Reads in [t] what the part entries of a Work done touch, and works
+  /// out the writes: history events (appended, never edited), the
+  /// resulting item state from the latest DATED event, `alloc` (which
+  /// Work done carries the piece's share), build sheet membership, and,
+  /// for a removed part with no record, a new inventory item (no purchase,
+  /// no price) or, when thrown away, the build record's place and fate.
+  /// [newJob] is changed in place: created item ids and the build
+  /// record's earlier place are stored on its entries, for reversal.
+  Future<_PartWrites> _jobPartsTx(
+    Transaction t,
+    String car,
+    String jobId,
+    Map<String, dynamic>? oldJob,
+    Map<String, dynamic> newJob,
+  ) async {
+    final w = _PartWrites();
+    final before = partsOf(oldJob);
+    var after = partsOf(newJob);
+    if (before.isEmpty && after.isEmpty) return w;
+    // An entry reopened in an editor that had not yet seen the record
+    // made for a removed part keeps that record.
+    final oldByE = {for (final p in before) p.e: p};
+    after = [
+      for (final p in after)
+        if (!p.fitted &&
+            p.item.isEmpty &&
+            oldByE[p.e] != null &&
+            !oldByE[p.e]!.fitted &&
+            oldByE[p.e]!.slot == p.slot)
+          JobPart({
+            ...p.toMap(),
+            'item': oldByE[p.e]!.item,
+            if (p.was.isEmpty && oldByE[p.e]!.was.isNotEmpty)
+              'was': oldByE[p.e]!.was,
+          })
+        else
+          p,
+    ];
+    final date = '${newJob['tarih'] ?? ''}';
+    final title = '${newJob['title'] ?? oldJob?['title'] ?? 'Work done'}';
+    final diff = partsDiff(
+      before,
+      after,
+      dateBefore: '${oldJob?['tarih'] ?? ''}',
+      dateAfter: date,
+    );
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    var n = 0;
+    String evId(String e) => '$jobId:$e:$stamp${n++}';
+
+    // Reads: every item named, and every build record touched.
+    final itemData = <String, Map<String, dynamic>?>{};
+    for (final id in {
+      for (final p in [...diff.reverse, ...diff.apply, ...after])
+        if (p.item.isNotEmpty) p.item,
+    }) {
+      itemData[id] = (await t.get(itemsRef.doc(id))).data();
+    }
+    final buildData = <String, Map<String, dynamic>?>{};
+    Future<Map<String, dynamic>?> build(String c, String slot) async {
+      final k = '$c/$slot';
+      if (!buildData.containsKey(k)) {
+        buildData[k] = (await t.get(buildRef(c).doc(slot))).data();
+      }
+      return buildData[k];
+    }
+
+    final add = <String, List<Map<String, dynamic>>>{};
+    final created = <String, Map<String, dynamic>>{};
+    final buildSet = <String, Map<String, dynamic>>{}; // 'car/slot' -> fields
+
+    // 1. Reversals of entries changed or taken out.
+    for (final p in diff.reverse) {
+      if (p.item.isNotEmpty) {
+        final d = itemData[p.item];
+        if (d != null) {
+          final h = Item(p.item, d).history;
+          final cancelled = {
+            for (final x in h)
+              if (x['act'] == 'reversed') '${x['corrects']}',
+          };
+          for (final x in h) {
+            if (x['job'] == jobId &&
+                x['e'] == p.e &&
+                x['act'] != 'reversed' &&
+                !cancelled.contains('${x['id']}')) {
+              (add[p.item] ??= []).add(
+                partEvent(
+                  id: evId(p.e),
+                  act: 'reversed',
+                  date: '${x['date'] ?? ''}',
+                  job: jobId,
+                  e: p.e,
+                  corrects: '${x['id']}',
+                ),
+              );
+            }
+          }
+        }
+      }
+      if (!p.fitted && p.was.isNotEmpty && p.slot.isNotEmpty) {
+        if (await build(car, p.slot) != null) {
+          buildSet['$car/${p.slot}'] = {
+            'place': p.was['place'] ?? FieldValue.delete(),
+            'fate': p.was['fate'] ?? FieldValue.delete(),
+            'removedOn': p.was['removedOn'] ?? FieldValue.delete(),
+          };
+        }
+      }
+    }
+
+    // 2. New or changed entries.
+    final fittedSlots = {
+      for (final p in after)
+        if (p.fitted && p.slot.isNotEmpty) p.slot,
+    };
+    final applied = <String, JobPart>{};
+    for (final p in diff.apply) {
+      if (p.fitted) {
+        final d = itemData[p.item];
+        if (p.item.isEmpty || d == null) {
+          w.problems.add('a part picked as fitted no longer exists');
+          continue;
+        }
+        final i = Item(p.item, d);
+        // Never two open fits: a part fitted elsewhere now must come off
+        // first, unless this fit is dated before its latest event (then
+        // it is history only).
+        final h = [...i.history, ...?add[p.item]];
+        final cur = currentState(h).state;
+        final latest = effectiveEvents(h).lastOrNull?.date ?? i.createdAt;
+        final where = cur ?? PartState(i.state, i.carId, i.slot);
+        final later =
+            periodStart(date).compareTo(periodStart(latest)) >= 0 ||
+            latest.isEmpty;
+        if (later &&
+            where.state == 'Fitted' &&
+            (where.car != car || where.slot != p.slot)) {
+          w.problems.add(
+            '${i.name} is fitted ${where.car == car ? 'in another position' : 'on another car'} '
+            'now; record taking it off first',
+          );
+          continue;
+        }
+        if (later && (where.state == 'Sold' || where.state == 'Scrapped')) {
+          w.problems.add('${i.name} is ${where.state.toLowerCase()}');
+          continue;
+        }
+        (add[p.item] ??= []).add(
+          partEvent(
+            id: evId(p.e),
+            act: 'fitted',
+            date: date,
+            car: car,
+            slot: p.slot,
+            job: jobId,
+            e: p.e,
+          ),
+        );
+        applied[p.e] = p;
+        continue;
+      }
+      // Removed.
+      final state = stateOfFate(p.fate);
+      var item = p.item;
+      Map<String, dynamic> was = const {};
+      final rec = p.slot.isEmpty ? null : await build(car, p.slot);
+      if (item.isEmpty && p.fate != 'discarded') {
+        // A part with no record (e.g. a factory part): a new inventory
+        // item, with no purchase and no price (board doc 33).
+        item = itemsRef.doc().id;
+        final name = '${rec?['name'] ?? p.note}'.trim();
+        created[item] = {
+          'name': name.isEmpty ? 'Removed part' : name,
+          'partNo': '${rec?['number'] ?? ''}',
+          'brand': '${rec?['brand'] ?? ''}',
+          'carId': '',
+          'state': 'Fitted',
+          'location': '',
+          'slot': '',
+          'costCar': '',
+          'cost': '',
+          'pb': '',
+          'note': p.note,
+          'src': 'removed',
+          'createdAt': date,
+          'history': [
+            // It was on the car before, from a day not known.
+            partEvent(
+              id: '$jobId:${p.e}:on',
+              act: 'fitted',
+              date: '',
+              car: car,
+              slot: p.slot,
+            ),
+          ],
+        };
+        itemData[item] = created[item];
+      } else if (item.isNotEmpty && itemData[item] == null) {
+        w.problems.add('a part picked as removed no longer exists');
+        continue;
+      }
+      if (item.isNotEmpty) {
+        (add[item] ??= []).add(
+          partEvent(
+            id: evId(p.e),
+            act: 'removed',
+            date: date,
+            car: car,
+            slot: p.slot,
+            job: jobId,
+            e: p.e,
+            state: state,
+          ),
+        );
+      }
+      // The position is empty now unless this Work done fits something
+      // there: its build record goes off the car, the old values kept.
+      if (rec != null && !fittedSlots.contains(p.slot)) {
+        was = {
+          'place': rec['place'],
+          'fate': rec['fate'],
+          'removedOn': rec['removedOn'],
+        }..removeWhere((_, v) => v == null);
+        buildSet['$car/${p.slot}'] = {
+          'place': 'Off the car',
+          'fate': buildFateOf(p.fate),
+          if (isDay(date)) 'removedOn': date,
+        };
+      }
+      applied[p.e] = JobPart({
+        ...p.toMap(),
+        'item': item,
+        if (was.isNotEmpty) 'was': was,
+      });
+    }
+    if (w.problems.isNotEmpty) return w;
+
+    // The entries as stored, with created ids and earlier places.
+    newJob['parts'] = [for (final p in after) (applied[p.e] ?? p).toMap()];
+
+    // 3. Item updates: history, state, alloc, build membership.
+    final lines = [
+      for (final l in (newJob['lines'] as List?) ?? const [])
+        if (l is Map) l,
+    ];
+    final carrying = {
+      for (final p in [for (final p in after) applied[p.e] ?? p])
+        if (p.fitted &&
+            p.item.isNotEmpty &&
+            lines.any((l) => '${l['part'] ?? ''}' == p.e))
+          p.item,
+    };
+    final membership = <String, Map<String, bool>>{}; // car/slot -> add?
+    for (final id in {...add.keys, ...carrying, ...created.keys}) {
+      final d = itemData[id];
+      if (d == null) continue;
+      final i = Item(id, d);
+      final upd = appendEvents(i, add[id] ?? const [], today: todayStr());
+      final out = <String, dynamic>{...upd.update};
+      if (add[id] == null) out.remove('history');
+      // The Work done that carries the piece's share (first fit only).
+      if (carrying.contains(id)) {
+        if (i.alloc.isNotEmpty && i.alloc != jobId) {
+          w.problems.add(
+            '${i.name}: its purchase share is already carried by another '
+            'Work done record. Open this record again',
+          );
+          continue;
+        }
+        out['alloc'] = jobId;
+      } else if (i.alloc == jobId) {
+        out['alloc'] = FieldValue.delete();
+      }
+      final wasFit = created.containsKey(id)
+          ? null
+          : (i.state == 'Fitted' && i.slot.isNotEmpty
+                ? (i.carId, i.slot)
+                : null);
+      final nowState = '${out['state'] ?? i.state}';
+      final nowSlot = '${out['slot'] ?? i.slot}';
+      final nowCar = '${out['carId'] ?? i.carId}';
+      final nowFit = nowState == 'Fitted' && nowSlot.isNotEmpty
+          ? (nowCar, nowSlot)
+          : null;
+      if (wasFit != nowFit) {
+        if (wasFit != null) {
+          (membership['${wasFit.$1}/${wasFit.$2}'] ??= {})[id] = false;
+        }
+        if (nowFit != null) {
+          (membership['${nowFit.$1}/${nowFit.$2}'] ??= {})[id] = true;
+        }
+      }
+      if (upd.uncertain) {
+        w.logs.add(
+          'Part: ${i.name}: order of events uncertain, state left as it was',
+        );
+      }
+      if (created.containsKey(id)) {
+        final data = {...created[id]!, ...out};
+        w.writes.add((t) => t.set(itemsRef.doc(id), data));
+        w.logs.add('Part: ${i.name} taken off, kept as a record ($nowState)');
+      } else {
+        w.writes.add((t) => t.update(itemsRef.doc(id), out));
+        for (final e in add[id] ?? const <Map<String, dynamic>>[]) {
+          w.logs.add(
+            'Part: ${i.name} ${switch (e['act']) {
+              'fitted' => 'fitted',
+              'removed' => 'taken off (${e['state']})',
+              _ => 'event undone',
+            }} in $title',
+          );
+        }
+      }
+    }
+    if (w.problems.isNotEmpty) return w;
+    for (final m in membership.entries) {
+      final k = m.key.indexOf('/');
+      final c = m.key.substring(0, k), slot = m.key.substring(k + 1);
+      if (await build(c, slot) == null) continue;
+      final plus = [
+        for (final e in m.value.entries)
+          if (e.value) e.key,
+      ];
+      final minus = [
+        for (final e in m.value.entries)
+          if (!e.value) e.key,
+      ];
+      w.writes.add((t) {
+        if (minus.isNotEmpty) {
+          t.update(buildRef(c).doc(slot), {
+            'items': FieldValue.arrayRemove(minus),
+          });
+        }
+        if (plus.isNotEmpty) {
+          t.update(buildRef(c).doc(slot), {
+            'items': FieldValue.arrayUnion(plus),
+          });
+        }
+      });
+    }
+    for (final b in buildSet.entries) {
+      final k = b.key.indexOf('/');
+      final c = b.key.substring(0, k), slot = b.key.substring(k + 1);
+      w.writes.add((t) => t.update(buildRef(c).doc(slot), b.value));
+    }
+    return w;
+  }
+
+  /// Deletes inventory part [i] through the strict link check (Stage 3,
+  /// doc 31): refused while a part needed, a Work done record, a build
+  /// sheet position or a photo points at it, or while it is fitted. Needs
+  /// a connection. Returns why it was kept ('' list = deleted).
+  Future<List<String>> deleteItemChecked(Item i) async {
+    final why = <String>[
+      for (final c in cars) ...[
+        if (buildOf(c.id).any((b) => b.items.contains(i.id)))
+          'a build sheet position of ${c.name} holds it',
+        if (photosOf(c.id).any((p) => p.parts.contains(i.id)))
+          'a photo of ${c.name} shows it',
+      ],
+    ];
+    if (why.isNotEmpty) return why;
+    final r = await protectedDelete(
+      [
+        DelTarget(
+          ref: itemsRef.doc(i.id),
+          key: itemKey(i.id),
+          label: i.name,
+          keep: (now) => [
+            if ('${now['slot'] ?? ''}'.isNotEmpty || now['state'] == 'Fitted')
+              'it is fitted to a car',
+          ],
+        ),
+      ],
+      of: 'item-delete',
+      what: 'Delete ${i.name}',
+    );
+    if (r.deleted.isNotEmpty) {
+      if (i.carId.isNotEmpty) {
+        logChange(i.carId, 'Part deleted: ${i.name}', group: 'Inventory');
+      }
+      return const [];
+    }
+    if (r.kept.isNotEmpty) return r.kept;
+    if (r.unconfirmed > 0) return const [];
+    return [
+      'nothing deleted: this needs a connection${r.error.isEmpty ? '' : ' (${r.error})'}',
+    ];
+  }
+
+  /// Deletes Work done [jobId] of [car]: its part events are reversed and
+  /// the shares it carried released, in one transaction (history is never
+  /// deleted). Needs a connection when it has parts.
+  Future<LinkSave> deleteJobChecked(String car, String jobId) async {
+    final ref = jobsRef(car).doc(jobId);
+    final local = jobsOf(car).where((j) => j.id == jobId).firstOrNull;
+    if (local == null || local.parts.isEmpty) {
+      deleteDoc(jobsRef(car), jobId);
+      return LinkSave(jobId);
+    }
+    final logs = <String>[];
+    final tx = db.runTransaction((t) async {
+      final cur = await t.get(ref);
+      final d = cur.data();
+      if (d == null) return const <String>[];
+      final w = await _jobPartsTx(t, car, jobId, d, {
+        'tarih': d['tarih'],
+        'title': d['title'],
+        'parts': const [],
+        'lines': const [],
+      });
+      if (w.problems.isNotEmpty) return w.problems;
+      for (final x in w.writes) {
+        x(t);
+      }
+      t.delete(ref);
+      logs.addAll(w.logs);
+      return const <String>[];
+    });
+    final r = await _linkResult(jobId, tx, 'Deleting ${local.title}');
+    if (r.ok) {
+      for (final l in logs) {
+        logChange(car, l, group: 'Inventory');
+      }
+    }
+    return r;
   }
 }

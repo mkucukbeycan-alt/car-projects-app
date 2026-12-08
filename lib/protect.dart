@@ -49,6 +49,14 @@ class Mark {
 /// The key of a library item as a link target.
 String libKey(String id) => 'library:$id';
 
+/// Stage 3 link targets that are not Excel-owned records: an inventory
+/// part, a shelf item, a garage cost, a work item, a notebook entry.
+String itemKey(String id) => 'item:$id';
+String shelfKey(String id) => 'shelf:$id';
+String gcostKey(String id) => 'gcost:$id';
+String wishKey(String car, String id) => 'wish:$car:$id';
+String noteKey(String car, String id) => 'note:$car:$id';
+
 /// What a record points at, as target keys ([refKey] for Excel-owned
 /// records, [libKey] for library items), each with a short description of
 /// the record pointing. One list for both directions: the deletion check
@@ -77,12 +85,38 @@ Map<String, String> outgoingLinks(
     case 'wish':
       add(XlKind.budget, car, d['budget'], 'planned work');
       add(XlKind.job, car, d['job'], 'planned work');
+      // Stage 3: parts needed and what the work waits for.
+      for (final n in (d['needs'] as List?) ?? const []) {
+        if (n is! Map) continue;
+        for (final id in (n['items'] as List?) ?? const []) {
+          if ('$id'.isNotEmpty) out[itemKey('$id')] = 'a part needed';
+        }
+        final sh = '${n['shelf'] ?? ''}';
+        if (sh.isNotEmpty) out[shelfKey(sh)] = 'a part needed';
+      }
+      for (final w in (d['waitFor'] as List?) ?? const []) {
+        if (w is! Map || '${w['id'] ?? ''}'.isEmpty || car.isEmpty) continue;
+        out[w['kind'] == 'note'
+                ? noteKey(car, '${w['id']}')
+                : wishKey(car, '${w['id']}')] =
+            'planned work waiting for it';
+      }
     case 'job':
       for (final ln in (d['lines'] as List?) ?? const []) {
         if (ln is Map) {
           for (final id in (ln['costIds'] as List?) ?? const []) {
-            add(XlKind.cost, car, id, 'a Work done line');
+            final s = '$id';
+            if (s.startsWith('@garage:')) {
+              out[gcostKey(s.substring(8))] = 'a Work done line';
+            } else {
+              add(XlKind.cost, car, id, 'a Work done line');
+            }
           }
+        }
+      }
+      for (final p in (d['parts'] as List?) ?? const []) {
+        if (p is Map && '${p['item'] ?? ''}'.isNotEmpty) {
+          out[itemKey('${p['item']}')] = 'a Work done record';
         }
       }
       for (final id in (d['maint'] as List?) ?? const []) {
@@ -97,7 +131,18 @@ Map<String, String> outgoingLinks(
         }
       }
     case 'item':
-      add(XlKind.cost, '${d['costCar'] ?? ''}', d['cost'], 'an inventory part');
+      if (d['costCar'] == garageLedger) {
+        // Stage 3: made from a garage cost.
+        final g = '${d['cost'] ?? ''}';
+        if (g.isNotEmpty) out[gcostKey(g)] = 'an inventory part';
+      } else {
+        add(
+          XlKind.cost,
+          '${d['costCar'] ?? ''}',
+          d['cost'],
+          'an inventory part',
+        );
+      }
     case 'shelf':
       // A garage cost is not an Excel-owned record: nothing to guard.
       if (d['costCar'] != garageLedger) {

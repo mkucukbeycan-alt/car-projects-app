@@ -1,0 +1,146 @@
+// Parts in Work done (Stage 3, R4; proposal §2.4, §2.6, §8). A Work done
+// record lists the parts it fitted or removed (`Job.parts`, each with a
+// stable key `e`). Saving the record appends events to each part's
+// history (lib/part_history.dart) and carries the piece's share of its
+// purchase on a job line (`part: e`), through the R3 allocation.
+//
+// Money rules (owner 2026-12-08, board doc 35):
+// - a piece carries its share ONCE: `Item.alloc` names the Work done that
+//   took it, set on the first fit from a purchase. A refit elsewhere is a
+//   technical event only, with no share;
+// - a piece of a car-ledger purchase fitted to ANOTHER car keeps its money
+//   with the car that bought it (no line);
+// - a piece of a GARAGE purchase moves its share onto the car (cost id
+//   '@garage:<id>'), the rest stays a garage cost;
+// - pieces are stored to the cent and the LAST piece of a purchase takes
+//   the remainder, so the pieces add up exactly to the cost.
+import 'allocation.dart';
+import 'models.dart';
+import 'shelf.dart';
+
+/// The parts of job data as stored.
+List<JobPart> partsOf(Map<String, dynamic>? job) => [
+  for (final p in (job?['parts'] as List?) ?? const [])
+    if (p is Map) JobPart(Map<String, dynamic>.from(p)),
+];
+
+/// The cost id a piece's share goes under on a job of [car]: its ledger
+/// cost when bought for [car], `@garage:id` when bought as a garage
+/// cost, '' when it has no purchase or was bought for another car.
+String partCostId(Item i, String car) {
+  if (i.cost.isEmpty || i.unitCost == null) return '';
+  if (i.costCar == garageLedger) return garageCostId(i.cost);
+  return i.costCar == car ? i.cost : '';
+}
+
+/// What piece [i] carries of its purchase of amount [whole]: its unit
+/// cost to the cent; the last piece (by id) of a purchase whose pieces
+/// add up to the cost takes the remainder.
+double pieceShare(Item i, Iterable<Item> all, double whole) {
+  final own = cents(i.unitCost ?? 0);
+  final sib = [
+    for (final x in all)
+      if (x.costCar == i.costCar && x.cost == i.cost && x.unitCost != null) x,
+  ]..sort((a, b) => a.id.compareTo(b.id));
+  if (sib.isEmpty || sib.last.id != i.id) return own;
+  final sum = sib.fold(0.0, (s, x) => s + (x.unitCost ?? 0));
+  if ((sum - whole).abs() > allocTolerance * sib.length) return own;
+  var others = 0.0;
+  for (final x in sib) {
+    if (x.id != i.id) others += cents(x.unitCost ?? 0);
+  }
+  final r = cents(whole - others);
+  return r < 0 ? 0 : r;
+}
+
+/// Job data [data] of [car] (record [jobId]) with the piece-share lines
+/// brought in step with its fitted parts: one line per fitted piece that
+/// carries its purchase share here, none for any other. Lines typed by
+/// hand are never touched. [whole] gives a cost's amount by cost id.
+Map<String, dynamic> withPartLines(
+  Map<String, dynamic> data, {
+  required String car,
+  required String jobId,
+  required Map<String, Item> items,
+  required double Function(String costId) whole,
+}) {
+  final parts = partsOf(data);
+  final lines = [
+    for (final l in (data['lines'] as List?) ?? const [])
+      if (l is Map) Map<String, dynamic>.from(l),
+  ];
+  final byPart = {
+    for (final l in lines)
+      if ('${l['part'] ?? ''}'.isNotEmpty) '${l['part']}': l,
+  };
+  final out = <Map<String, dynamic>>[
+    for (final l in lines)
+      if ('${l['part'] ?? ''}'.isEmpty) l,
+  ];
+  for (final p in parts) {
+    if (!p.fitted || p.item.isEmpty) continue;
+    final i = items[p.item];
+    if (i == null) continue;
+    final cid = partCostId(i, car);
+    // Already carried by another Work done: a refit, no new share.
+    if (cid.isEmpty || (i.alloc.isNotEmpty && i.alloc != jobId)) continue;
+    final old = byPart[p.e];
+    final share =
+        old != null && (old['costIds'] as List?)?.contains(cid) == true
+        ? ((old['shares'] as Map?)?[cid] as num?)?.toDouble() ??
+              pieceShare(i, items.values, whole(cid))
+        : pieceShare(i, items.values, whole(cid));
+    out.add({
+      'item': old?['item'] ?? 'Part: ${i.name}',
+      'pb': i.pb.isEmpty ? (old?['pb'] ?? 'TL') : i.pb,
+      'costIds': [cid],
+      'shares': {cid: share},
+      'part': p.e,
+    });
+  }
+  return {...data, 'lines': out};
+}
+
+/// A fresh key for a new part entry of a job.
+String nextPartKey(Iterable<JobPart> parts) {
+  var n = 1;
+  final used = {for (final p in parts) p.e};
+  while (used.contains('p$n')) {
+    n++;
+  }
+  return 'p$n';
+}
+
+/// The build sheet fate a removed part's position takes when nothing is
+/// fitted in its place by the same Work done.
+String buildFateOf(String fate) => switch (fate) {
+  'sold' => 'Sold',
+  'discarded' => 'Gone',
+  _ => 'Keep as spare',
+};
+
+/// How a Work done changes its part entries: entries that stay as they
+/// were (same piece, position, fate and job date) are left alone; every
+/// other old entry is reversed and every other new one applied.
+({List<JobPart> reverse, List<JobPart> apply}) partsDiff(
+  List<JobPart> before,
+  List<JobPart> after, {
+  required String dateBefore,
+  required String dateAfter,
+}) {
+  final old = {for (final p in before) p.e: p};
+  final keep = <String>{
+    for (final p in after)
+      if (dateBefore == dateAfter && (old[p.e]?.sameAs(p) ?? false)) p.e,
+  };
+  return (
+    reverse: [
+      for (final p in before)
+        if (!keep.contains(p.e)) p,
+    ],
+    apply: [
+      for (final p in after)
+        if (!keep.contains(p.e)) p,
+    ],
+  );
+}

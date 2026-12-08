@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import '../edit.dart' show carryOver;
 import '../format.dart';
 import '../hdate.dart';
+import '../inventory.dart' show groupItems, groupCounts;
+import '../readiness.dart';
 import '../models.dart';
 import '../packages.dart';
 import '../notebook_text.dart';
@@ -19,6 +21,7 @@ import '../widgets.dart';
 import 'cost_editor.dart' show BudgetEditor;
 import 'jobs.dart' show JobEditor;
 import 'project.dart';
+import 'readiness_view.dart';
 import 'wish_review.dart';
 
 Color noteColor(String kind) => switch (kind) {
@@ -749,16 +752,23 @@ class _WishTile extends StatelessWidget {
               )
             : null,
       ),
-      subtitle: Text(
-        [
-          if (w.why.isNotEmpty) w.why,
-          if (w.parts.isNotEmpty) 'Parts: ${w.parts}',
-          if (w.status != 'Open' && w.status != 'Done') w.status,
-          if (w.job.isNotEmpty) 'Recorded as Work done',
-        ].join('\n'),
-        maxLines: 3,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 12),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Stage 3: readiness, derived on read (nothing when not assessed).
+          ?readinessLine(st, car.id, w),
+          Text(
+            [
+              if (w.why.isNotEmpty) w.why,
+              if (w.parts.isNotEmpty) 'Parts: ${w.parts}',
+              if (w.status != 'Open' && w.status != 'Done') w.status,
+              if (w.job.isNotEmpty) 'Recorded as Work done',
+            ].join('\n'),
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 12),
+          ),
+        ],
       ),
       trailing: w.budget.isEmpty
           ? null
@@ -799,6 +809,16 @@ class _WishEditorState extends State<WishEditor> {
         : '${w!.effort}'.replaceFirst(RegExp(r'\.0$'), ''),
   );
 
+  // Stage 3 (DB-2): parts needed, what it waits for, sequential project,
+  // "no parts needed". All optional.
+  late var needs = [for (final n in w?.needs ?? const <PartNeed>[]) n.toMap()];
+  late var waitFor = <Map<String, dynamic>>[
+    for (final (k, id) in w?.waitFor ?? const <(String, String)>[])
+      {'kind': k, 'id': id},
+  ];
+  late bool sequential = w?.sequential ?? false;
+  late bool partsNone = w?.partsNone ?? false;
+
   Future<void> _save() async {
     if (title.text.trim().isEmpty) return snack(context, 'Name the job.');
     final st = StoreScope.of(context);
@@ -822,6 +842,10 @@ class _WishEditorState extends State<WishEditor> {
         'parent': parent,
         'project': project && parent.isEmpty,
         'effort': double.tryParse(effort.text.replaceAll(',', '.')),
+        'needs': needs,
+        'waitFor': waitFor,
+        'sequential': sequential && project && parent.isEmpty,
+        'partsNone': partsNone && needs.isEmpty,
         'from': w?.from,
         'src': w?.src,
         'ord': w?.ord ?? DateTime.now().millisecondsSinceEpoch,
@@ -903,6 +927,369 @@ class _WishEditorState extends State<WishEditor> {
         ),
       ),
   ];
+
+  // ---------------- Stage 3: readiness, parts needed, waits for ----------
+
+  /// This item as edited now, for its readiness line.
+  WishItem _asEdited() => WishItem(w?.id ?? '', {
+    ...?w?.data,
+    'item': title.text,
+    'need': need,
+    'whenKind': whenKind,
+    'due': due,
+    'status': status,
+    'parent': parent,
+    'needs': needs,
+    'waitFor': waitFor,
+    'partsNone': partsNone && needs.isEmpty,
+  });
+
+  List<Widget> _readiness(BuildContext context) {
+    final st = StoreScope.of(context);
+    final r = readinessFor(st, widget.car.id, _asEdited());
+    return [
+      Padding(
+        padding: const EdgeInsets.only(top: 4, bottom: 4),
+        child: Text(
+          'Readiness: ${r.label.label}',
+          style: TextStyle(color: readyColor(r.label)),
+        ),
+      ),
+      for (final x in r.reasons)
+        Text('· $x', style: const TextStyle(color: PL.muted, fontSize: 12)),
+      for (final x in r.stale)
+        Text(
+          '· To review: $x',
+          style: const TextStyle(color: PL.orange, fontSize: 12),
+        ),
+    ];
+  }
+
+  List<Widget> _needsSection(BuildContext context) {
+    final st = StoreScope.of(context);
+    final items = itemsById(st);
+    final claims = claimsOf(st);
+    final shelf = shelfById(st);
+    return [
+      SectionTitle(
+        'Parts needed',
+        trailing: TextButton.icon(
+          icon: const Icon(Icons.add),
+          label: const Text('Add'),
+          onPressed: () => _addNeed(context, st),
+        ),
+      ),
+      for (final (k, m) in needs.indexed)
+        Builder(
+          builder: (_) {
+            final n = PartNeed(m);
+            final s = needState(n, items, claims, shelf: shelf);
+            return ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(
+                s.met ? Icons.check_circle_outline : Icons.pending_outlined,
+                color: s.met ? PL.green : PL.orange,
+                size: 20,
+              ),
+              title: Text('${n.name}${n.qty > 1 ? ' × ${n.qty}' : ''}'),
+              subtitle: Text(
+                [
+                  s.met
+                      ? (n.items.isNotEmpty
+                            ? '${s.inHand} in hand'
+                            : n.shelf.isNotEmpty
+                            ? 'on the shelf'
+                            : 'workshop supplies it')
+                      : s.why,
+                  if (n.route.isNotEmpty) needRoutes[n.route] ?? '',
+                  'fit: ${fitLabels[n.fit] ?? 'not checked'}',
+                ].join(' · '),
+              ),
+              onTap: () => _editNeed(context, k),
+              trailing: IconButton(
+                tooltip: 'Remove',
+                icon: const Icon(Icons.close),
+                onPressed: () =>
+                    setState(() => needs = [...needs]..removeAt(k)),
+              ),
+            );
+          },
+        ),
+      if (needs.isEmpty)
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('No parts needed'),
+          value: partsNone,
+          onChanged: (v) => setState(() => partsNone = v),
+        ),
+    ];
+  }
+
+  String _nextNeedKey() {
+    var n = 1;
+    final used = {for (final m in needs) '${m['k']}'};
+    while (used.contains('n$n')) {
+      n++;
+    }
+    return 'n$n';
+  }
+
+  Future<void> _addNeed(BuildContext context, Store st) async {
+    final how = await showDialog<String>(
+      context: context,
+      builder: (d) => SimpleDialog(
+        title: const Text('Add a part needed'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(d, 'inv'),
+            child: const Text('A part I have (inventory)'),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(d, 'shelf'),
+            child: const Text('Something on the shelf'),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(d, 'name'),
+            child: const Text('Just a name (to buy or find)'),
+          ),
+        ],
+      ),
+    );
+    if (how == null || !context.mounted) return;
+    if (how == 'inv') {
+      // Groups of identical pieces in hand; taking some never asks which.
+      final free = [
+        for (final i in st.items)
+          if (inHandStates.contains(i.state) || i.state == 'Ordered') i,
+      ];
+      final g = await showDialog<List<Item>>(
+        context: context,
+        builder: (d) => SimpleDialog(
+          title: const Text('Which part?'),
+          children: [
+            for (final g in groupItems(free))
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(d, g),
+                child: Text(
+                  '${g.first.name}${g.length > 1 ? ' × ${g.length}' : ''}'
+                  '${g.first.partNo.isEmpty ? '' : ' · ${g.first.partNo}'}'
+                  ' · ${groupCounts(g)}',
+                ),
+              ),
+          ],
+        ),
+      );
+      if (g == null || !context.mounted) return;
+      var n = 1;
+      if (g.length > 1) {
+        final c = await showDialog<int>(
+          context: context,
+          builder: (d) => SimpleDialog(
+            title: Text('How many of ${g.length}?'),
+            children: [
+              for (var k = 1; k <= g.length && k <= 20; k++)
+                SimpleDialogOption(
+                  onPressed: () => Navigator.pop(d, k),
+                  child: Text('$k'),
+                ),
+            ],
+          ),
+        );
+        if (c == null) return;
+        n = c;
+      }
+      // Pieces not claimed by another active need first.
+      final claims = claimsOf(st);
+      final pick = [...g]
+        ..sort(
+          (a, b) =>
+              (claims[a.id]?.length ?? 0).compareTo(claims[b.id]?.length ?? 0),
+        );
+      setState(() {
+        needs = [
+          ...needs,
+          PartNeed({
+            'k': _nextNeedKey(),
+            'name': g.first.name,
+            'partNo': g.first.partNo,
+            'qty': n,
+            'items': [for (final i in pick.take(n)) i.id],
+          }).toMap(),
+        ];
+      });
+      return;
+    }
+    if (how == 'shelf') {
+      final x = await showDialog<ShelfItem>(
+        context: context,
+        builder: (d) => SimpleDialog(
+          title: const Text('Which shelf item?'),
+          children: [
+            for (final x in st.shelf)
+              if (!x.isUsedUp)
+                SimpleDialogOption(
+                  onPressed: () => Navigator.pop(d, x),
+                  child: Text(x.name),
+                ),
+          ],
+        ),
+      );
+      if (x == null) return;
+      setState(() {
+        needs = [
+          ...needs,
+          PartNeed({'k': _nextNeedKey(), 'name': x.name, 'shelf': x.id})
+              .toMap(),
+        ];
+      });
+      return;
+    }
+    final name = await askText(context, 'Part needed', '');
+    if (name == null || name.trim().isEmpty) return;
+    setState(() {
+      needs = [
+        ...needs,
+        PartNeed({'k': _nextNeedKey(), 'name': name.trim()}).toMap(),
+      ];
+    });
+  }
+
+  /// Route and fit of a need (physical availability and technical
+  /// suitability stay apart).
+  Future<void> _editNeed(BuildContext context, int k) async {
+    var m = {...needs[k]};
+    await showDialog<void>(
+      context: context,
+      builder: (d) => StatefulBuilder(
+        builder: (d, set) => AlertDialog(
+          title: Text('${m['name']}'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('How it comes', style: TextStyle(color: PL.muted)),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final e in needRoutes.entries)
+                      ChoiceChip(
+                        label: Text(e.value),
+                        selected: '${m['route'] ?? ''}' == e.key,
+                        onSelected: (_) =>
+                            set(() => m = {...m, 'route': e.key}),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                const Text('Does it fit?', style: TextStyle(color: PL.muted)),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final e in fitLabels.entries)
+                      ChoiceChip(
+                        label: Text(e.value),
+                        selected: '${m['fit'] ?? ''}' == e.key,
+                        onSelected: (_) => set(() => m = {...m, 'fit': e.key}),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(d),
+              child: const Text('Done'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    setState(() => needs = [...needs]..[k] = PartNeed(m).toMap());
+  }
+
+  List<Widget> _waitsSection(BuildContext context) {
+    final st = StoreScope.of(context);
+    final wishes = st.wishOf(widget.car.id);
+    final notes = st.notesOf(widget.car.id);
+    String name(Map<String, dynamic> x) => x['kind'] == 'note'
+        ? notes.where((n) => n.id == x['id']).firstOrNull?.title ??
+              '(entry no longer there)'
+        : wishes.where((o) => o.id == x['id']).firstOrNull?.title ??
+              '(item no longer there)';
+    return [
+      SectionTitle(
+        'Waits for',
+        trailing: TextButton.icon(
+          icon: const Icon(Icons.add_link),
+          label: const Text('Add'),
+          onPressed: () => _addWait(context, st),
+        ),
+      ),
+      if (waitFor.isNotEmpty)
+        Wrap(
+          spacing: 6,
+          children: [
+            for (final (k, x) in waitFor.indexed)
+              InputChip(
+                avatar: Icon(
+                  x['kind'] == 'note' ? Icons.search : Icons.build_outlined,
+                  size: 16,
+                ),
+                label: Text(name(x)),
+                onDeleted: () =>
+                    setState(() => waitFor = [...waitFor]..removeAt(k)),
+              ),
+          ],
+        ),
+    ];
+  }
+
+  Future<void> _addWait(BuildContext context, Store st) async {
+    final wishes = st.wishOf(widget.car.id);
+    final have = {for (final x in waitFor) '${x['id']}'};
+    final picked = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (d) => SimpleDialog(
+        title: const Text('Waits for…'),
+        children: [
+          for (final n in st.notesOf(widget.car.id))
+            if (n.status == 'Open' && !have.contains(n.id))
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(d, {'kind': 'note', 'id': n.id}),
+                child: Text('${n.kind}: ${n.title}'),
+              ),
+          for (final o in wishes)
+            if (o.active && o.id != w?.id && !have.contains(o.id))
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(d, {'kind': 'wish', 'id': o.id}),
+                child: Text(o.title),
+              ),
+        ],
+      ),
+    );
+    if (picked == null || !context.mounted) return;
+    // Refuse a loop (A↔B, A→B→C→A, or through milestone order).
+    if (picked['kind'] == 'wish' &&
+        w != null &&
+        waitCycle(
+          w!.id,
+          ['${picked['id']}'],
+          [
+            for (final o in wishes)
+              if (o.id == w!.id) _asEdited() else o,
+          ],
+        )) {
+      return snack(
+        context,
+        'That would make a loop: it already waits for this item.',
+      );
+    }
+    setState(() => waitFor = [...waitFor, picked]);
+  }
 
   /// A merged item: where it went, and undo.
   List<Widget> _mergedBanner(BuildContext context) {
@@ -1130,7 +1517,10 @@ class _WishEditorState extends State<WishEditor> {
           ),
           ..._timing(context),
           tf(why, 'Why', lines: 3),
-          tf(parts, 'Parts needed', lines: 3),
+          ..._readiness(context),
+          ..._needsSection(context),
+          tf(parts, 'Parts notes', lines: 2),
+          ..._waitsSection(context),
           tf(note, 'Note', lines: 4),
           const Text('Status', style: TextStyle(color: PL.muted)),
           const SizedBox(height: 6),
@@ -1163,6 +1553,14 @@ class _WishEditorState extends State<WishEditor> {
               ),
               value: project,
               onChanged: (v) => setState(() => project = v),
+            ),
+          if (project && parent.isEmpty)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Milestones in order'),
+              subtitle: const Text('Each milestone waits for the earlier ones'),
+              value: sequential,
+              onChanged: (v) => setState(() => sequential = v),
             ),
           if (parent.isEmpty && !(w?.merged ?? false) && !project)
             SwitchListTile(

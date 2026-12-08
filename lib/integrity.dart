@@ -2,6 +2,7 @@
 // previewed, logged and undoable migration (source keys on imported rows).
 import 'models.dart';
 import 'reimport.dart';
+import 'shelf.dart' show isGarageCostId, garageIdOf;
 import 'store.dart';
 
 /// A link that points at a record that is not there.
@@ -45,9 +46,54 @@ List<BrokenLink> brokenLinks(Store st) {
     for (final j in st.jobsOf(id)) {
       for (final l in j.lines) {
         for (final cid in l.costIds) {
+          if (isGarageCostId(cid)) {
+            if (!st.gcosts.any((g) => g.id == garageIdOf(cid))) {
+              out.add(
+                BrokenLink(id, 'Job: ${j.title} · ${l.item}', 'garage cost'),
+              );
+            }
+            continue;
+          }
           if (!costs.contains(cid)) {
             out.add(BrokenLink(id, 'Job: ${j.title} · ${l.item}', 'cost $cid'));
           }
+        }
+      }
+    }
+    // Stage 3: parts needed, what work waits for, parts in Work done.
+    final itemIds = {for (final i in st.items) i.id};
+    final shelfIds = {for (final x in st.shelf) x.id};
+    final noteIds = {for (final n in st.notesOf(id)) n.id};
+    for (final w in st.wishOf(id)) {
+      for (final n in w.needs) {
+        for (final i in n.items) {
+          if (!itemIds.contains(i)) {
+            out.add(
+              BrokenLink(id, 'Part needed: ${w.title} · ${n.name}', 'item $i'),
+            );
+          }
+        }
+        if (n.shelf.isNotEmpty && !shelfIds.contains(n.shelf)) {
+          out.add(
+            BrokenLink(id, 'Part needed: ${w.title} · ${n.name}', 'shelf item'),
+          );
+        }
+      }
+      for (final (k, t) in w.waitFor) {
+        if (!(k == 'note' ? noteIds : wishIds).contains(t)) {
+          out.add(BrokenLink(id, 'Waits for: ${w.title}', '$k $t'));
+        }
+      }
+    }
+    for (final j in st.jobsOf(id)) {
+      for (final p in j.parts) {
+        if (p.item.isNotEmpty && !itemIds.contains(p.item)) {
+          out.add(BrokenLink(id, 'Work done: ${j.title}', 'part ${p.item}'));
+        }
+        if (p.slot.isNotEmpty && !parts.contains(p.slot)) {
+          out.add(
+            BrokenLink(id, 'Work done: ${j.title}', 'position ${p.slot}'),
+          );
         }
       }
     }
@@ -103,7 +149,9 @@ List<BrokenLink> brokenLinks(Store st) {
       out.add(BrokenLink(i.carId, 'Part: ${i.name}', 'position ${i.slot}'));
     }
     if (i.cost.isNotEmpty &&
-        !st.costsOf(i.costCar).any((c) => c.id == i.cost)) {
+        (i.costCar == garageLedger
+            ? !st.gcosts.any((g) => g.id == i.cost)
+            : !st.costsOf(i.costCar).any((c) => c.id == i.cost))) {
       out.add(BrokenLink(i.costCar, 'Part: ${i.name}', 'purchase ${i.cost}'));
     }
   }

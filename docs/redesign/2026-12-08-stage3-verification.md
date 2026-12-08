@@ -1,0 +1,82 @@
+# Stage 3 (v0.25.0): parts readiness, parts in Work done, part history
+
+Owner go: 2026-12-08 11:13Z ("Yes, build Stage 3"), with the board's safeguards (doc 35, proposal §8). Scope: proposal `2026-12-08-stage3-proposal.md` — DB-2 with readiness, `waitFor` and sequential projects, R4 parts in Work done, R5 part history, and parts bought as a garage cost.
+
+## What changed
+
+| Item | Change | Stored fields (all optional) |
+|---|---|---|
+| DB-2 | **Planned work** editor: *Parts needed* (a part group from the inventory with a count, a shelf item, or just a name), each with how it comes (buy locally / order from abroad / workshop supplies it / when one turns up) and whether it fits (fits / not sure / does not fit / not checked). *No parts needed* switch. | `WishItem.needs[] {k, name, partNo, qty, route, items, shelf, fit, note}`, `partsNone` |
+| Readiness | Seven labels, derived on read and never stored (`lib/readiness.dart`): Deferred, Blocked by investigation, Awaiting prerequisite, Awaiting parts, Ready, No known blockers, Readiness not assessed. Shown in the editor (with every reason) and as one line under each item in To do (nothing for an item with nothing recorded). | — |
+| Prerequisites | *Waits for…* an open notebook entry (investigation) or another work item. A link that would close a loop (A↔B, A→B→C→A, or through milestone order) is refused. *Milestones in order* on a restoration project. Dropped, merged or deleted prerequisites are **stale**: listed, never blocking. | `waitFor[] {kind, id}`, `sequential` |
+| R4 | **Work done** editor: *Parts fitted and taken off*. **Fitted** picks a part group (identical pieces as one line), how many, and the position. **Taken off** picks the position and what happens to it: Keep as spare / Kept for this car / Sold / Thrown away. Both are optional; a Work done with a title and date still saves. Shelf uses recorded on the Work done are listed, read only. | `Job.parts[] {e, act, item, slot, fate, note, was}`; `JobLine.part` |
+| R5 | **Part page**: *History*, every event in date order; undone events struck through. Fitting, taking off or changing the state by hand adds an event too. | `Item.history[]`, `Item.alloc` |
+| Garage parts | **Garage cost** editor: *Make parts from this purchase* on a one-off garage cost (not one already on the shelf). A fitted piece moves only its share onto the car; the rest stays a garage cost. Car totals add the share at the garage cost's date; garage totals leave it out. | `Item.costCar '@garage'`; job line cost id `@garage:<id>`; on the garage cost: `alloc`, `allocRev` |
+| Protection | Single part delete goes through the strict link check. Deleting a Work done reverses its part events in one transaction instead of deleting them. Data checks list broken needs, waits-for and job-part links. *To review on this car* gains "Planned work with a prerequisite or part no longer there". | — |
+
+### How the money works
+
+- **A piece carries its purchase share once.** The first Work done that fits it from a purchase gets a line with the piece's share and becomes `Item.alloc`. Taking it off, storing it and refitting it later are technical events only; the refit job gets no share. Undoing the refit job leaves the first share. Undoing the first job releases it.
+- **Bought for one car, fitted to another:** the money stays with the car that bought it. The Work done shows "Bought on 997: the money stays there".
+- **Garage purchase:** the share moves to the car. Shelf charges (v0.24.4) and Work done shares are checked together against the one garage cost, in the same transaction, with the garage cost document as the conflict point. Shelf charges made before v0.25.0 are counted (read from the server); nothing is migrated.
+- **Rounding:** shares are stored to the cent, and the last piece of a purchase takes the remainder, so the pieces add up exactly to the cost. The check is on the total (≤ cost + 0.01).
+- **Taken-off parts** with no inventory record get one, with **no purchase and no price**: In stock (spare), Removed (kept for this car) or Sold. **Thrown away** makes no record; the build sheet position goes Off the car › Gone. An **existing** record thrown away is kept as **Scrapped** (board doc 35, decision 2).
+
+### History rules (Gemini check 5)
+
+- Events are appended, never edited or deleted. A change to an entry (another piece, position, fate or job date) appends a reversal and a new event.
+- The current state, car and position come from the **latest dated** event, not the latest entered one. A back-dated event is added to the history only.
+- An item recorded before v0.25.0 keeps its state as a baseline dated at its creation day. Nothing is back-filled.
+- A month or year date sorts at the start of its period. Within one period with mixed precision (May 2026 vs 14 May 2026), the order is "uncertain": the state is not changed, and the part page says so.
+- Fitting a part that is fitted elsewhere now is refused ("record taking it off first"), unless the fit is dated before its latest event.
+
+## Board criteria (doc 35) → tests
+
+| Criterion | Test (`test/stage3_test.dart`) |
+|---|---|
+| Refitting is not a new acquisition | *S3 fog lights: fit (share), remove, refit: shares once* (refit job has no share; undo of refit keeps the first share; undo of the first releases it) |
+| v0.24.4 shelf charges count in the headroom | *garage cost: shelf charges and job shares share one limit* (shelf charge without `alloc` blocks a job share; then the job blocks a further charge) |
+| Cumulative rounding | *last piece takes the remainder*; *1,000 random fits, refits and edits never pass cost + 0.01* (3 amounts) |
+| Baseline for unmigrated items | *baseline: an item without history keeps its state* |
+| Retrospective first events | *a back-dated first event is history only*; *S6 … back-dated before its latest event: history only* |
+| Chronology uncertainty | *latest DATED event wins*; *same day keeps entry order*; *month vs day …: order uncertain, no change*; *year vs month …* |
+| Job edits and reversals | *job edits: slot change = reversal + new event; replay* (2 → 1 pieces, position change, delete replays to never-edited) |
+| Broken references never satisfy a need | *broken link is never Ready, and listed as stale* |
+| Live cross-car conflicts | widget test *live cross-car conflict shows on the next frame* (Mustang line shows Ready, then "allocation conflict" after a Porsche need links the same piece) |
+| Grouped parts, optional detail | *a Work done with title and date only still saves*; editor widget test |
+
+Scenarios: S2 struts (*removed parts by fate; thrown away = no item*, incl. re-saving without a second record and restoring the position), S3 fog lights, S4 clips (*1 of 10 garage clips moves 1 to the car*), S6 cross-car, S7 prerequisites (*precedence*, *sequential project*, *cycles*). S1 (AOS, multi-year) and S5 (Morimoto follow-up) use the same mechanics (prerequisites, parts taken off as spare with no cost) and are in the owner checklist below.
+
+## Evidence (Dev)
+
+- `flutter analyze`: clean. **417 tests pass** (379 before). New file `test/stage3_test.dart` (38 tests, including 4 widget tests).
+- **Emulator: 26 of 26 scenarios pass.** Run: `verification/stage3/emulator-run.jsonl`. Two new ones:
+  - **PIECE**: two devices fit the same piece in two new Work done records at the same moment. Exactly one passes; the other is told the part is fitted in another position; one fitted event is written.
+  - **GCOST**: with 7 of a 10 USD garage cost already charged to the shelf, device A fits a 2 USD piece while device B charges 2 more. Exactly one passes; the total stays 9 ≤ 10.
+- No screenshots this time.
+
+## Owner UAT (V-29)
+
+Use a test car or undo afterwards. Nothing here changes amounts in the ledger.
+
+1. **Struts (S2):** make or open a Work done for the front struts.
+   - *Taken off* › front left strut mount › Keep as spare.
+   - *Taken off* › dust cover › Thrown away.
+   - *Fitted* › the new strut from its purchase.
+   - Save. The mount is in Parts with no price. The dust cover position shows Off the car › Gone. The new strut's share is a line on the job.
+2. **Fog lights (S3):** take a fog light off as a spare in one Work done, refit it in another. The second job has no new share. Its part page shows all events.
+3. **Clips (S4):**
+   - Garage costs › the clip purchase › *Make parts from this purchase* (10).
+   - Fit 1 in a Work done.
+   - The car's Costs summary shows the 1-clip share. The garage cost shows "9 still a garage cost".
+4. **AOS (S1):** on the AOS work item, add a part needed from Parts and one by name only.
+   - Add *Waits for* an open investigation.
+   - The readiness line reads "Blocked by investigation". Close the investigation and it moves on.
+5. **Morimoto (S5):** take the old side markers off as Keep as spare. They appear in Parts with no cost.
+6. **Cross-car (S6):** link the same part as needed on the Mustang and the Porsche. Both show "allocation conflict".
+7. **Prerequisites (S7):** make A wait for B, then try making B wait for A. It is refused.
+8. **Delete a part** that a work item needs. It is refused with the reason.
+
+## Not in Stage 3
+
+Stage 4a (R1 Job `for[]`, R2 `followUp`, R6 Note `costs[]`) and 4b (DB-4 subjects, R7 photo context, R8 merge/split) are not started. Pins stay deferred.
