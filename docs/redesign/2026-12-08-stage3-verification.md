@@ -84,3 +84,11 @@ Stage 4a (R1 Job `for[]`, R2 `followUp`, R6 Note `costs[]`) and 4b (DB-4 subject
 ## v0.25.1 (V-29 finding 1, 12:00Z)
 
 *Taken off* only offered build sheet positions, and the 997's front strut mounts and dust covers are not on its build sheet. Now *Taken off* first asks: a position on the build sheet, or **not on the build sheet: type its name**. A typed part follows the same fates. Keep as spare, Kept for this car and Sold make an inventory record with that name and no price. Thrown away makes no record; the Work done keeps the name. Test: *a part not on the build sheet, taken off by name*.
+
+## v0.25.2 (owner 12:04Z): search first, add at the end
+
+*Fitted* and *Taken off* each open **one searchable list**: inventory groups for Fitted, build sheet positions for Taken off. Its last line is **Add “<what you typed>”**, so a part is added only after searching shows it is not there. That replaces the separate "not on the build sheet" question of v0.25.1. A part added under Fitted becomes an inventory record with no purchase and no price, made when the Work done is saved and fitted by it. Test: *a new part fitted by name: one record, no price*.
+
+**Also in v0.25.2 (V-29 fog/Morimoto test, 12:21Z):**
+- **Two names for one thing.** A build sheet position keeps its own name ("LED Side markers (smoked)") while the inventory part fitted in it has the purchase name ("Morimoto XB LED Side Markers"). The Taken off list now shows "holds: Morimoto XB LED Side Markers" under the position, and you can search by either name. The Work done line reads "Taken off: LED Side markers (smoked) (Morimoto XB LED Side Markers)". Old parts that have no record of their own are added from the search's last line.
+- **Purchase already counted on another Work done** (here, the whole $80.45 was linked by hand to an earlier record): fitting a piece now saves and adds **no second share**, so the money is counted once. Before, the save was refused. The editor says "Its purchase is already counted on “…”: no second share". Garage costs stay strictly checked. Test: *S5 purchase already linked whole by hand: no second share*.

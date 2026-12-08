@@ -775,6 +775,66 @@ void main() {
       expect(parts.last.note, 'Dust cover');
     });
 
+    test('a new part fitted by name: one record, no price', () async {
+      final (db, st) = await garage();
+      final a = await st.saveJobAllocated(
+        'p',
+        job('Door trim', '2026-09-01', [
+          {'e': 'p1', 'act': 'fitted', 'slot': 'trim', 'note': 'Trim seal'},
+        ]),
+      );
+      expect(a.ok, isTrue, reason: a.message);
+      await settleDown();
+      Future<List<Item>> made() async => (await col(db, 'inventory').get()).docs
+          .map((d) => Item(d.id, d.data()))
+          .where((i) => i.src == 'fitted')
+          .toList();
+      final i = (await made()).single;
+      expect(i.name, 'Trim seal');
+      expect(i.state, 'Fitted');
+      expect(i.slot, 'trim');
+      expect(i.cost, '');
+      expect((await jobData(db, 'p', a.id))['lines'], isEmpty);
+      // The editor's copy (no id yet) saved again makes no second record.
+      final b = await st.saveJobAllocated(
+        'p',
+        job('Door trim', '2026-09-01', [
+          {'e': 'p1', 'act': 'fitted', 'slot': 'trim', 'note': 'Trim seal'},
+        ]),
+        id: a.id,
+      );
+      expect(b.ok, isTrue, reason: b.message);
+      await settleDown();
+      expect(await made(), hasLength(1));
+    });
+
+    test('S5 purchase already linked whole by hand: no second share', () async {
+      final (db, st) = await garage();
+      // Before Stage 3: the whole fog purchase linked to a Work done.
+      final a = await st.saveJobAllocated('p', {
+        'tarih': '2026-05-05',
+        'title': 'Fog lights bought',
+        'lines': [
+          {
+            'item': 'Fog lights',
+            'costIds': ['fogs'],
+          },
+        ],
+      });
+      expect(a.ok, isTrue, reason: a.message);
+      await settleDown();
+      final b = await st.saveJobAllocated(
+        'p',
+        job('Fog lights fitted', '2026-05-10', [fit('p1', 'fog1', 'fogL')]),
+      );
+      expect(b.ok, isTrue, reason: b.message);
+      await settleDown();
+      expect((await jobData(db, 'p', b.id))['lines'], isEmpty);
+      final f = await item(db, 'fog1');
+      expect(f.state, 'Fitted');
+      expect(f.alloc, '');
+    });
+
     test('existing item thrown away: kept as Scrapped (doc 35)', () async {
       final (db, st) = await garage();
       final a = await st.saveJobAllocated(

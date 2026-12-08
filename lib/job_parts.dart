@@ -63,6 +63,7 @@ Map<String, dynamic> withPartLines(
   required String jobId,
   required Map<String, Item> items,
   required double Function(String costId) whole,
+  double Function(String costId)? takenElsewhere,
 }) {
   final parts = partsOf(data);
   final lines = [
@@ -90,6 +91,13 @@ Map<String, dynamic> withPartLines(
         ? ((old['shares'] as Map?)?[cid] as num?)?.toDouble() ??
               pieceShare(i, items.values, whole(cid))
         : pieceShare(i, items.values, whole(cid));
+    // The purchase is already counted on other Work done (e.g. linked by
+    // hand before Stage 3): no second share; it is never counted twice.
+    if (old == null &&
+        takenElsewhere != null &&
+        !fits(whole(cid), takenElsewhere(cid), share)) {
+      continue;
+    }
     out.add({
       'item': old?['item'] ?? 'Part: ${i.name}',
       'pb': i.pb.isEmpty ? (old?['pb'] ?? 'TL') : i.pb,
