@@ -135,3 +135,18 @@ Presentation only, no schema change. The board cleared Stage 1 for owner UAT and
 | Keep the compact picker and the desktop side list | Unchanged |
 
 Dev: `flutter analyze` clean, 338 tests pass (new group "stage 1 polish" in `test/stage1_test.dart`). Screenshots in project files `designs/stage1-polish/` (same numbering as above).
+
+## v0.23.2: owner UAT V-27 findings (2026-12-08)
+
+Mehmet ran V-27 on his phone (0.23.1). Garage, each car's information, and Add from a car: OK. Desktop browser: later. Findings, all presentation or navigation, no schema change:
+
+| Finding | Change |
+|---|---|
+| Home should show a large car picture on top, information under it | Phone panel: picture full width on top, facts below |
+| Swiping between cars would help | A sideways swipe on the car page moves to the next or previous car (garage order; sold cars among themselves) and keeps the section |
+| Android Back with the sections sheet open went back to the garage | Predictive back is switched off in the Android manifest (`enableOnBackInvokedCallback="false"`), so Back closes the sheet first; covered by a widget test |
+| Back inside a section went all the way to the garage | Back in a section returns to the car's Home; Back on Home leaves the car |
+| Search always opened the generic screen | Search from a car (app bar or bottom bar) starts on that car and on the section's type (Maintenance, Parts, Photos, Documents, Costs, Notes, Wishlist, Work done); the chips widen it |
+| The section name and All sections both opened the same sheet | The section name is now a label only; All sections opens the sheet; Home appears when not on Home |
+
+Dev: analyze clean, 341 tests pass (group "owner UAT V-27" in `test/stage1_test.dart`). Screenshots in project files `designs/uat-v027/`. The swipe and the Back button need checking on the phone (V-27 repeat).

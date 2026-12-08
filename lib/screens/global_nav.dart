@@ -47,12 +47,15 @@ void onNavSlot(
   int slot, {
   Car? car,
   bool onHome = false,
+  String searchKind = '',
 }) {
   switch (slot) {
     case 2:
       quickAdd(context, car: car);
     case 1 when !onHome:
-      openPage(context, const SearchPage());
+      // From inside a car, search starts on that car (and on the type of
+      // the section, when it has one); the chips widen it (UAT V-27).
+      openPage(context, SearchPage(car: car?.id ?? '', kind: searchKind));
     default:
       homeTab.value = slot == 3 ? 2 : slot;
       if (!onHome) Navigator.of(context).popUntil((r) => r.isFirst);
@@ -64,11 +67,13 @@ class GlobalBar extends StatelessWidget {
   final int selected;
   final Car? car;
   final bool onHome;
+  final String searchKind;
   const GlobalBar({
     super.key,
     this.selected = -1,
     this.car,
     this.onHome = false,
+    this.searchKind = '',
   });
 
   @override
@@ -91,8 +96,13 @@ class GlobalBar extends StatelessWidget {
     child: NavigationBar(
       // A page above the home has no current destination: nothing is red.
       selectedIndex: selected < 0 ? 0 : selected,
-      onDestinationSelected: (i) =>
-          onNavSlot(context, i, car: car, onHome: onHome),
+      onDestinationSelected: (i) => onNavSlot(
+        context,
+        i,
+        car: car,
+        onHome: onHome,
+        searchKind: searchKind,
+      ),
       destinations: [
         for (final (i, (a, b, l)) in _items.indexed)
           NavigationDestination(
@@ -113,18 +123,20 @@ class GlobalRail extends StatelessWidget {
   final int selected;
   final Car? car;
   final bool onHome;
+  final String searchKind;
   const GlobalRail({
     super.key,
     this.selected = -1,
     this.car,
     this.onHome = false,
+    this.searchKind = '',
   });
 
   @override
   Widget build(BuildContext context) => NavigationRail(
     selectedIndex: selected < 0 ? null : selected,
     onDestinationSelected: (i) =>
-        onNavSlot(context, i, car: car, onHome: onHome),
+        onNavSlot(context, i, car: car, onHome: onHome, searchKind: searchKind),
     labelType: NavigationRailLabelType.all,
     backgroundColor: const Color(0xFF121315),
     indicatorColor: Colors.transparent,

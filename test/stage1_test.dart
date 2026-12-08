@@ -512,4 +512,97 @@ void main() {
       expect(t.takeException(), isNull);
     });
   });
+
+  group('owner UAT V-27 (2026-12-08)', () {
+    Future<void> openCar(WidgetTester t, Store st) async {
+      t.view.physicalSize = const Size(1236, 2700);
+      t.view.devicePixelRatio = 3;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(
+        StoreScope(
+          store: st,
+          child: MaterialApp(
+            home: Builder(
+              builder: (c) => Scaffold(
+                body: TextButton(
+                  onPressed: () => Navigator.of(c).push(
+                    MaterialPageRoute(
+                      builder: (_) => StoreScope(
+                        store: st,
+                        child: const VehiclePage(carId: 'p'),
+                      ),
+                    ),
+                  ),
+                  child: const Text('GARAGE'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.tap(find.text('GARAGE'));
+      await t.pumpAndSettle();
+    }
+
+    Future<void> back(WidgetTester t) async {
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+    }
+
+    testWidgets('Back closes the sections sheet, then a section returns '
+        'to the car Home, then Home leaves the car', (t) async {
+      await openCar(t, demoStore());
+      await t.tap(find.text('All sections'));
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('section-photos')), findsOneWidget);
+      await back(t);
+      expect(find.byKey(const ValueKey('section-photos')), findsNothing);
+      expect(find.byType(VehiclePage), findsOneWidget);
+
+      await t.tap(find.text('All sections'));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('section-maintenance')));
+      await t.pumpAndSettle();
+      expect(find.text('Maintenance'), findsWidgets);
+      await back(t);
+      expect(find.byType(VehiclePage), findsOneWidget);
+      expect(find.byKey(const ValueKey('block-mustDo')), findsOneWidget);
+      await back(t);
+      expect(find.byType(VehiclePage), findsNothing);
+      expect(find.text('GARAGE'), findsOneWidget);
+    });
+
+    testWidgets('search from a car starts on that car and section', (t) async {
+      await openCar(t, demoStore());
+      await t.tap(find.text('All sections'));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('section-maintenance')));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Search'));
+      await t.pumpAndSettle();
+      final chips = t.widgetList<ChoiceChip>(find.byType(ChoiceChip));
+      final on = [
+        for (final c in chips)
+          if (c.selected) ((c.label as Text).data ?? ''),
+      ];
+      expect(on, containsAll(['Porsche 997.1 C4S Cabriolet', 'Maintenance']));
+    });
+
+    testWidgets('a sideways swipe moves to the next car, same section', (
+      t,
+    ) async {
+      await openCar(t, demoStore());
+      expect(find.text('Porsche 997.1 C4S Cabriolet'), findsWidgets);
+      await t.fling(
+        find.byKey(const ValueKey('block-mustDo')),
+        const Offset(-300, 0),
+        1500,
+      );
+      await t.pumpAndSettle();
+      expect(find.text('Mercedes E 200 d'), findsWidgets);
+      await t.fling(find.text('Kasko').first, const Offset(300, 0), 1500);
+      await t.pumpAndSettle();
+      expect(find.text('Porsche 997.1 C4S Cabriolet'), findsWidgets);
+    });
+  });
 }
