@@ -150,3 +150,18 @@ The board's joint response ([33](../audits/2026-12-07-v0.18.0/33-board-records-r
 | Engine casting photos: captured unclassified, tagged and linked later | 4b |
 
 Stage 1 is unchanged. Stage 2 starts only after owner V-27 acceptance and Mehmet's go.
+
+## Independent audit checks (Gemini, doc 34) and planned answers
+
+Gemini recorded six checks for Stages 2–4b ([34](../audits/2026-12-07-v0.18.0/34-gemini-audit-register-stages-2-4b.md)). They will be verified once those stages are authorised and built. Planned design, each covered by a test or emulator scenario:
+
+| Check | Planned answer | Evidence |
+|---|---|---|
+| Two **new** jobs allocating the same cost at once | A transaction that only re-reads jobs can't see a job being created at the same moment. So the **cost document itself is the conflict point**: every allocation transaction reads it and writes a bookkeeping counter `allocRev` on it. Two allocations to the same cost always touch the same document, and the second one retries and then sees the first. `allocRev` is not money: amount, currency and date are never written. Allocations need a connection (the strict offline rule from v0.22.2). | Emulator scenario: two devices, two new jobs, same cost, at the same time. One succeeds, the other is refused or reduced to what is left. |
+| The 0.01 tolerance must not add up | Shares are stored rounded to the cent. The check is always on the **total**: Σ shares ≤ cost + 0.01, never per allocation. "What is left" is offered as cost − Σ shares exactly. Repeated allocations therefore never exceed the cost by more than one cent overall. | Unit test: 1,000 random allocations and edits on one cost. The total never exceeds cost + 0.01. |
+| Question totals with mixed currencies | Each share stays in its cost's own currency. The question total converts each distinct (job, cost) share once, at the cost's date, into the car currency. A cost linked directly to the question counts only the part not already shared to its attempts (never below 0, never above the cost). | Unit test: charging-fault scenario with TL, USD and EUR costs, one cost both direct and in an attempt. |
+| "Record as a cost" and privacy | It uses the normal ledger save path (same validation, same import protection, same xl fields). It is then just a cost: the privacy filter covers it in views, search, export, logs and AI context, as for any cost. | Test: a cost created from a line appears only where costs appear. |
+| Part chronology | Events are ordered by date. A month- or year-only date sorts at the start of its period. Same-day events keep their entry order. Current state and slot come from the last event in that order. When a partial date and an exact date fall in the same period, the order is shown as uncertain and the state is not changed silently. Corrections and reversals are new events that point to the event they correct. | Tests: same day, month vs day, back-dated insert, correction, reversal. |
+| Reversals, splits, follow-up cycles | Undo of a job save appends reversal events and never edits earlier ones. A split moves lines together with their shares and fit events; the total per cost is unchanged before and after. `followUp`: walk the chain with a visited set and refuse any revisit, which covers A↔B and A→B→C→A. | Tests for each. Undo round-trip. |
+
+The only stored addition beyond R1–R8 is `allocRev` on the cost document, as the conflict point. Owner approval needed with Stage 2.
