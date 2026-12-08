@@ -406,6 +406,7 @@ extension ProtectedStore on Store {
         jobId: ref.id,
         items: {for (final i in items) i.id: i},
         whole: whole,
+        takenElsewhere: (cid) => _takenElsewhere(car, ref.id, cid, whole(cid)),
       );
     }
     final before = jobShares(local?.data, whole);
@@ -588,6 +589,18 @@ extension ProtectedStore on Store {
       }
     }
     return r;
+  }
+
+  /// What other Work done records already take of ledger cost [cid], as
+  /// this device knows it. A garage cost gives 0: its pieces and shelf
+  /// charges stay strictly checked against each other (board doc 35).
+  double _takenElsewhere(String car, String jobId, String cid, double whole) {
+    if (isGarageCostId(cid)) return 0;
+    var t = 0.0;
+    for (final (_, v) in usesOf(cid, whole, jobsOf(car), exceptJob: jobId)) {
+      t += v;
+    }
+    return t;
   }
 
   /// The document of cost [cid] of [car]: a ledger cost, or a garage cost

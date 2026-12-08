@@ -439,6 +439,10 @@ class _JobEditorState extends State<JobEditor> {
         if (pos.isNotEmpty) pos,
       ].join(' → ');
     }
+    // Position and part names can differ: show both (UAT V-29).
+    if (pos.isNotEmpty && name.isNotEmpty && name != pos) {
+      return 'Taken off: $pos ($name)';
+    }
     return 'Taken off: ${pos.isNotEmpty
         ? pos
         : name.isNotEmpty
@@ -453,6 +457,20 @@ class _JobEditorState extends State<JobEditor> {
     if (i.cost.isEmpty || i.unitCost == null) return 'No purchase linked';
     if (i.alloc.isNotEmpty && i.alloc != j?.id) {
       return 'Refit: its share stays with the Work done that first fitted it';
+    }
+    // Already counted on another Work done (e.g. linked by hand)?
+    final cid = partCostId(i, widget.car.id);
+    final whole = (_costs(st).where((c) => c.id == cid).firstOrNull?.tutar ?? 0)
+        .toDouble();
+    final uses = cid.startsWith('@')
+        ? const <(Job, double)>[]
+        : usesOf(cid, whole, st.jobsOf(widget.car.id), exceptJob: j?.id ?? '');
+    final taken = uses.fold(0.0, (a, u) => a + u.$2);
+    if (!partLines.any((l) => l['part'] == p.e) &&
+        uses.isNotEmpty &&
+        !fits(whole, taken, i.unitCost ?? 0)) {
+      return 'Its purchase is already counted on “${uses.first.$1.title}”: '
+          'no second share';
     }
     if (i.costCar == garageLedger) {
       return 'Its share moves from the garage costs to this car';

@@ -808,6 +808,33 @@ void main() {
       expect(await made(), hasLength(1));
     });
 
+    test('S5 purchase already linked whole by hand: no second share', () async {
+      final (db, st) = await garage();
+      // Before Stage 3: the whole fog purchase linked to a Work done.
+      final a = await st.saveJobAllocated('p', {
+        'tarih': '2026-05-05',
+        'title': 'Fog lights bought',
+        'lines': [
+          {
+            'item': 'Fog lights',
+            'costIds': ['fogs'],
+          },
+        ],
+      });
+      expect(a.ok, isTrue, reason: a.message);
+      await settleDown();
+      final b = await st.saveJobAllocated(
+        'p',
+        job('Fog lights fitted', '2026-05-10', [fit('p1', 'fog1', 'fogL')]),
+      );
+      expect(b.ok, isTrue, reason: b.message);
+      await settleDown();
+      expect((await jobData(db, 'p', b.id))['lines'], isEmpty);
+      final f = await item(db, 'fog1');
+      expect(f.state, 'Fitted');
+      expect(f.alloc, '');
+    });
+
     test('existing item thrown away: kept as Scrapped (doc 35)', () async {
       final (db, st) = await garage();
       final a = await st.saveJobAllocated(

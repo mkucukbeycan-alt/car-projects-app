@@ -668,18 +668,46 @@ Future<Object?> pickPositionOrName(BuildContext context, Store st, Car car) {
     builder: (d) => _SearchPick<BuildItem>(
       title: 'Which part came off ${car.title}?',
       items: list,
-      text: (b) => [b.name, b.unit, b.system, b.number],
+      // The position's name and the part recorded in it can differ
+      // ("LED Side markers (smoked)" holds "Morimoto XB …"): both shown,
+      // both searchable (UAT V-29).
+      text: (b) => [
+        b.name,
+        b.unit,
+        b.system,
+        b.number,
+        for (final id in b.items) st.item(id)?.name ?? '',
+      ],
       addLabel: (q) => 'Add “$q” (not on the build sheet)',
       tile: (b) => ListTile(
         dense: true,
         title: Text(b.name),
         subtitle: Text(
-          [b.system, b.unit].where((s) => s.isNotEmpty).join(' · '),
+          [
+            if (_holds(st, b) case final h when h.isNotEmpty)
+              'holds: $h'
+            else ...[
+              b.system,
+              b.unit,
+            ],
+          ].where((s) => s.isNotEmpty).join(' · '),
         ),
         onTap: () => Navigator.pop(d, b),
       ),
     ),
   );
+}
+
+/// The inventory parts fitted in position [b], by name (× count).
+String _holds(Store st, BuildItem b) {
+  final fitted = [
+    for (final id in b.items)
+      if (st.item(id) case final i? when i.fitted) i,
+  ];
+  return [
+    for (final g in groupItems(fitted))
+      '${g.first.name}${g.length > 1 ? ' × ${g.length}' : ''}',
+  ].join(', ');
 }
 
 /// Picks a group of identical pieces from [stock], or (last line) a typed
