@@ -30,15 +30,25 @@ Color noteColor(String kind) => switch (kind) {
 
 // ---------------- notebook ----------------
 
+/// An open question or diagnostic: what the vehicle's Investigations
+/// section lists (redesign stage 1; no field added).
+bool investigating(NoteEntry n) =>
+    n.open && (n.kind == 'Question' || n.kind == 'Diagnostic');
+
 class NotebookTab extends StatefulWidget {
   final Car car;
-  const NotebookTab({super.key, required this.car});
+
+  /// The view to start on (a key of the chips); null = To do when there
+  /// is open work, else All.
+  final String? initialView;
+  const NotebookTab({super.key, required this.car, this.initialView});
   @override
   State<NotebookTab> createState() => _NotebookTabState();
 }
 
 /// The views of the notebook, one row of chips that scrolls sideways.
 const _views = [
+  ('inv', 'Under investigation'),
   ('open', 'To do'),
   ('Decision', 'Decisions'),
   ('Diagnostic', 'Diagnostics'),
@@ -65,7 +75,9 @@ class _NotebookTabState extends State<NotebookTab> {
           .toLowerCase()
           .contains(q);
 
-  int _count(List<NoteEntry> all, String v) => v == 'open'
+  int _count(List<NoteEntry> all, String v) => v == 'inv'
+      ? all.where(investigating).length
+      : v == 'open'
       ? all.where((n) => n.open).length
       : v.isEmpty
       ? all.length
@@ -76,11 +88,14 @@ class _NotebookTabState extends State<NotebookTab> {
     final st = StoreScope.of(context);
     final car = widget.car;
     final all = st.notesOf(car.id);
-    final v = view ??= all.any((n) => n.open) ? 'open' : '';
+    final v = view ??=
+        widget.initialView ?? (all.any((n) => n.open) ? 'open' : '');
     final q = search.text.trim().toLowerCase();
     final list = all
         .where(
-          (n) => v == 'open'
+          (n) => v == 'inv'
+              ? investigating(n)
+              : v == 'open'
               ? n.open
               : v.isEmpty
               ? true

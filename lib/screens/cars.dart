@@ -18,10 +18,8 @@ import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'car_editor.dart';
-import 'car_page.dart';
-import 'dossier.dart';
 import 'library.dart';
-import '../inventory.dart' show sparesNotCopied;
+import 'vehicle.dart';
 import 'workshop.dart';
 
 /// Garage colours from the design sheet.
@@ -90,7 +88,7 @@ class CarsPage extends StatelessWidget {
                             vehicle: VehicleDisplay(car: c),
                             plaque: SpecPlaque(car: c),
                             onTap: () =>
-                                openPage(context, DossierPage(carId: c.id)),
+                                openPage(context, VehiclePage(carId: c.id)),
                           ),
                         ParkingBay(
                           no: parked.length + 1,
@@ -110,7 +108,8 @@ class CarsPage extends StatelessWidget {
                           subtitle: Text(
                             c.saleTarih.isEmpty ? 'Sold' : fmtD(c.saleTarih),
                           ),
-                          onTap: () => openPage(context, CarPage(carId: c.id)),
+                          onTap: () =>
+                              openPage(context, VehiclePage(carId: c.id)),
                         ),
                     ],
                     const SizedBox(height: 24),
@@ -122,15 +121,13 @@ class CarsPage extends StatelessWidget {
   }
 }
 
-/// The back wall: wordmark, counts, settings, and the four stations.
+/// The back wall: wordmark and the three stations (Parts, Tools, Library).
+/// No counters (redesign stage 1): each car's plaque says its state.
 class WorkshopWall extends StatelessWidget {
   const WorkshopWall({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final st = StoreScope.of(context);
-    final parked = st.cars.where((c) => c.status != CarStatus.sold).length;
-    final tasks = openTasks(st).values.fold(0, (a, b) => a + b);
     return DecoratedBox(
       decoration: const BoxDecoration(
         color: GC.carbon,
@@ -161,23 +158,6 @@ class WorkshopWall extends StatelessWidget {
                       ),
                     ),
                   ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      const SizedBox(height: 22),
-                      Padding(
-                        padding: const EdgeInsets.only(right: 12),
-                        child: Text(
-                          '$parked ${parked == 1 ? 'vehicle' : 'vehicles'}'
-                          ' · $tasks open ${tasks == 1 ? 'task' : 'tasks'}',
-                          style: const TextStyle(
-                            color: GC.text,
-                            fontSize: 12.5,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
                 ],
               ),
             ),
@@ -190,8 +170,7 @@ class WorkshopWall extends StatelessWidget {
                     asset: 'shelf_parts',
                     icon: Icons.inventory_2_outlined,
                     label: 'Parts',
-                    counter:
-                        '${st.items.where((i) => i.inStock).length + sparesNotCopied(st.parts, st.items).length} spare',
+                    counter: '',
                     onTap: () =>
                         openPage(context, const WorkshopPage(initialTab: 1)),
                   ),
@@ -199,56 +178,19 @@ class WorkshopWall extends StatelessWidget {
                     asset: 'cabinet_tools',
                     icon: Icons.handyman_outlined,
                     label: 'Tools',
-                    counter: '${st.shelf.length} items',
+                    counter: '',
                     onTap: () => openPage(context, const WorkshopPage()),
                   ),
                   WorkshopStation(
                     asset: 'shelf_library',
                     icon: Icons.menu_book_outlined,
                     label: 'Library',
-                    counter: '${libraryCount(st)} items',
+                    counter: '',
                     onTap: () => openPage(context, const LibraryPage()),
-                  ),
-                  WorkshopStation(
-                    asset: 'job_board',
-                    icon: Icons.assignment_outlined,
-                    label: 'Job board',
-                    counter: '$tasks open',
-                    onTap: () => _jobBoard(context),
                   ),
                 ],
               ),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _jobBoard(BuildContext context) {
-    final st = StoreScope.of(context);
-    final todo = openTasks(st);
-    showModalBottomSheet(
-      context: context,
-      showDragHandle: true,
-      builder: (c) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('JOB BOARD', style: PL.heading(20)),
-            for (final e in todo.entries)
-              if (st.car(e.key) case final car?)
-                ListTile(
-                  leading: const Icon(Icons.assignment_outlined),
-                  title: Text(car.title),
-                  subtitle: const Text('Open wishlist items and tasks'),
-                  trailing: Text('${e.value} open'),
-                  onTap: () {
-                    Navigator.pop(c);
-                    openPage(context, CarPage(carId: car.id, initialTab: 3));
-                  },
-                ),
-            const SizedBox(height: 12),
           ],
         ),
       ),
@@ -278,7 +220,7 @@ class WorkshopStation extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 3),
       child: Semantics(
         button: true,
-        label: '$label, $counter',
+        label: counter.isEmpty ? label : '$label, $counter',
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(6),
@@ -325,15 +267,16 @@ class WorkshopStation extends StatelessWidget {
                               color: GC.text,
                             ),
                           ),
-                          Text(
-                            counter,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: GC.meta,
+                          if (counter.isNotEmpty)
+                            Text(
+                              counter,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: GC.meta,
+                              ),
                             ),
-                          ),
                         ],
                       ),
                     ),

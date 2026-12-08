@@ -20,6 +20,7 @@ import 'package:carprojects/systems.dart';
 import 'package:carprojects/store.dart';
 import 'package:carprojects/widgets.dart';
 import 'package:carprojects/screens/notebook.dart' show WishTab;
+import 'package:carprojects/screens/vehicle.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -99,6 +100,13 @@ Future<void> _show(WidgetTester t, Store st, Widget page) async {
   await t.pump();
 }
 
+/// A 412 × 900 phone (MediaQuery size, which picks phone or wide layout).
+void _phone(WidgetTester t) {
+  t.view.physicalSize = const Size(1236, 2700);
+  t.view.devicePixelRatio = 3;
+  addTearDown(t.view.reset);
+}
+
 void main() {
   testWidgets('garage home shows bays and shelves', (t) async {
     final st = _store();
@@ -119,9 +127,10 @@ void main() {
     expect(find.text('P03'), findsOneWidget);
     expect(find.text('Park a car'), findsOneWidget);
     expect(find.text('Library'), findsOneWidget);
-    expect(find.text('Job board'), findsOneWidget);
-    expect(find.text('1 open'), findsOneWidget); // the open wish
-    expect(find.text('2 vehicles · 1 open task'), findsOneWidget);
+    // Redesign stage 1: no Job board on the garage, no counters.
+    expect(find.text('Job board'), findsNothing);
+    expect(find.textContaining('open task'), findsNothing);
+    expect(find.textContaining(' spare'), findsNothing);
   });
 
   test('bay pictures: cut-outs, painted body styles, own picture', () {
@@ -215,27 +224,27 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('dossier opens with its nine doors, and the timeline', (t) async {
+  testWidgets('vehicle home: identity, quick actions, relevant blocks only', (
+    t,
+  ) async {
     final st = _store();
-    await _show(t, st, const DossierPage(carId: 'c1'));
+    await _show(t, st, const DossierPage(carId: 'c1')); // old entry point
     await t.binding.setSurfaceSize(const Size(420, 2400));
     await t.pump();
     expect(t.takeException(), isNull);
+    expect(find.byType(VehiclePage), findsOneWidget);
     expect(find.text('RWD · Modified from 4WD'), findsOneWidget);
-    for (final l in [
-      'Build sheet',
-      'Timeline',
-      'Gallery',
-      'Work & tasks',
-      'Parts',
-      'Documents',
-      'Factory vs now',
-      'Before & after',
-      'Costs',
-    ]) {
-      expect(find.text(l), findsWidgets, reason: l);
+    for (final a in ['Photo', 'Work done', 'Note', 'Document']) {
+      expect(find.text(a), findsWidgets, reason: a);
     }
-    expect(find.text('1 modified'), findsOneWidget);
+    expect(find.byKey(const ValueKey('block-mustDo')), findsOneWidget);
+    expect(find.text('Battery drain'), findsOneWidget);
+    expect(find.byKey(const ValueKey('block-recent')), findsOneWidget);
+    // Nothing to say: no block.
+    for (final k in ['attention', 'maintenance', 'investigations', 'papers']) {
+      expect(find.byKey(ValueKey('block-$k')), findsNothing, reason: k);
+    }
+    expect(find.textContaining('%'), findsNothing);
     final tl = timelineOf(st, st.cars.first);
     expect(tl.first.tarih, '2026-11-01'); // newest photo first
     await _show(t, st, const TimelinePage(carId: 'c1'));
@@ -243,25 +252,41 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('every car tab opens', (t) async {
+  testWidgets('every vehicle section opens from the All sections sheet', (
+    t,
+  ) async {
     final st = _store();
-    await _show(t, st, const CarPage(carId: 'c1'));
+    _phone(t);
+    await _show(t, st, const VehiclePage(carId: 'c1'));
     expect(t.takeException(), isNull);
-    expect(find.text('1 must do'), findsOneWidget);
-    expect(find.text('SPEC · 1 CHANGED'), findsOneWidget);
-    for (final tab in ['Parts (3)', 'Photos (2)', 'Log', 'Money']) {
-      await t.tap(find.text(tab));
-      await t.pumpAndSettle();
-      expect(t.takeException(), isNull, reason: tab);
+    // Global bar on the vehicle page.
+    for (final l in ['Garage', 'Search', 'Add', 'Settings']) {
+      expect(find.text(l), findsWidgets, reason: l);
     }
-    // Log sub-views.
-    await t.tap(find.text('Log'));
-    await t.pumpAndSettle();
-    for (final s in ['Notebook (0)', 'Work done (0)', 'Maintenance (0)']) {
-      await t.tap(find.text(s));
+    for (final s in VSection.values) {
+      await t.tap(find.text('All sections'));
       await t.pumpAndSettle();
-      expect(t.takeException(), isNull, reason: s);
+      for (final x in VSection.values) {
+        expect(find.byKey(ValueKey('section-${x.name}')), findsOneWidget);
+      }
+      await t.tap(find.byKey(ValueKey('section-${s.name}')));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull, reason: s.label);
+      expect(find.text(s.label), findsWidgets, reason: s.label);
     }
+    // The old car page links land on the same places.
+    await t.pumpWidget(const SizedBox());
+    await _show(t, st, const CarPage(carId: 'c1', initialTab: 4));
+    expect(find.text('Summary'), findsOneWidget);
+    expect(find.text('SPEC · 1 CHANGED'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+    await _show(
+      t,
+      st,
+      const CarPage(carId: 'c1', initialTab: 3, initialLog: 2),
+    );
+    expect(find.text('Work done (0)'), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('parts tab groups by system and finds by number', (t) async {

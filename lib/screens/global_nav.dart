@@ -1,0 +1,270 @@
+// The global navigation (redesign stage 1, board 2026-12-08): one bar on
+// every page, Garage · Search · Add · Settings. A bottom bar on a phone, a
+// rail on a wide screen. Add opens the quick-add sheet; inside a car that
+// car is preselected. Only garage-wide things are destinations; a car's
+// own sections live in its vehicle page.
+import 'package:garage_money/garage_money.dart' show todayStr;
+import 'package:material_ui/material_ui.dart';
+
+import '../models.dart';
+import '../plan.dart';
+import '../store.dart';
+import '../theme.dart';
+import '../widgets.dart';
+import 'build_sheet.dart';
+import 'car_editor.dart';
+import 'cost_editor.dart';
+import 'inventory.dart' show ItemPage;
+import 'jobs.dart';
+import 'maint.dart';
+import 'notebook.dart' show NoteEditor;
+import 'photos_tab.dart';
+import 'search.dart';
+import 'workshop.dart';
+
+/// The home destination shown under the bar: 0 Garage, 1 Search,
+/// 2 Settings. Pages above the home set it and return to the home.
+final homeTab = ValueNotifier<int>(0);
+
+/// Width from which the rail replaces the bottom bar.
+const wideNav = 800.0;
+
+const _items = [
+  (Icons.garage_outlined, Icons.garage, 'Garage'),
+  (Icons.search, Icons.search, 'Search'),
+  (Icons.add_circle_outline, Icons.add_circle, 'Add'),
+  (Icons.settings_outlined, Icons.settings, 'Settings'),
+];
+
+/// Bar slot of a home destination (Add sits between Search and Settings).
+int slotOf(int tab) => tab == 2 ? 3 : tab;
+
+/// What a tap on bar [slot] does. On the home ([onHome]) it switches the
+/// destination; on a page above the home, Garage and Settings go back to
+/// the home and Search opens on top, so Back returns to the car.
+void onNavSlot(
+  BuildContext context,
+  int slot, {
+  Car? car,
+  bool onHome = false,
+}) {
+  switch (slot) {
+    case 2:
+      quickAdd(context, car: car);
+    case 1 when !onHome:
+      openPage(context, const SearchPage());
+    default:
+      homeTab.value = slot == 3 ? 2 : slot;
+      if (!onHome) Navigator.of(context).popUntil((r) => r.isFirst);
+  }
+}
+
+/// The bottom bar (phone). [selected] = -1 when no destination is current.
+class GlobalBar extends StatelessWidget {
+  final int selected;
+  final Car? car;
+  final bool onHome;
+  const GlobalBar({
+    super.key,
+    this.selected = -1,
+    this.car,
+    this.onHome = false,
+  });
+
+  @override
+  Widget build(BuildContext context) => NavigationBarTheme(
+    data: NavigationBarThemeData(
+      backgroundColor: const Color(0xFF121315),
+      indicatorColor: Colors.transparent,
+      labelTextStyle: WidgetStateProperty.resolveWith(
+        (s) => TextStyle(
+          fontSize: 12,
+          color: s.contains(WidgetState.selected) && selected >= 0
+              ? PL.red
+              : PL.muted,
+          fontWeight: s.contains(WidgetState.selected) && selected >= 0
+              ? FontWeight.w600
+              : FontWeight.w400,
+        ),
+      ),
+    ),
+    child: NavigationBar(
+      // A page above the home has no current destination: nothing is red.
+      selectedIndex: selected < 0 ? 0 : selected,
+      onDestinationSelected: (i) =>
+          onNavSlot(context, i, car: car, onHome: onHome),
+      destinations: [
+        for (final (i, (a, b, l)) in _items.indexed)
+          NavigationDestination(
+            icon: Icon(a, color: PL.muted),
+            selectedIcon: Icon(
+              selected < 0 && i == 0 ? a : b,
+              color: selected < 0 ? PL.muted : PL.red,
+            ),
+            label: l,
+          ),
+      ],
+    ),
+  );
+}
+
+/// The rail (wide screens).
+class GlobalRail extends StatelessWidget {
+  final int selected;
+  final Car? car;
+  final bool onHome;
+  const GlobalRail({
+    super.key,
+    this.selected = -1,
+    this.car,
+    this.onHome = false,
+  });
+
+  @override
+  Widget build(BuildContext context) => NavigationRail(
+    selectedIndex: selected < 0 ? null : selected,
+    onDestinationSelected: (i) =>
+        onNavSlot(context, i, car: car, onHome: onHome),
+    labelType: NavigationRailLabelType.all,
+    backgroundColor: const Color(0xFF121315),
+    indicatorColor: Colors.transparent,
+    destinations: [
+      for (final (a, b, l) in _items)
+        NavigationRailDestination(
+          icon: Icon(a),
+          selectedIcon: Icon(b, color: PL.red),
+          label: Text(l),
+        ),
+    ],
+  );
+}
+
+/// The Add menu: the things logged most often, from anywhere. Inside a
+/// car, [car] is preselected and car entries need no extra tap.
+Future<void> quickAdd(BuildContext context, {Car? car}) async {
+  final st = StoreScope.of(context);
+  final here = car;
+  final pick = await showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (s) => SafeArea(
+      // Scrolls on a short phone instead of overflowing.
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (here != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                child: Text(
+                  'Adding to ${here.title}',
+                  style: const TextStyle(color: PL.muted, fontSize: 13),
+                ),
+              ),
+            for (final (k, icon, label) in const [
+              ('photo', Icons.add_a_photo_outlined, 'Take a photo of a car'),
+              ('build', Icons.fact_check_outlined, 'Part on a car'),
+              ('note', Icons.edit_note, 'Note, decision or question'),
+              ('job', Icons.handyman_outlined, 'Job done'),
+              ('maint', Icons.check_circle_outline, 'Maintenance done'),
+              ('cost', Icons.receipt_long, 'Cost on a car'),
+              ('gcost', Icons.warehouse_outlined, 'Garage running cost'),
+              ('shelf', Icons.inventory_2_outlined, 'Item on the shelf'),
+              ('part', Icons.settings_outlined, 'Spare part'),
+              ('car', Icons.directions_car_outlined, 'Car'),
+            ])
+              ListTile(
+                leading: Icon(icon),
+                title: Text(label),
+                onTap: () => Navigator.pop(s, k),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (pick == null || !context.mounted) return;
+  switch (pick) {
+    case 'gcost':
+      openPage(context, const GarageCostEditor());
+    case 'shelf':
+      openPage(context, const ShelfEditor());
+    case 'part':
+      openPage(context, const ItemPage());
+    case 'car':
+      openPage(context, const CarEditor());
+    default:
+      final car = here ?? await pickCar(context, st);
+      if (car == null || !context.mounted) {
+        if (context.mounted && car == null && st.cars.isEmpty) {
+          snack(context, 'Add a car first.');
+        }
+        return;
+      }
+      switch (pick) {
+        case 'cost':
+          openPage(context, CostEditor(car: car));
+        case 'job':
+          openPage(context, JobEditor(car: car));
+        case 'photo':
+          await quickPhoto(context, car);
+        case 'note':
+          openPage(context, NoteEditor(car: car));
+        case 'build':
+          openPage(context, BuildItemPage(car: car));
+        case 'maint':
+          await _pickMaint(context, st, car);
+      }
+  }
+}
+
+/// Which maintenance item was done: the most urgent first.
+Future<void> _pickMaint(BuildContext context, Store st, Car car) async {
+  final today = todayStr();
+  final dues = [
+    for (final m in st.maintOf(car.id))
+      dueOf(m, today, carKm: car.km, jobs: st.jobsOf(car.id)),
+  ]..sort((a, b) => a.state.index.compareTo(b.state.index));
+  if (dues.isEmpty) {
+    openPage(context, MaintEditor(car: car));
+    return;
+  }
+  final m = await showModalBottomSheet<Object>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (s) => DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.7,
+      builder: (s, ctl) => ListView(
+        controller: ctl,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.add),
+            title: const Text('Something not on the plan'),
+            onTap: () => Navigator.pop(s, 'new'),
+          ),
+          for (final d in dues)
+            ListTile(
+              leading: Container(
+                width: 4,
+                height: 32,
+                color: dueColor(d.state),
+              ),
+              minLeadingWidth: 4,
+              title: Text(d.item.item),
+              subtitle: Text(dueText(d), style: const TextStyle(fontSize: 12)),
+              onTap: () => Navigator.pop(s, d.item),
+            ),
+        ],
+      ),
+    ),
+  );
+  if (!context.mounted) return;
+  if (m == 'new') {
+    openPage(context, MaintEditor(car: car));
+  } else if (m is MaintItem) {
+    await logDone(context, st, car, m);
+  }
+}

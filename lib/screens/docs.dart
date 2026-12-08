@@ -100,7 +100,10 @@ const docGroups = [
 
 class DocsPage extends StatelessWidget {
   final String carId;
-  const DocsPage({super.key, required this.carId});
+
+  /// Shown inside the vehicle page: no app bar of its own.
+  final bool embedded;
+  const DocsPage({super.key, required this.carId, this.embedded = false});
 
   @override
   Widget build(BuildContext context) {
@@ -111,7 +114,8 @@ class DocsPage extends StatelessWidget {
     final today = DateTime.now();
     final soon = dueSoon(all, today);
     return Scaffold(
-      appBar: AppBar(title: Text('Documents · ${car.title}')),
+      backgroundColor: embedded ? Colors.transparent : null,
+      appBar: embedded ? null : AppBar(title: Text('Documents · ${car.title}')),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => openPage(context, DocEditor(car: car)),
         icon: const Icon(Icons.add),
