@@ -107,3 +107,8 @@ Stage 4a (R1 Job `for[]`, R2 `followUp`, R6 Note `costs[]`) and 4b (DB-4 subject
 - The garage purchase form now has the kind **Parts** and a **Make parts from it** switch. Picking Parts turns the switch on; it and "Put it on the shelf" exclude each other. Save opens "Make parts from this purchase" right away.
 - The Add menu reads "Purchase or cost for a car", "Purchase or cost for the garage, no car (parts, shelf, tools, rent…)" and "Spare part, no purchase".
 - No new fields. 'Parts' is a new value in the existing garage cost kind list.
+
+## v0.25.5 (owner preference: one cost entry)
+
+- The Add menu has one **Cost or purchase** line, at the top. A second sheet then asks **Where does it belong?**: each car (the car you are in comes first) or **The garage (no car)**. It then opens the car's cost form or the garage form, both unchanged.
+- This replaces the separate "for a car" and "for the garage" lines. Display only.

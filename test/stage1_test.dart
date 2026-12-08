@@ -423,7 +423,12 @@ void main() {
         find.text('Adding to Porsche 997.1 C4S Cabriolet'),
         findsOneWidget,
       );
-      await t.tap(find.text('Purchase or cost for a car'));
+      await t.tap(find.text('Cost or purchase'));
+      await t.pumpAndSettle();
+      // One cost entry: where it belongs comes next, this car first.
+      expect(find.text('Where does it belong?'), findsOneWidget);
+      expect(find.text('The garage (no car)'), findsOneWidget);
+      await t.tap(find.text('Bought for this car').first);
       await t.pumpAndSettle();
       expect(find.text('Which car?'), findsNothing);
       final e = t.widget<CostEditor>(find.byType(CostEditor));
