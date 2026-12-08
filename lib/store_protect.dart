@@ -1014,3 +1014,161 @@ extension ProtectedStore on Store {
     );
   }
 }
+
+/// Shelf items in use (v0.24.4): uses, used up, moving between the shelf
+/// and the parts inventory. Charges are checked in a transaction against
+/// the garage cost and every shelf item's charges on the server.
+extension ShelfInUse on Store {
+  /// Adds or replaces use [use] (by id) of shelf item [item]; [remove]
+  /// takes it out. A charge needs a one-off garage purchase and may not
+  /// take more than is left of it.
+  Future<LinkSave> saveShelfUse(
+    String item,
+    Map<String, dynamic> use, {
+    bool remove = false,
+  }) {
+    final ref = shelfRef.doc(item);
+    final uid = '${use['id'] ?? ''}'.isEmpty
+        ? '${DateTime.now().microsecondsSinceEpoch}'
+        : '${use['id']}';
+    final u = ShelfUse({...use, 'id': uid}).toMap();
+    final charge = (u['charge'] as num?)?.toDouble() ?? 0;
+    final tx = db.runTransaction((t) async {
+      final cur = await t.get(ref);
+      final d = cur.data();
+      if (d == null) return ['the shelf item no longer exists'];
+      final x = ShelfItem(item, d);
+      if (charge > 0 && !remove) {
+        if (!x.garageBought) {
+          return [
+            'only a shelf item bought as a garage cost can be charged to a '
+                'car',
+          ];
+        }
+        final g = await t.get(gcostsRef.doc(x.cost));
+        final gd = g.data();
+        if (gd == null) return ['its garage cost no longer exists'];
+        if (gd['monthly'] == true) {
+          return ['a monthly garage cost cannot be charged to a car'];
+        }
+        final whole = ((gd['tutar'] as num?) ?? 0).toDouble();
+        // Every shelf item on this garage cost, as on the server now.
+        final others = await serverGet(
+          shelfRef.where('cost', isEqualTo: x.cost),
+        );
+        var taken = 0.0;
+        for (final o in others.docs) {
+          final ox = o.id == item ? x : ShelfItem(o.id, o.data());
+          if (!ox.garageBought) continue;
+          for (final ou in ox.uses) {
+            if (o.id == item && ou.id == uid) continue;
+            taken += ou.charge ?? 0;
+          }
+        }
+        if (!fits(whole, taken, charge)) {
+          return [
+            'only ${leftOf(whole, taken).toStringAsFixed(2)} '
+                '${gd['pb'] ?? ''} of the purchase is left to charge',
+          ];
+        }
+      }
+      final uses = [
+        for (final o in x.uses)
+          if (o.id != uid) o.toMap(),
+        if (!remove) u,
+      ];
+      t.update(ref, {'uses': uses});
+      return const <String>[];
+    });
+    return _linkResult(item, tx, 'Saving the use of ${use['note'] ?? ''}');
+  }
+
+  /// Marks shelf item [item] used up on [date] ('' = back on the shelf).
+  void setShelfUsedUp(String item, String date) => shelfRef
+      .doc(item)
+      .update({'usedUp': date.isEmpty ? FieldValue.delete() : date})
+      .catchError(_onError);
+
+  /// Why inventory part [i] cannot become a shelf item ('' = it can).
+  String whyNotToShelf(Item i) {
+    if (i.fitted || i.slot.isNotEmpty) return 'it is fitted to a car';
+    for (final c in cars) {
+      if (buildOf(c.id).any((b) => b.items.contains(i.id))) {
+        return 'a build sheet record points at it';
+      }
+      if (photosOf(c.id).any((p) => p.parts.contains(i.id))) {
+        return 'a photo shows it as a part';
+      }
+    }
+    return '';
+  }
+
+  /// Inventory part [i] becomes a shelf item with the same id, keeping its
+  /// purchase link (the purchase is marked 'shelf'). One batch.
+  Future<String> moveItemToShelf(Item i, {String kind = 'Consumable'}) async {
+    final why = whyNotToShelf(i);
+    if (why.isNotEmpty) return why;
+    final b = db.batch()
+      ..set(shelfRef.doc(i.id), {
+        'name': i.name,
+        'brand': i.brand,
+        'kind': kind,
+        'place': i.location,
+        'note': [
+          if (i.partNo.isNotEmpty) 'Part number ${i.partNo}',
+          i.note,
+        ].where((t) => t.isNotEmpty).join('\n'),
+        'costCar': i.cost.isEmpty ? '' : i.costCar,
+        'cost': i.cost,
+        'movedFrom': 'parts',
+      })
+      ..delete(itemsRef.doc(i.id));
+    b.commit().catchError(_onError);
+    if (i.cost.isNotEmpty) setCostInv(i.costCar, i.cost, 'shelf');
+    if (i.costCar.isNotEmpty) {
+      logChange(i.costCar, 'Moved to the shelf: ${i.name}', group: 'Parts');
+    }
+    return '';
+  }
+
+  /// Why shelf item [x] cannot become an inventory part ('' = it can).
+  String whyNotToParts(ShelfItem x) {
+    if (x.garageBought) {
+      return 'it was bought as a garage cost; parts link to a car\'s '
+          'purchases. Unlink the purchase first';
+    }
+    if (x.uses.isNotEmpty) return 'it has uses recorded';
+    return '';
+  }
+
+  /// Shelf item [x] becomes an inventory part (In stock, the workshop)
+  /// with the same id, keeping its purchase link. One batch.
+  Future<String> moveShelfToParts(ShelfItem x) async {
+    final why = whyNotToParts(x);
+    if (why.isNotEmpty) return why;
+    final b = db.batch()
+      ..set(itemsRef.doc(x.id), {
+        'name': x.name,
+        'brand': x.brand,
+        'carId': '',
+        'state': 'In stock',
+        'location': x.place,
+        'costCar': x.cost.isEmpty ? '' : x.costCar,
+        'cost': x.cost,
+        'note': x.note,
+        'src': x.cost.isEmpty ? '' : 'purchase',
+        'createdAt': todayStr(),
+      })
+      ..delete(shelfRef.doc(x.id));
+    b.commit().catchError(_onError);
+    if (x.cost.isNotEmpty) setCostInv(x.costCar, x.cost, '');
+    if (x.costCar.isNotEmpty) {
+      logChange(
+        x.costCar,
+        'Moved from the shelf to parts: ${x.name}',
+        group: 'Parts',
+      );
+    }
+    return '';
+  }
+}

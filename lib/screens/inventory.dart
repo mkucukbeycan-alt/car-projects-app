@@ -213,6 +213,27 @@ class _ItemPageState extends State<ItemPage> {
         actions: [
           if (i != null)
             IconButton(
+              tooltip: 'Move to the shelf',
+              icon: const Icon(Icons.inventory_2_outlined),
+              onPressed: () async {
+                final why = st.whyNotToShelf(i);
+                if (why.isNotEmpty) {
+                  return snack(context, 'Cannot move to the shelf: $why.');
+                }
+                if (!await confirm(
+                  context,
+                  'Move to the shelf?',
+                  'A consumable or tool, not a part: ${i.name} becomes a '
+                      'shelf item with the same purchase.',
+                )) {
+                  return;
+                }
+                await st.moveItemToShelf(i, kind: shelfKindOf(i.name));
+                if (context.mounted) Navigator.pop(context);
+              },
+            ),
+          if (i != null)
+            IconButton(
               tooltip: 'Delete',
               icon: const Icon(Icons.delete_outline),
               onPressed: () async {

@@ -12,6 +12,7 @@ import '../calc.dart';
 import '../format.dart';
 import '../models.dart';
 import '../plan.dart';
+import '../shelf.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -103,7 +104,10 @@ class _CarMoneyState extends State<CarMoney> {
     final m = st.money;
     final costs = st.costsOf(car.id);
     final budgets = st.budgetOf(car.id);
-    final t = carTotals(car, costs, budgets, m);
+    // Parts of garage costs charged to this car by shelf uses (counted
+    // here, left out of the garage totals).
+    final charged = chargedCostsOf(car.id, st.shelf, st.gcosts);
+    final t = carTotals(car, [...costs, ...charged], budgets, m);
     final projects = {...car.projects, ...costs.map((c) => c.project)}
       ..remove('');
     return Scaffold(
@@ -144,7 +148,7 @@ class _CarMoneyState extends State<CarMoney> {
               q,
             ),
           ),
-          _ => _summary(context, st, car, t, m),
+          _ => _summary(context, st, car, t, m, charged),
         },
       ),
     );
@@ -157,6 +161,7 @@ class _CarMoneyState extends State<CarMoney> {
     Car car,
     CarTotals t,
     Money m,
+    List<Cost> charged,
   ) {
     final cur = car.currency;
     final mg = margin ?? car.margin ?? .2;
@@ -186,6 +191,24 @@ class _CarMoneyState extends State<CarMoney> {
             ],
           ),
         ),
+        if (charged.isNotEmpty) ...[
+          const SectionTitle('Charged from the garage shelf'),
+          for (final c in charged)
+            ListTile(
+              dense: true,
+              title: Text(c.item),
+              subtitle: Text('${c.type.label} · purchase of ${fmtD(c.tarih)}'),
+              trailing: Text(amt(c.tutar, c.pb)),
+            ),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              'Included in the totals above and left out of the garage costs. '
+              'Change them on the shelf item.',
+              style: TextStyle(color: PL.muted, fontSize: 12),
+            ),
+          ),
+        ],
         // ---- asking price with margin ----
         SectionTitle(
           'Asking price',

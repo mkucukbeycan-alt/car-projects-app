@@ -486,10 +486,22 @@ class ShelfItem {
   final String costCar; // car whose costs hold the purchase
   final String cost; // the purchase (cost id), '' when not known
 
+  /// When it was used on a car (v0.24.4), oldest first.
+  final List<ShelfUse> uses;
+
+  /// The day it ran out or wore out ('' = still on the shelf). Kept, never
+  /// deleted, so its purchase and uses stay in the history.
+  final String usedUp;
+
   ShelfItem(this.id, Map<String, dynamic> m)
     : data = m,
       costCar = _s(m['costCar']),
       cost = _s(m['cost']),
+      uses = [
+        for (final u in (m['uses'] as List?) ?? const [])
+          if (u is Map) ShelfUse(Map<String, dynamic>.from(u)),
+      ]..sort((a, b) => a.tarih.compareTo(b.tarih)),
+      usedUp = _s(m['usedUp']),
       name = _s(m['name']),
       brand = _s(m['brand']),
       kind = _s(m['kind']).isEmpty ? 'Other' : _s(m['kind']),
@@ -500,6 +512,43 @@ class ShelfItem {
 
   /// Bought as a garage cost (not on a car's ledger).
   bool get garageBought => costCar == garageLedger && cost.isNotEmpty;
+
+  bool get isUsedUp => usedUp.isNotEmpty;
+
+  /// What its uses charge to cars, in the garage cost's currency.
+  double get charged => uses.fold(0.0, (t, u) => t + (u.charge ?? 0));
+}
+
+/// One use of a shelf item on a car. [charge]: optional part of a garage
+/// cost counted on that car (in the garage cost's currency); blank = the
+/// cost stays a garage cost. Counted once: the garage totals leave the
+/// charged part out.
+class ShelfUse {
+  final String id;
+  final String tarih;
+  final String car;
+  final String job; // Work done of that car, optional
+  final String note; // e.g. "half a bottle"
+  final double? charge;
+  final CostType type;
+
+  ShelfUse(Map<String, dynamic> m)
+    : id = _s(m['id']),
+      tarih = _s(m['tarih']),
+      car = _s(m['car']),
+      job = _s(m['job']),
+      note = _s(m['note']),
+      charge = _d(m['charge']),
+      type = m['type'] == null ? CostType.maintenance : CostType.of(m['type']);
+
+  Map<String, dynamic> toMap() => {
+    'id': id,
+    'tarih': tarih,
+    'car': car,
+    if (job.isNotEmpty) 'job': job,
+    if (note.isNotEmpty) 'note': note,
+    if (charge != null && charge! > 0) ...{'charge': charge, 'type': type.key},
+  };
 }
 
 const partStatuses = ['In stock', 'Set aside', 'Fitted', 'For sale', 'Sold'];

@@ -194,7 +194,13 @@ class GarageTotals {
   final badDates = <GarageCost>[];
 }
 
-GarageTotals garageTotals(List<GarageCost> list, Money m) {
+/// [charged]: garage cost id -> part charged to cars by shelf uses
+/// (lib/shelf.dart); that part counts on the cars, not here.
+GarageTotals garageTotals(
+  List<GarageCost> list,
+  Money m, {
+  Map<String, double> charged = const {},
+}) {
   final t = GarageTotals();
   final today = m.today;
   const s = MoneySettings(faiz: 0, stopaj: 0);
@@ -204,8 +210,12 @@ GarageTotals garageTotals(List<GarageCost> list, Money m) {
       t.badDates.add(c);
       if (!isDay(c.tarih)) continue;
     }
+    final amount = c.monthly
+        ? c.tutar!
+        : c.tutar! - (charged[c.id] ?? 0).clamp(0, c.tutar!);
+    if (amount == 0) continue;
     for (final d in occurrences(c, today)) {
-      final v = m.value(d, c.tutar!, c.pb, s);
+      final v = m.value(d, amount, c.pb, s);
       t.all.add(v);
       t.byKind.putIfAbsent(c.kind, Sum.new).add(v);
       if (d.substring(0, 4) == today.substring(0, 4)) t.thisYear.add(v);
