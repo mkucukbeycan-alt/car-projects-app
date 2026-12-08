@@ -19,13 +19,19 @@ const uid = 'u';
 /// server) then fail; plain writes still go to the local copy.
 class Db extends FakeFirebaseFirestore {
   bool offline = false;
+
+  /// Transactions started so far, and the one (1-based) to fail as if the
+  /// connection dropped in the middle of a run.
+  int txCount = 0;
+  int? failTx;
   @override
   Future<T> runTransaction<T>(
     TransactionHandler<T> transactionHandler, {
     Duration timeout = const Duration(seconds: 30),
     int maxAttempts = 5,
   }) {
-    if (offline) {
+    txCount++;
+    if (offline || txCount == failTx) {
       return Future.error(
         FirebaseException(plugin: 'cloud_firestore', code: 'unavailable'),
       );
@@ -514,6 +520,101 @@ void main() {
       await settleDown();
       final jobs = (await carRef(db, 'p').collection('jobs').get()).docs;
       expect(jobs, hasLength(1), reason: 'the Work done record stays');
+    });
+  });
+
+  // Board response 2026-12-08, §1.2: marks of a run whose second batch
+  // failed. The run is logged `failed`, so it is not offered for Finish;
+  // its leftover marks no longer block links; running the deletion again
+  // re-checks every record and keeps changed or newly linked ones.
+  group('multi-batch marking that fails part way', () {
+    test('batch 2 fails: run failed, marks inactive, re-run safe', () async {
+      final (db, st) = await boot((db) async {
+        final b = carRef(db, 'p').collection('budget');
+        for (var i = 0; i < 150; i++) {
+          await b.doc('b$i').set({'item': 'Line $i', 'tutar': i});
+        }
+      });
+      List<DelTarget> targets() => [
+        for (var i = 0; i < 150; i++)
+          DelTarget(
+            ref: st.budgetRef('p').doc('b$i'),
+            key: refKey(XlKind.budget, 'p', 'b$i'),
+            label: 'Budget b$i',
+            // The caller's rule: only delete what is still as imported.
+            keep: (d) => d['item'] == 'Line $i' ? const [] : ['changed'],
+          ),
+      ];
+
+      // 1 = run log, 2 = marks of b0..b99, 3 = marks of b100..b149.
+      db.failTx = 3;
+      final r1 = await st.protectedDelete(
+        targets(),
+        of: 'test',
+        what: 'Deleting',
+      );
+      db.failTx = null;
+      expect(r1.state, SyncState.failed);
+      expect(r1.deleted, isEmpty);
+      await settleDown();
+      final log1 = (await st.migrations()).firstWhere((m) => m.id == r1.run);
+      expect(log1.status, 'failed');
+      expect(st.isInterrupted(log1), isFalse, reason: 'no Finish offered');
+      final b0 = carRef(db, 'p').collection('budget').doc('b0');
+      expect(
+        Mark.of((await b0.get()).data())?.run,
+        r1.run,
+        reason: 'batch 1 marks stay on the records',
+      );
+      expect(
+        Mark.of(
+          (await carRef(db, 'p').collection('budget').doc('b120').get()).data(),
+        ),
+        isNull,
+      );
+
+      // The leftover mark is inactive: a new link to b0 is accepted.
+      final link = await st.saveCostChecked('p', {
+        'item': 'Deposit',
+        'tutar': 5,
+        'pb': 'USD',
+        'tarih': '2026-12-08',
+        'budget': 'b0',
+      });
+      expect(link.ok, isTrue);
+      // Another device changes b1 meanwhile.
+      await carRef(
+        db,
+        'p',
+      ).collection('budget').doc('b1').update({'item': 'Line 1 (edited)'});
+      await settleDown();
+
+      // Recovery = start the deletion again (not Finish).
+      final r2 = await st.protectedDelete(
+        targets(),
+        of: 'test',
+        what: 'Deleting',
+      );
+      expect(r2.state, SyncState.confirmed);
+      expect(r2.deleted, hasLength(148));
+      expect(r2.kept.join('\n'), contains('Budget b0'));
+      expect(r2.kept.join('\n'), contains('Budget b1: changed'));
+      final left = (await carRef(db, 'p').collection('budget').get()).docs;
+      expect(left.map((d) => d.id).toSet(), {'b0', 'b1'});
+      final byId = {for (final d in left) d.id: d.data()};
+      // b0 was marked again by the second run, then unmarked.
+      expect(byId['b0']!.containsKey(markField), isFalse);
+      // b1 was refused before marking, so the failed run's inactive mark
+      // stays on it (residual, recorded in the register): it blocks nothing.
+      expect(Mark.of(byId['b1'])?.run, r1.run);
+      final again = await st.saveCostChecked('p', {
+        'item': 'Deposit 2',
+        'tutar': 5,
+        'pb': 'USD',
+        'tarih': '2026-12-08',
+        'budget': 'b1',
+      });
+      expect(again.ok, isTrue);
     });
   });
 
