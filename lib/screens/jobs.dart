@@ -214,6 +214,10 @@ class _JobEditorState extends State<JobEditor> {
     if (j == null) _LineCtl(),
   ];
 
+  /// Part of a cost taken from another Work done record, moved on save:
+  /// donor job id -> cost id -> amount (in the cost's currency).
+  final takes = <String, Map<String, double>>{};
+
   Future<void> _save() async {
     if (title.text.trim().isEmpty) {
       return snack(context, 'Give the job a title.');
@@ -259,8 +263,23 @@ class _JobEditorState extends State<JobEditor> {
         'ord': j?.ord ?? DateTime.now().millisecondsSinceEpoch,
       }),
       id: j?.id,
+      takeFrom: takes,
     );
     if (!mounted || !linkSaved(context, r)) return;
+    // Logged without amounts (costs are never logged).
+    for (final d in takes.entries) {
+      final donor = st.jobsOf(widget.car.id).where((x) => x.id == d.key);
+      for (final cid in d.value.keys) {
+        final c = _costs(st).where((c) => c.id == cid).firstOrNull;
+        st.logChange(
+          widget.car.id,
+          'Part of “${c?.item ?? 'a cost'}” moved from '
+          '${donor.firstOrNull?.title ?? 'another Work done'} to '
+          '${title.text.trim()}',
+          group: 'Jobs',
+        );
+      }
+    }
     if (j == null) {
       st.logChange(
         widget.car.id,
@@ -282,7 +301,7 @@ class _JobEditorState extends State<JobEditor> {
   List<Cost> _costs(Store st) => st.costsOf(widget.car.id);
 
   /// What other Work done records take of [c] (this job left out).
-  double _takenElsewhere(Store st, Cost c) {
+  double _takenElsewhere(Store st, Cost c, {bool picking = false}) {
     final whole = (c.tutar ?? 0).toDouble();
     var t = 0.0;
     for (final (_, v) in usesOf(
@@ -296,6 +315,13 @@ class _JobEditorState extends State<JobEditor> {
     // Other lines of this same job.
     for (final o in lines) {
       if (o.costIds.contains(c.id)) t += o.shares[c.id] ?? whole;
+    }
+    // What this record is taking over from others on save (only while a
+    // line still links the cost; the save drops other takes).
+    if (picking || lines.any((o) => o.costIds.contains(c.id))) {
+      for (final d in takes.values) {
+        t -= d[c.id] ?? 0;
+      }
     }
     return t;
   }
@@ -397,13 +423,23 @@ class _JobEditorState extends State<JobEditor> {
       _CostPicker(
         costs: all,
         chosen: l.costIds,
-        left: (c) => leftOf((c.tutar ?? 0).toDouble(), _takenElsewhere(st, c)),
+        left: (c) => leftOf(
+          (c.tutar ?? 0).toDouble(),
+          _takenElsewhere(st, c, picking: true),
+        ),
+        take: (ctx, c) => _takeShare(ctx, st, c),
       ),
     );
     if (picked == null) return;
     setState(() {
       l.costIds = picked;
       l.shares.removeWhere((k, _) => !picked.contains(k));
+      // A take for a cost no line uses any more is dropped.
+      final used = {for (final o in lines) ...o.costIds};
+      for (final d in takes.values) {
+        d.removeWhere((k, _) => !used.contains(k));
+      }
+      takes.removeWhere((_, d) => d.isEmpty);
       // A cost partly used elsewhere: take what is left, not the whole.
       for (final id in picked) {
         final c = all.where((c) => c.id == id).firstOrNull;
@@ -417,6 +453,104 @@ class _JobEditorState extends State<JobEditor> {
       }
       l.amount.clear();
     });
+  }
+
+  /// A cost used in full by other Work done: move part of it here. The
+  /// other record keeps the rest; nothing changes until this one is saved.
+  Future<bool> _takeShare(BuildContext context, Store st, Cost c) async {
+    final whole = (c.tutar ?? 0).toDouble();
+    final users = [
+      for (final (job, v) in usesOf(
+        c.id,
+        whole,
+        st.jobsOf(widget.car.id),
+        exceptJob: j?.id ?? '',
+      ))
+        (job, v - (takes[job.id]?[c.id] ?? 0)),
+    ].where((u) => u.$2 > 0).toList();
+    if (users.isEmpty) return false;
+    var from = users.first.$1.id;
+    final ctl = TextEditingController();
+    final v = await showDialog<double>(
+      context: context,
+      builder: (d) => StatefulBuilder(
+        builder: (d, set) {
+          final has = users.firstWhere((u) => u.$1.id == from).$2;
+          return AlertDialog(
+            title: Text('Take part of ${c.item}'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${amt(c.tutar, c.pb)} on ${fmtD(c.tarih)} is used in '
+                    'full. Take part of it from:',
+                    style: const TextStyle(color: PL.muted),
+                  ),
+                  RadioGroup<String>(
+                    groupValue: from,
+                    onChanged: (x) => set(() => from = x!),
+                    child: Column(
+                      children: [
+                        for (final (job, s) in users)
+                          RadioListTile<String>(
+                            contentPadding: EdgeInsets.zero,
+                            value: job.id,
+                            title: Text(
+                              job.title.isEmpty ? '(untitled)' : job.title,
+                            ),
+                            subtitle: Text(
+                              '${fmtD(job.tarih)} · uses ${amt(s, c.pb)}',
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  TextField(
+                    controller: ctl,
+                    autofocus: true,
+                    keyboardType: decimalKb,
+                    decoration: InputDecoration(
+                      labelText: 'Amount to take (${c.pb})',
+                      helperText:
+                          'Up to ${amt(has, c.pb)}. The other '
+                          'record keeps the rest.',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(d),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(d, has),
+                child: const Text('Take all'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(d, parseAmt(ctl.text).v),
+                child: const Text('Take'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    ctl.dispose();
+    if (v == null || !context.mounted) return false;
+    final has = users.firstWhere((u) => u.$1.id == from).$2;
+    if (v <= 0 || !fits(has, 0, v)) {
+      snack(context, 'Choose an amount above 0 and up to ${amt(has, c.pb)}.');
+      return false;
+    }
+    setState(() {
+      final m = takes[from] ??= {};
+      m[c.id] = cents((m[c.id] ?? 0) + v);
+    });
+    return true;
   }
 
   Future<void> _editShare(
@@ -735,10 +869,14 @@ class _CostPicker extends StatefulWidget {
   final List<Cost> costs;
   final List<String> chosen;
   final double Function(Cost) left;
+
+  /// For a cost used in full elsewhere: take part of it (true when taken).
+  final Future<bool> Function(BuildContext, Cost) take;
   const _CostPicker({
     required this.costs,
     required this.chosen,
     required this.left,
+    required this.take,
   });
   @override
   State<_CostPicker> createState() => _CostPickerState();
@@ -792,7 +930,11 @@ class _CostPickerState extends State<_CostPicker> {
                       return CheckboxListTile(
                         value: mine,
                         onChanged: full
-                            ? null
+                            ? (_) async {
+                                if (await widget.take(context, c) && mounted) {
+                                  setState(() => sel.add(c.id));
+                                }
+                              }
                             : (v) => setState(
                                 () => v! ? sel.add(c.id) : sel.remove(c.id),
                               ),
@@ -802,7 +944,7 @@ class _CostPickerState extends State<_CostPicker> {
                             fmtD(c.tarih),
                             amt(c.tutar, c.pb),
                             if (full)
-                              'used in full by other Work done'
+                              'used in full by other Work done · tap to take part'
                             else if (cents(free) < cents(whole))
                               '${amt(free, c.pb)} still free',
                           ].join(' · '),

@@ -64,3 +64,29 @@ Deferred to Stage 3, as planned: `waitFor`, readiness labels and sequential proj
 ## v0.24.1 (owner UAT V-28, 2026-12-08)
 
 Mehmet found a confusing combination: an item set to "When the chance comes" could still be given a due date, even though such an item never becomes overdue. Now choosing **When the chance comes** hides and clears the due date. An old date already stored on such an item is not shown and never counts. The other kinds keep their dates, and a past date still lands under Needs attention, as designed. Dev: analyze clean; stage 1 and stage 2 tests pass (one new test).
+
+## v0.24.2 (owner UAT V-28, 2026-12-08)
+
+Two findings from the owner's V-28 check:
+
+1. **A cost used in full could not be shared from a new Work done.** In
+   *Link expenses*, a cost used in full by other Work done was greyed out,
+   so the only way to share it was to open the first record and lower its
+   share. Now such a cost says "tap to take part": pick which record to take
+   from and how much (or *Take all*). Nothing changes until the new record
+   is saved; then, in one transaction, the other record's share is lowered
+   (later lines give up their part first; at 0 the cost is unlinked from it,
+   its line text stays), the new record is written, and the cost's `alloc`
+   list and `allocRev` are updated. The ledger cost itself is unchanged. If
+   the other record no longer has that much (another device changed it),
+   the save is refused and nothing is written. The notebook logs
+   "Part of “…” moved from A to B" without amounts.
+   Code: `withShare` in lib/allocation.dart, `takeFrom` in
+   `Store.saveJobAllocated`, `_takeShare` in lib/screens/jobs.dart.
+2. **Search showed costs with the lock closed when the Costs type was
+   picked.** The lock now governs every private group, even with the Costs
+   type picked. When results are hidden, a line says how many and tapping
+   it opens the lock.
+
+Tests: 4 new in test/stage2_test.dart (helper, take part, take all, refused
+when the other record has less); search tests updated. Full suite 364 pass.

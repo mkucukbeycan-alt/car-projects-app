@@ -87,3 +87,49 @@ Map<String, double> overAllocated(Iterable<Job> jobs, Iterable<Cost> costs) {
   }
   return out;
 }
+
+/// Job data [jobData] with its share of cost [costId] (amount [whole])
+/// brought down to [newTotal]: later lines give up their part first; at 0
+/// the cost is unlinked from every line. Used when part of a cost is moved
+/// to another Work done record (the ledger cost itself never changes).
+Map<String, dynamic> withShare(
+  Map<String, dynamic> jobData,
+  String costId,
+  double whole,
+  double newTotal,
+) {
+  final lines = [
+    for (final l in (jobData['lines'] as List?) ?? const [])
+      if (l is Map) Map<String, dynamic>.from(l) else l,
+  ];
+  var over = cents(jobShare(jobData, costId, whole) - newTotal);
+  for (var i = lines.length - 1; i >= 0 && over > 0; i--) {
+    final l = lines[i];
+    if (l is! Map<String, dynamic>) continue;
+    final ids = [for (final x in (l['costIds'] as List?) ?? const []) '$x'];
+    if (!ids.contains(costId)) continue;
+    final shares = <String, dynamic>{
+      ...?(l['shares'] as Map?)?.cast<String, dynamic>(),
+    };
+    final v = shares[costId];
+    final has = v is num ? v.toDouble() : whole;
+    final keep = cents(has - over);
+    if (keep <= allocTolerance) {
+      over = cents(over - has);
+      l['costIds'] = [
+        for (final x in ids)
+          if (x != costId) x,
+      ];
+      shares.remove(costId);
+    } else {
+      over = 0;
+      shares[costId] = keep;
+    }
+    if (shares.isEmpty) {
+      l.remove('shares');
+    } else {
+      l['shares'] = shares;
+    }
+  }
+  return {...jobData, 'lines': lines};
+}

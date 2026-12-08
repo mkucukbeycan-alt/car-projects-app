@@ -73,9 +73,9 @@ List<Hit> searchGarage(
   bool finances = false,
 }) {
   final q = query.trim().toLowerCase();
-  // Private finances (lib/privacy.dart) only when asked for: the switch, or
-  // the Costs type picked on purpose.
-  final money = finances || kind == 'Costs';
+  // Private finances (lib/privacy.dart) only when the lock is opened, even
+  // with the Costs type picked (owner UAT V-28).
+  final money = finances;
   if (q.length < 2 && car.isEmpty && kind.isEmpty) return const [];
   if (q.length == 1) return const [];
   final all = _search(st, q);
@@ -414,6 +414,16 @@ class _SearchPageState extends State<SearchPage> {
       finances: finances,
     );
     final browsing = ctl.text.trim().length < 2 && car.isEmpty && kind.isEmpty;
+    final hidden = finances
+        ? 0
+        : searchGarage(
+                st,
+                ctl.text,
+                car: car,
+                kind: kind,
+                finances: true,
+              ).length -
+              hits.length;
     final groups = <String, List<Hit>>{};
     for (final h in hits) {
       groups.putIfAbsent(h.kind, () => []).add(h);
@@ -464,6 +474,18 @@ class _SearchPageState extends State<SearchPage> {
             (v) => setState(() => kind = v),
           ),
           const SizedBox(height: 4),
+          if (hidden > 0)
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.lock_outline, color: PL.muted),
+              title: Text(
+                '$hidden private finance '
+                '${hidden == 1 ? 'result is' : 'results are'} hidden. Tap the '
+                'lock to show ${hidden == 1 ? 'it' : 'them'}.',
+                style: const TextStyle(color: PL.muted),
+              ),
+              onTap: () => setState(() => finances = true),
+            ),
           Expanded(
             child: browsing
                 ? const Center(
@@ -477,6 +499,8 @@ class _SearchPageState extends State<SearchPage> {
                       ),
                     ),
                   )
+                : hits.isEmpty && hidden > 0
+                ? const SizedBox.shrink()
                 : hits.isEmpty
                 ? const Center(
                     child: Text(
