@@ -252,67 +252,6 @@ class MigrationLog {
   return k.isEmpty ? null : (s[0], k.first, s[2]);
 }
 
-/// Fields only this app writes on a part. The diecast app never uses them.
-/// ('note' and 'pb' are diecast fields too, so they are never touched.)
-const carOnlyItemFields = {
-  'name',
-  'partNo',
-  'brand',
-  'carId',
-  'state',
-  'location',
-  'slot',
-  'costCar',
-  'cost',
-  'unitCost',
-  'src',
-  'createdAt',
-};
-
-/// Fields that mark a diecast model.
-const diecastFields = {
-  'durum',
-  'sheet',
-  'model',
-  'marka',
-  'uretici',
-  'sku',
-  'seri',
-  'olcek',
-  'tarih',
-  'tutar',
-  'renk',
-  'detay',
-  'no',
-  'ord',
-};
-
-/// What 0.11.0–0.12.0 wrote into the diecast collection by mistake.
-class DiecastCleanup {
-  /// Parts made by this app (no diecast field): move to the inventory.
-  final Map<String, Map<String, dynamic>> carParts;
-
-  /// Diecast models that got car-only fields: those fields come off.
-  final Map<String, List<String>> touched;
-  const DiecastCleanup(this.carParts, this.touched);
-  bool get isEmpty => carParts.isEmpty && touched.isEmpty;
-}
-
-DiecastCleanup diecastCleanup(Map<String, Map<String, dynamic>> docs) {
-  final parts = <String, Map<String, dynamic>>{};
-  final touched = <String, List<String>>{};
-  for (final MapEntry(:key, :value) in docs.entries) {
-    final car = value.keys.where(carOnlyItemFields.contains).toList()..sort();
-    if (car.isEmpty) continue;
-    if (value.keys.any(diecastFields.contains)) {
-      touched[key] = car;
-    } else {
-      parts[key] = value;
-    }
-  }
-  return DiecastCleanup(parts, touched);
-}
-
 /// Whether evidence reference [ref] ('doc:', 'photo:', 'lib:') of car
 /// [carId] points at a record that exists.
 bool evidenceExists(Store st, String carId, String ref) {

@@ -17,6 +17,7 @@ import 'package:carprojects/packages.dart';
 import 'package:carprojects/reimport.dart';
 import 'package:carprojects/store.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:garage_money/garage_money.dart' show Rate;
 import 'package:firebase_storage/firebase_storage.dart';
 
 class Env {
@@ -1197,4 +1198,37 @@ final scenarios = <Scenario>[
     check(zip.isNotEmpty, 'zip built');
     return ['records ${ex['counts']}; zip ${zip.length} bytes'];
   }),
+  // ---------------- own exchange rates (2026-12-08) ----------------
+  Scenario(
+    'OWN',
+    'own rates: diecast rate import no longer reaches the garage',
+    (e) async {
+      await e.root.collection('meta').doc('kur').set({
+        'rows': [
+          {'d': '2025-01-02', 'u': 35.0, 'e': 36.0},
+        ],
+      });
+      await e.root.collection('garage').doc('p').set({'name': '997'});
+      final a = await e.device(e.dbA), b = await e.device(e.dbB);
+      await e.until(() => a.rates.isNotEmpty, 'A reads the old table');
+      a.saveRates([const Rate('2025-01-02', 35.0, 36.0)], own: true);
+      await e.until(() => a.ownRates.isNotEmpty, 'own table filled');
+      final s = await a.switchToOwnRates(days: 1);
+      await e.until(() => b.ownRatesOn, 'B sees the switch');
+      // The diecast app (any device) replaces its table.
+      await e.dbB.doc('users/${e.uid}/meta/kur').set({
+        'rows': [
+          {'d': '2020-01-01', 'u': 6.0, 'e': 7.0},
+        ],
+      });
+      await e.settle(800);
+      check(s.name == 'confirmed', 'switch confirmed');
+      check(a.rates.single.date == '2025-01-02', 'A keeps its own rates');
+      check(b.rates.single.date == '2025-01-02', 'B keeps its own rates');
+      b.dispose();
+      return [
+        'A rates ${a.rates.map((r) => r.date)}; B ${b.rates.map((r) => r.date)}',
+      ];
+    },
+  ),
 ];

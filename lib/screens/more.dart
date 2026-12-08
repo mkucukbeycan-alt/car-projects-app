@@ -39,7 +39,8 @@ class MorePage extends StatelessWidget {
             subtitle: Text(
               last == null
                   ? 'No rates yet'
-                  : 'Latest ${fmtD(last.date)} · shared with the diecast app',
+                  : 'Latest ${fmtD(last.date)}'
+                        '${st.ownRatesOn ? ' · the garage\'s own' : ' · old shared table'}',
             ),
             onTap: () => openPage(context, const RatesPage()),
           ),

@@ -1,5 +1,7 @@
-// Exchange rates (shared with the diecast app): add a day by hand, import a
-// TCMB XML or EVDS .xlsx file, fetch from TCMB, delete the last row.
+// Exchange rates: add a day by hand, import a TCMB XML or EVDS .xlsx file
+// (or a workbook's Kur sheet), fetch from TCMB, delete the last row. The
+// garage's own table once switched (2026-12-08); `own: true` fills the own
+// table before the switch. Never the diecast app's data after the switch.
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:garage_money/garage_money.dart';
@@ -8,6 +10,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../edit.dart';
 import '../format.dart';
+import '../importer.dart' show parseWorkbook;
+import '../own_rates.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -82,7 +86,11 @@ class RateActions {
     if (context.mounted) _snack(context, 'Rate saved');
   }
 
-  static Future<void> import(BuildContext context, Store st) async {
+  static Future<void> import(
+    BuildContext context,
+    Store st, {
+    bool? own,
+  }) async {
     final f = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: const ['xml', 'xlsx'],
@@ -90,7 +98,15 @@ class RateActions {
     if (f == null) return;
     List<(String, double, double)> got;
     try {
-      got = parseRateFile(f.name, await f.xFile.readAsBytes());
+      final bytes = await f.xFile.readAsBytes();
+      try {
+        got = parseRateFile(f.name, bytes);
+      } on FormatException {
+        // A cost workbook: its Kur sheet (the garage's own source).
+        final w = parseWorkbook(f.name, bytes);
+        if (w.rates.isEmpty) rethrow;
+        got = [for (final r in w.rates) (r.date, r.usd, r.eur)];
+      }
     } catch (e) {
       if (context.mounted) {
         _snack(
@@ -101,7 +117,7 @@ class RateActions {
       return;
     }
     got.sort((a, b) => a.$1.compareTo(b.$1));
-    final have = {for (final r in st.rates) r.date: r};
+    final have = {for (final r in st.ratesFor(own: own)) r.date: r};
     var add = 0, chg = 0;
     for (final (d, u, e) in got) {
       final o = have[d];
@@ -144,7 +160,7 @@ class RateActions {
     for (final (d, u, e) in got) {
       have[d] = Rate(d, u, e);
     }
-    st.saveRates(have.values.toList());
+    st.saveRates(have.values.toList(), own: own);
     if (context.mounted) _snack(context, 'Imported: $add new, $chg updated.');
   }
 
@@ -155,7 +171,7 @@ class RateActions {
   static const webBlockedMessage =
       'The browser version cannot read rates from TCMB directly (the '
       'bank\'s site does not allow it). Use Import rates with a TCMB XML or '
-      'EVDS file, or Fetch from TCMB in the phone app: rates are shared.';
+      'EVDS file, or Fetch from TCMB in the phone app.';
 
   /// TCMB daily file for [day] (YYYY-MM-DD), or today's latest.
   static Uri tcmbUrl(String? day) {
@@ -191,9 +207,20 @@ class RateActions {
   /// and in the browser checks first whether TCMB can be reached at all
   /// (the bank's site may refuse browser requests), pointing to Import
   /// rates or the phone app instead of trying every day.
-  static Future<void> fetch(BuildContext context, Store st) async {
-    final last = st.rates.isEmpty ? null : st.rates.last.date;
-    final days = missingDays(last, todayStr());
+  ///
+  /// With [from], asks for every weekday from [from] to today that the
+  /// table has no rate for (filling the garage's own table, 2026-12-08).
+  static Future<void> fetch(
+    BuildContext context,
+    Store st, {
+    bool? own,
+    String? from,
+  }) async {
+    final table = st.ratesFor(own: own);
+    final last = table.isEmpty ? null : table.last.date;
+    final days = from == null
+        ? missingDays(last, todayStr())
+        : missingWeekdays(from, todayStr(), {for (final r in table) r.date});
     final progress = ValueNotifier<String>('Contacting TCMB…');
     var cancelled = false;
     showDialog(
@@ -274,7 +301,7 @@ class RateActions {
     }
     if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
     if (!context.mounted) return;
-    final have = {for (final r in st.rates) r.date: r};
+    final have = {for (final r in st.ratesFor(own: own)) r.date: r};
     final fresh = got.entries.where((e) => !have.containsKey(e.key)).toList()
       ..sort((a, b) => a.key.compareTo(b.key));
     if (!reachable) {
@@ -294,7 +321,7 @@ class RateActions {
     for (final e in fresh) {
       have[e.key] = Rate(e.key, e.value.$1, e.value.$2);
     }
-    st.saveRates(have.values.toList());
+    st.saveRates(have.values.toList(), own: own);
     final l = fresh.last;
     _snack(
       context,

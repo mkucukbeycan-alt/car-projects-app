@@ -12,10 +12,15 @@
 //                                       open questions
 // users/{uid}/garage/{carId}/wish/*     wishlist and planned work
 // users/{uid}/shelf/*, parts/*, gcosts/*  the garage: shelf, spare parts,
-//                                       running costs; meta/garage settings
+//                                       running costs
 // users/{uid}/library/*                 manuals and parts catalogues
-// users/{uid}/meta/kur                  exchange rates, shared with the
-//                                       diecast app (same Firebase project)
+// users/{uid}/rates/fx                  the garage's own exchange rates
+// users/{uid}/garageSettings/main       garage settings; `ownRates` true
+//                                       once you switched to them
+// Before the switch the app still reads its old place, meta/kur and
+// meta/garage, in the folder of the diecast app (same Firebase project).
+// After it, this app never reads or writes `meta` or `items`: the two
+// apps are independent (owner, 2026-12-08).
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -34,16 +39,15 @@ import 'record.dart';
 import 'reimport.dart';
 import 'protect.dart';
 import 'knowledge_export.dart' show ExportRecord;
+import 'own_rates.dart';
 import 'review.dart' show keepMovedJobReasons;
 import 'inventory.dart';
 import 'integrity.dart'
     show
-        DiecastCleanup,
         DocCopyPlan,
         KeyStep,
         MigrationLog,
         batchesFor,
-        diecastCleanup,
         legacyDocPath,
         parseStepPath;
 
@@ -126,9 +130,13 @@ class Store extends ChangeNotifier {
   CollectionReference<Map<String, dynamic>> get itemsRef =>
       root.collection('inventory');
 
-  /// The diecast app's models. Read only, by the cleanup check.
-  CollectionReference<Map<String, dynamic>> get diecastRef =>
-      root.collection('items');
+  /// The garage's own exchange rates (2026-12-08). Not the diecast app's.
+  DocumentReference<Map<String, dynamic>> get ownRatesRef =>
+      root.collection('rates').doc('fx');
+
+  /// Garage settings, once moved out of the diecast app's `meta` folder.
+  DocumentReference<Map<String, dynamic>> get garageSettingsRef =>
+      root.collection('garageSettings').doc('main');
   CollectionReference<Map<String, dynamic>> get migrationsRef =>
       root.collection('migrations');
 
@@ -154,7 +162,7 @@ class Store extends ChangeNotifier {
       col.doc(id).delete().catchError(_onError);
 
   void saveGarageCurrency(String c) =>
-      metaRef('garage')
+      (ownRatesOn ? garageSettingsRef : metaRef('garage'))
           .set({'currency': c}, SetOptions(merge: true))
           .catchError(_onError);
   DocumentReference<Map<String, dynamic>> metaRef(String id) =>
@@ -180,7 +188,22 @@ class Store extends ChangeNotifier {
   List<Item> items = []; // physical inventory (ADR-1)
   List<GarageCost> gcosts = [];
   String garageCurrency = 'USD';
+
+  /// The rates the sums use: the garage's own once switched, before that
+  /// the old shared table.
   List<Rate> rates = [];
+
+  /// The old shared table (meta/kur); read only until the switch.
+  List<Rate> sharedRates = [];
+
+  /// The garage's own table (rates/fx).
+  List<Rate> ownRates = [];
+
+  /// Switched to the garage's own rates and settings.
+  bool ownRatesOn = false;
+  Map<String, dynamic> garageSettings = const {};
+  String _legacyCurrency = 'USD';
+  final _legacySubs = <StreamSubscription>[];
   bool carsLoaded = false;
   Object? error;
 
@@ -288,30 +311,56 @@ class Store extends ChangeNotifier {
       }, onError: _onError),
     );
     _subs.add(
-      metaRef('garage').snapshots().listen((d) {
-        garageCurrency = switch (d.data()?['currency']) {
-          'EUR' => 'EUR',
-          'TL' => 'TL',
-          _ => 'USD',
-        };
-        notifyListeners();
+      ownRatesRef.snapshots().listen((d) {
+        ownRates = ratesFromRows(d.data()?['rows']);
+        _pickRates();
       }, onError: _onError),
     );
     _subs.add(
-      metaRef('kur').snapshots().listen((d) {
-        final rows = (d.data()?['rows'] as List?) ?? const [];
-        rates = [
-          for (final r in rows)
-            if (r is Map && r['u'] is num && r['e'] is num)
-              Rate(
-                '${r['d']}',
-                (r['u'] as num).toDouble(),
-                (r['e'] as num).toDouble(),
-              ),
-        ]..sort((a, b) => a.date.compareTo(b.date));
-        notifyListeners();
+      garageSettingsRef.snapshots().listen((d) {
+        garageSettings = d.data() ?? const {};
+        ownRatesOn = garageSettings['ownRates'] == true;
+        // The old shared place is read only until the switch.
+        if (ownRatesOn) {
+          for (final x in _legacySubs) {
+            x.cancel();
+          }
+          _legacySubs.clear();
+          sharedRates = [];
+        } else if (_legacySubs.isEmpty) {
+          _watchLegacy();
+        }
+        _pickRates();
       }, onError: _onError),
     );
+  }
+
+  void _watchLegacy() {
+    _legacySubs.add(
+      metaRef('garage').snapshots().listen((d) {
+        _legacyCurrency = '${d.data()?['currency'] ?? 'USD'}';
+        _pickRates();
+      }, onError: _onError),
+    );
+    _legacySubs.add(
+      metaRef('kur').snapshots().listen((d) {
+        sharedRates = ratesFromRows(d.data()?['rows']);
+        _pickRates();
+      }, onError: _onError),
+    );
+  }
+
+  void _pickRates() {
+    rates = ownRatesOn ? ownRates : sharedRates;
+    final c = ownRatesOn
+        ? '${garageSettings['currency'] ?? _legacyCurrency}'
+        : _legacyCurrency;
+    garageCurrency = switch (c) {
+      'EUR' => 'EUR',
+      'TL' => 'TL',
+      _ => 'USD',
+    };
+    notifyListeners();
   }
 
   /// One listener pair per car; there are only a handful of cars.
@@ -1258,24 +1307,73 @@ class Store extends ChangeNotifier {
   void deleteBudget(String car, String id) =>
       budgetRef(car).doc(id).delete().catchError(_onError);
 
-  void saveRates(List<Rate> list) {
+  /// Switches the sums to the garage's own rates and moves the garage
+  /// settings out of the diecast app's folder (owner, 2026-12-08). The old
+  /// shared table is not changed. Logged; [undoOwnRates] switches back.
+  Future<SyncState> switchToOwnRates({required int days}) async {
+    final at = DateTime.now().toIso8601String();
+    return _commit([
+      (b) => b.set(garageSettingsRef, {
+        'ownRates': true,
+        'currency': garageCurrency,
+        'switchedAt': at,
+      }, SetOptions(merge: true)),
+      (b) => b.set(migrationsRef.doc(), {
+        'kind': 'own-rates',
+        'at': at,
+        'status': 'done',
+        'paths': ['rates/fx', 'garageSettings/main'],
+        'skipped': 0,
+        'days': days,
+        'currency': garageCurrency,
+      }),
+    ], what: 'Switching to the garage\'s own rates');
+  }
+
+  /// Back to the old shared table (the own table is kept). Logged.
+  Future<SyncState> undoOwnRates() {
+    final at = DateTime.now().toIso8601String();
+    return _commit([
+      (b) => b.set(garageSettingsRef, {
+        'ownRates': false,
+        'switchedBack': at,
+      }, SetOptions(merge: true)),
+      (b) => b.set(migrationsRef.doc(), {
+        'kind': 'own-rates-undo',
+        'at': at,
+        'status': 'done',
+        'paths': ['garageSettings/main'],
+        'skipped': 0,
+      }),
+    ], what: 'Switching back to the shared rates');
+  }
+
+  /// Saves the whole rate table [list]: into the garage's own table when
+  /// [own] (default: whichever the sums use now). After the switch the old
+  /// shared table is never written.
+  void saveRates(List<Rate> list, {bool? own}) {
     final rows = [
       for (final r in list..sort((a, b) => a.date.compareTo(b.date)))
         {'d': r.date, 'u': r.usd, 'e': r.eur},
     ];
-    metaRef('kur').set({'rows': rows}).catchError(_onError);
+    ((own ?? ownRatesOn) ? ownRatesRef : metaRef('kur'))
+        .set({'rows': rows})
+        .catchError(_onError);
   }
 
+  /// The table [own] selects (default: the one the sums use).
+  List<Rate> ratesFor({bool? own}) => (own ?? ownRatesOn) ? ownRates : rates;
+
   /// Rates from [got] for days not saved yet. Never changes a saved day.
-  int addMissingRates(List<Rate> got) {
-    final have = {for (final r in rates) r.date: r};
+  int addMissingRates(List<Rate> got, {bool? own}) {
+    final have = {for (final r in ratesFor(own: own)) r.date: r};
     var n = 0;
     for (final r in got) {
       if (have.containsKey(r.date)) continue;
       have[r.date] = r;
       n++;
     }
-    if (n > 0) saveRates(have.values.toList());
+    if (n > 0) saveRates(have.values.toList(), own: own);
     return n;
   }
 
@@ -2308,45 +2406,6 @@ class Store extends ChangeNotifier {
   /// seconds and then reports [SyncState.pending] instead of hanging. A
   /// rejection that arrives later is still reported through [error], named
   /// by [what], so it is never lost.
-  /// Reads the diecast collection once and finds what this app wrote there
-  /// before 0.12.1 (see [diecastCleanup]).
-  Future<DiecastCleanup> scanDiecast() async {
-    final q = await diecastRef.get();
-    return diecastCleanup({for (final d in q.docs) d.id: d.data()});
-  }
-
-  /// Moves this app's parts out of the diecast collection into its own,
-  /// same ids, and takes the car-only fields off diecast models. Diecast
-  /// fields are never changed. Logged in migrations.
-  Future<SyncState> runDiecastCleanup(DiecastCleanup c) async {
-    final log = migrationsRef.doc();
-    final logged = await _commit([
-      (b) => b.set(log, {
-        'kind': 'diecast-cleanup',
-        'at': DateTime.now().toIso8601String(),
-        'status': 'running',
-        'paths': [
-          for (final id in c.carParts.keys) 'inventory/$id',
-          for (final id in c.touched.keys) 'items/$id',
-        ],
-        'skipped': 0,
-        'batches': batchesFor(c.carParts.length * 2 + c.touched.length),
-      }),
-    ], what: 'Migration log');
-    if (logged == SyncState.failed) return logged;
-    final state = await _commitLogged(log, [
-      for (final MapEntry(:key, :value) in c.carParts.entries) ...[
-        (b) => b.set(itemsRef.doc(key), value),
-        (b) => b.delete(diecastRef.doc(key)),
-      ],
-      for (final MapEntry(:key, :value) in c.touched.entries)
-        (b) => b.update(diecastRef.doc(key), {
-          for (final f in value) f: FieldValue.delete(),
-        }),
-    ], what: 'Diecast collection cleanup');
-    return state;
-  }
-
   // ---------------- documents into the library (ADR-9, Phase 4b) ----------------
 
   /// Copies one car's own documents into the library (same ids, same
@@ -2640,7 +2699,7 @@ class Store extends ChangeNotifier {
 
   @override
   void dispose() {
-    for (final s in _subs) {
+    for (final s in [..._subs, ..._legacySubs]) {
       s.cancel();
     }
     for (final l in _carSubs.values) {
