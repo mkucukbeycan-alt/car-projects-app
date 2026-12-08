@@ -93,7 +93,8 @@ class InventoryTab extends StatelessWidget {
             for (final s in itemStates)
               if (byState[s] != null) ...[
                 SectionTitle('$s (${byState[s]!.length})'),
-                for (final i in byState[s]!) ItemTile(i),
+                for (final g in groupItems(byState[s]!))
+                  if (g.length == 1) ItemTile(g.single) else ItemGroupTile(g),
               ],
             if (st.items.isEmpty)
               const Empty(
@@ -141,6 +142,137 @@ class ItemTile extends StatelessWidget {
         ].join(' · '),
       ),
       onTap: () => openPage(context, ItemPage(item: i)),
+    );
+  }
+}
+
+/// Identical pieces in one state shown as one line (v0.24.5).
+class ItemGroupTile extends StatelessWidget {
+  final List<Item> pieces;
+  const ItemGroupTile(this.pieces, {super.key});
+  @override
+  Widget build(BuildContext context) {
+    final st = StoreScope.of(context);
+    final i = pieces.first;
+    final places = {for (final p in pieces) _where(st, p)};
+    return ListTile(
+      title: Text('${i.name} × ${pieces.length}'),
+      subtitle: Text(
+        [
+          if (i.partNo.isNotEmpty) i.partNo,
+          places.length == 1 ? places.single : '${places.length} places',
+          if (i.cost.isNotEmpty) 'from a purchase',
+        ].join(' · '),
+      ),
+      onTap: () => openPage(context, ItemGroupPage(key0: itemGroupKey(i))),
+    );
+  }
+}
+
+/// All pieces of one group, every state: counts, take one, or open one.
+class ItemGroupPage extends StatelessWidget {
+  final String key0;
+  const ItemGroupPage({super.key, required this.key0});
+
+  @override
+  Widget build(BuildContext context) {
+    final st = StoreScope.of(context);
+    final pieces = [
+      for (final i in st.items)
+        if (itemGroupKey(i) == key0) i,
+    ];
+    if (pieces.isEmpty) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: const Empty('These parts are no longer in the inventory.'),
+      );
+    }
+    final first = pieces.first;
+    final stock = [
+      for (final i in pieces)
+        if (i.inStock) i,
+    ];
+    return Scaffold(
+      appBar: AppBar(title: Text('${first.name} × ${pieces.length}')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(groupCounts(pieces), style: PL.heading(16)),
+          if (first.partNo.isNotEmpty)
+            Text(first.partNo, style: const TextStyle(color: PL.muted)),
+          const SizedBox(height: 8),
+          const Text(
+            'Each piece keeps its own record and history; you only pick how '
+            'many, not which one.',
+            style: TextStyle(color: PL.muted, fontSize: 12),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                icon: const Icon(Icons.build_circle_outlined),
+                label: const Text('Fit 1 to a car position…'),
+                onPressed: stock.isEmpty
+                    ? null
+                    : () async {
+                        final car = await pickCar(context, st);
+                        if (car == null || !context.mounted) return;
+                        final pos = await pickBuildPosition(context, st, car);
+                        if (pos == null || !context.mounted) return;
+                        // Prefer a piece already meant for that car.
+                        final i =
+                            stock.where((p) => p.carId == car.id).firstOrNull ??
+                            stock.first;
+                        await st.fitItem(i, car.id, pos);
+                      },
+              ),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.swap_horiz),
+                label: const Text('Change 1…'),
+                onPressed: stock.isEmpty
+                    ? null
+                    : () async {
+                        final to = await showDialog<String>(
+                          context: context,
+                          builder: (d) => SimpleDialog(
+                            title: const Text('One piece becomes'),
+                            children: [
+                              for (final s in const [
+                                'Scrapped',
+                                'For sale',
+                                'Sold',
+                                'Lost',
+                              ])
+                                SimpleDialogOption(
+                                  onPressed: () => Navigator.pop(d, s),
+                                  child: Text(s),
+                                ),
+                            ],
+                          ),
+                        );
+                        if (to == null || !context.mounted) return;
+                        // A piece not already in that state.
+                        final i = stock.where((p) => p.state != to).firstOrNull;
+                        if (i == null) return;
+                        final r = await st.saveItemChecked({
+                          ...i.toMap(),
+                          'state': to,
+                        }, id: i.id);
+                        if (context.mounted) linkSaved(context, r);
+                      },
+              ),
+            ],
+          ),
+          for (final s in itemStates)
+            if (pieces.any((p) => p.state == s)) ...[
+              SectionTitle('$s (${pieces.where((p) => p.state == s).length})'),
+              for (final i in pieces)
+                if (i.state == s) ItemTile(i),
+            ],
+        ],
+      ),
     );
   }
 }

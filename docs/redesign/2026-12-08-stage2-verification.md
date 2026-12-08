@@ -152,3 +152,18 @@ Not in this release: a Work done does not yet list the shelf uses that
 point at it (Stage 3/4a).
 
 Tests: test/shelf_use_test.dart (9); full suite 377 pass.
+
+## v0.24.5 (owner card "Yes, build it now", 2026-12-08)
+
+**Identical parts as one line.** Ten clips made from one purchase showed as
+ten lines. Now identical pieces (same purchase, name, part number and
+brand; name compared without case and spaces at the ends) show as one line
+"Trim clip × 10" in each state section of Garage › Parts. Its page shows the
+counts ("9 in stock · 1 fitted") and the pieces by state, with *Fit 1 to a
+car position…* (prefers a piece already meant for that car) and *Change 1…*
+(Scrapped / For sale / Sold / Lost); you never pick "clip #1". The build
+sheet's *Fit a part I have…* list groups the same way. Each piece stays its
+own record with its own history: display only, no database change, no money
+moved (charging one piece's share to a Work done is Stage 3).
+
+Tests: test/item_groups_test.dart (2); full suite 379 pass.

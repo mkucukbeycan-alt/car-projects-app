@@ -163,3 +163,35 @@ List<SparePart> sparesNotCopied(
       if (!have.contains(p.id)) p,
   ];
 }
+
+/// Identical pieces (v0.24.5, owner 2026-12-08): same purchase, name, part
+/// number and brand. Each piece stays its own record (its own history);
+/// lists only show them as one line with a count.
+String itemGroupKey(Item i) => [
+  i.cost.isEmpty ? '' : i.costCar,
+  i.cost,
+  i.name.trim().toLowerCase(),
+  i.partNo.trim().toLowerCase(),
+  i.brand.trim().toLowerCase(),
+].join('|');
+
+/// [items] in groups of identical pieces, in first-seen order.
+List<List<Item>> groupItems(Iterable<Item> items) {
+  final out = <String, List<Item>>{};
+  for (final i in items) {
+    out.putIfAbsent(itemGroupKey(i), () => []).add(i);
+  }
+  return out.values.toList();
+}
+
+/// "9 in stock · 1 fitted": pieces of a group by state, in state order.
+String groupCounts(Iterable<Item> pieces) {
+  final n = <String, int>{};
+  for (final i in pieces) {
+    n[i.state] = (n[i.state] ?? 0) + 1;
+  }
+  return [
+    for (final s in itemStates)
+      if (n[s] != null) '${n[s]} ${s.toLowerCase()}',
+  ].join(' · ');
+}
