@@ -8,6 +8,8 @@ import '../format.dart';
 import '../inventory.dart';
 import '../models.dart';
 import '../part_history.dart';
+import '../location.dart';
+import 'location_picker.dart';
 import '../shelf.dart';
 import '../store.dart';
 import '../sync.dart';
@@ -18,11 +20,19 @@ import 'workshop.dart' show ShelfEditor;
 
 String _where(Store st, Item i) {
   final car = st.car(i.carId)?.title ?? 'Workshop';
-  if (i.fitted && i.slot.isNotEmpty) {
-    final slot = st.buildOf(i.carId).where((b) => b.id == i.slot).firstOrNull;
-    return '$car · ${slot?.name ?? 'fitted'}';
+  // Parts first: the location from the fixed list, else the old position.
+  final l = locText(i.loc);
+  if (i.fitted) {
+    final slot = i.slot.isEmpty
+        ? null
+        : st.buildOf(i.carId).where((b) => b.id == i.slot).firstOrNull;
+    return [car, if (l.isNotEmpty) l else ?slot?.name].join(' · ');
   }
-  return [car, if (i.location.isNotEmpty) i.location].join(' · ');
+  return [
+    car,
+    if (l.isNotEmpty) l,
+    if (i.location.isNotEmpty) i.location,
+  ].join(' · ');
 }
 
 /// The purchase an item came from, if it still exists.
@@ -61,6 +71,8 @@ class InventoryTab extends StatelessWidget {
             i.location,
             i.note,
             carName,
+            // "under the hood": search by location words too.
+            locText(i.loc),
           ])) {
             continue;
           }
@@ -219,19 +231,23 @@ class ItemGroupPage extends StatelessWidget {
             children: [
               OutlinedButton.icon(
                 icon: const Icon(Icons.build_circle_outlined),
-                label: const Text('Fit 1 to a car position…'),
+                label: const Text('Fit 1 to a car…'),
                 onPressed: stock.isEmpty
                     ? null
                     : () async {
                         final car = await pickCar(context, st);
                         if (car == null || !context.mounted) return;
-                        final pos = await pickBuildPosition(context, st, car);
-                        if (pos == null || !context.mounted) return;
                         // Prefer a piece already meant for that car.
                         final i =
                             stock.where((p) => p.carId == car.id).firstOrNull ??
                             stock.first;
-                        await st.fitItem(i, car.id, pos);
+                        var loc = i.loc;
+                        if (loc.isEmpty) {
+                          final l = await pickLocation(context, name: i.name);
+                          if (l == null || !context.mounted) return;
+                          loc = l;
+                        }
+                        await st.fitItem(i, car.id, null, loc: loc);
                       },
               ),
               OutlinedButton.icon(
@@ -301,6 +317,7 @@ class _ItemPageState extends State<ItemPage> {
   late final note = TextEditingController(text: x?.note);
   late String state = x?.state ?? 'In stock';
   late String carId = x?.carId ?? widget.carId;
+  late Map<String, String> loc = x?.loc ?? const {};
 
   @override
   void dispose() {
@@ -324,6 +341,7 @@ class _ItemPageState extends State<ItemPage> {
       'note': note.text.trim(),
       'state': state,
       'carId': carId,
+      'loc': loc.isEmpty ? null : loc,
       // Leaving "Fitted" or changing car frees its position.
       if (i != null && (state != 'Fitted' || carId != i.carId)) 'slot': '',
       if (i == null) 'createdAt': todayStr(),
@@ -428,6 +446,22 @@ class _ItemPageState extends State<ItemPage> {
             onChanged: (v) => setState(() => carId = v ?? ''),
           ),
           const SizedBox(height: 12),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.place_outlined),
+            title: Text(
+              loc.isEmpty ? 'Location on the car (optional)' : locText(loc),
+            ),
+            subtitle: const Text('From a fixed list, for finding it later'),
+            onTap: () async {
+              final l = await pickLocation(
+                context,
+                initial: loc,
+                name: name.text,
+              );
+              if (l != null) setState(() => loc = l);
+            },
+          ),
           tf(location, 'Where it is kept', help: 'e.g. Workshop shelf B'),
           tf(note, 'Note', lines: 3),
           if (i != null) ...[
@@ -451,13 +485,17 @@ class _ItemPageState extends State<ItemPage> {
                 alignment: Alignment.centerLeft,
                 child: OutlinedButton.icon(
                   icon: const Icon(Icons.build_circle_outlined),
-                  label: const Text('Fit to a car position…'),
+                  label: const Text('Fit to a car…'),
                   onPressed: () async {
                     final car = await pickCar(context, st);
                     if (car == null || !context.mounted) return;
-                    final pos = await pickBuildPosition(context, st, car);
-                    if (pos == null || !context.mounted) return;
-                    final s = await st.fitItem(i, car.id, pos);
+                    var loc = i.loc;
+                    if (loc.isEmpty) {
+                      final l = await pickLocation(context, name: i.name);
+                      if (l == null || !context.mounted) return;
+                      loc = l;
+                    }
+                    final s = await st.fitItem(i, car.id, null, loc: loc);
                     if (context.mounted && s != SyncState.failed) {
                       Navigator.pop(context);
                     }
@@ -656,44 +694,41 @@ Future<BuildItem?> pickBuildPosition(BuildContext context, Store st, Car car) {
 
 /// Picks a build sheet position of [car], or (last line) a typed name of
 /// a part not on the build sheet: a [BuildItem] or an [AddNew].
-Future<Object?> pickPositionOrName(
+Future<Object?> pickPartOff(
   BuildContext context,
   Store st,
   Car car, {
   Set<String> exclude = const {},
 }) {
-  final list = takeOffChoices(st, car, exclude: exclude);
+  final list = [
+    for (final o in takeOffChoices(st, car, exclude: exclude))
+      if (o.item != null) o,
+  ];
   return showDialog<Object>(
     context: context,
     builder: (d) => _SearchPick<TakeOff>(
       title: 'Which part came off ${car.title}?',
       items: list,
-      // Parts first, by their own name; the position shows underneath and
-      // is searchable too (UAT V-29: "list parts, not locations").
+      // Parts only, by their own name (owner 2026-12-08); the location and
+      // fitted date help tell identical ones apart.
       text: (o) => [
-        o.item?.name ?? '',
-        o.item?.partNo ?? '',
-        o.item?.brand ?? '',
+        o.item!.name,
+        o.item!.partNo,
+        o.item!.brand,
+        locText(o.item!.loc),
         o.pos?.name ?? '',
-        o.pos?.unit ?? '',
-        o.pos?.system ?? '',
-        o.pos?.number ?? '',
       ],
-      addLabel: (q) => 'Add “$q” (not recorded yet)',
+      addLabel: (q) => 'Add “$q” (an old part with no record)',
       tile: (o) => ListTile(
         dense: true,
-        title: Text(
-          o.item == null
-              ? o.pos!.name
-              : '${o.item!.name}${o.count > 1 ? ' × ${o.count}' : ''}',
-        ),
+        title: Text('${o.item!.name}${o.count > 1 ? ' × ${o.count}' : ''}'),
         subtitle: Text(
           [
-            if (o.item == null) 'no part recorded here',
-            if (o.pos != null) o.pos!.name else 'not at a build position',
-            // When it went on: a part fitted days ago is rarely the one
-            // that came off (UAT V-29).
-            if (o.item != null && fittedOn(o.item!).isNotEmpty)
+            if (locText(o.item!.loc) case final l when l.isNotEmpty)
+              l
+            else if (o.pos != null)
+              o.pos!.name,
+            if (fittedOn(o.item!).isNotEmpty)
               'fitted ${fmtD(fittedOn(o.item!))}',
           ].join(' · '),
         ),

@@ -1361,7 +1361,7 @@ void main() {
       300,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Fitted: Trim clip → Door trim'), findsOneWidget);
+    expect(find.text('Fitted: Trim clip · Door trim'), findsOneWidget);
     expect(find.text('Taken off: Front left dust cover'), findsOneWidget);
     expect(
       find.text('Its share moves from the garage costs to this car'),

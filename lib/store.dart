@@ -2175,13 +2175,19 @@ class Store extends ChangeNotifier {
 
   /// Fits [i] into build sheet position [slot] of [car]: the item becomes
   /// Fitted on that car and the position lists it, in one batch.
-  Future<SyncState> fitItem(Item i, String car, BuildItem slot) {
+  Future<SyncState> fitItem(
+    Item i,
+    String car,
+    BuildItem? slot, {
+    Map<String, String> loc = const {},
+  }) {
     final old = i.slot.isEmpty ? null : i.slot;
     final s = _commit([
       (b) => b.update(itemsRef.doc(i.id), {
         'carId': car,
         'state': 'Fitted',
-        'slot': slot.id,
+        'slot': slot?.id ?? '',
+        if (loc.isNotEmpty) 'loc': loc,
         // Stage 3: by hand, dated today, appended (R5).
         'history': FieldValue.arrayUnion(
           handEvents(
@@ -2189,21 +2195,22 @@ class Store extends ChangeNotifier {
             act: 'fitted',
             date: todayStr(),
             car: car,
-            slot: slot.id,
+            slot: slot?.id ?? '',
           ),
         ),
       }),
-      if (old != null && old != slot.id && i.carId.isNotEmpty)
+      if (old != null && old != slot?.id && i.carId.isNotEmpty)
         (b) => b.update(buildRef(i.carId).doc(old), {
           'items': FieldValue.arrayRemove([i.id]),
         }),
-      (b) => b.update(buildRef(car).doc(slot.id), {
-        'items': FieldValue.arrayUnion([i.id]),
-      }),
+      if (slot != null)
+        (b) => b.update(buildRef(car).doc(slot.id), {
+          'items': FieldValue.arrayUnion([i.id]),
+        }),
     ], what: 'Fitting ${i.name}');
     logChange(
       car,
-      'Part: ${i.name} fitted as ${slot.name}',
+      'Part: ${i.name} fitted${slot == null ? '' : ' as ${slot.name}'}',
       group: 'Inventory',
     );
     return s;

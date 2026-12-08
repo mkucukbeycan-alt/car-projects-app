@@ -147,3 +147,20 @@ Owner: asked per part at sale, with three choices. Examples: the Mustang's V8 ke
   - Both messages point to Add “…” for an old part that has no record.
 - Helper `fittedOn` in lib/part_history.dart. 425 tests pass.
 - **Also in v0.25.8 (owner, 13:31Z):** taking off one part no longer takes its whole build position off the car while another part there is still fitted. The strut position holds the mount kit, bump stop, damper and nut set. The position goes "Off the car" only when its last fitted part comes off. Other parts at the position are read inside the transaction. Test: `one of several parts off a position: position stays on`.
+
+## v0.26.0 (owner direction 13:40Z: parts first, locations from a fixed list)
+
+Owner: "Parts are what matters." Locations must be universal and optional, useful for search, and must never add workload; typed per-car positions risk typo duplicates. Authorised "Build it now" (card, 13:41Z).
+
+- **Work done › Fitted:** search, pick a part. No build position is asked.
+  - A part with no location gets one optional sheet, "Where is …?". It lists the 6 systems, their subcomponents and a side (Front left … Right), all taps.
+  - It starts from a guess on the name (e.g. strut → Chassis › Suspension).
+  - "Skip" / "No location" are always there.
+- **Work done › Taken off:** lists only the parts recorded on the car, by name, with location and fitted date. The last line is Add “…” for an old part with no record, which also gets the optional location.
+  - Positions are no longer offered.
+  - A picked part's old position is still kept in step behind the scenes, so older build sheets stay right.
+- **Part page:** "Fit to a car…" asks car + optional location, no position. A Location row edits it.
+- **Parts list:** shows the location, and search finds parts by location words ("suspension").
+- **Data:** an optional `loc {sys, sub, side}` on inventory items and Work done part entries (`lib/location.dart`, values only from `lib/systems.dart` + `sides`). Nothing is deleted; build sheets and Factory vs Now are untouched.
+- **Evidence:** `test/parts_first_test.dart` drives the real Work done editor through the strut job (fit the kit with a location, take off "Old strut mount" by name as a spare, save) and checks the stored part states and locations. Screenshots of each step: `/mnt/project-files/designs/parts-first/1..5` (test renders; section headings use the app font, which the test does not load). 427 tests pass.
+- **Next (not in this release):** the build sheet as a view of fitted parts grouped by location.
