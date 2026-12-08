@@ -79,13 +79,15 @@ Ground rules still in force: no automatic migrations, no bulk production data ch
 
 ### Integration defects corrected in v0.22.2
 
+Verification tiers (board, 2026-12-08, doc 30): **developer-executed** (312 tests + 22 emulator scenarios at release; the multi-batch check added 2026-12-08 is the 34th test in `test/v0222_test.dart`) · **independent source and evidence review** done (Gemini) · **independently reproduced execution** not established · **owner acceptance** pending V-25 on `UAT 997`.
+
 | ID | Defect | Fixed in | Dev | Indep. | Owner |
 |---|---|---|---|---|---|
-| IV-01 | Re-import deletes a purchase linked after the server check | **v0.22.2** | test + emulator pass | open | open |
-| IV-02 | Same new row on two devices becomes two records | **v0.22.2** | test + emulator pass | open | open |
-| IV-03 | Interrupted car deletion mis-reported, no log | **v0.22.2** | test + emulator pass | open | open |
-| IV-04 | Offline maintenance undo deletes an edited Work done | **v0.22.2** | test + emulator pass | open | open |
-| IV-05 | Offline copy undo deletes evidence set elsewhere | **v0.22.2** | test + emulator pass | open | open |
+| IV-01 | Re-import deletes a purchase linked after the server check | **v0.22.2** | test + emulator pass | source review done; execution not reproduced (board 30) | open (V-25) |
+| IV-02 | Same new row on two devices becomes two records | **v0.22.2** | test + emulator pass | source review done; execution not reproduced (board 30) | open (V-25) |
+| IV-03 | Interrupted car deletion mis-reported, no log | **v0.22.2** | test + emulator pass | source review done; execution not reproduced (board 30) | open (V-25) |
+| IV-04 | Offline maintenance undo deletes an edited Work done | **v0.22.2** | test + emulator pass | source review done; execution not reproduced (board 30) | open (V-25) |
+| IV-05 | Offline copy undo deletes evidence set elsewhere | **v0.22.2** | test + emulator pass | source review done; execution not reproduced (board 30) | open (V-25) |
 
 ## 3. Owner acceptance checks (Mehmet, on test data where stated)
 
