@@ -112,6 +112,8 @@ Future<(FakeFirebaseFirestore, Store)> garage() async {
       'createdAt': '2026-04-01',
     });
   }
+  // These tests drive the full app (Settings > Show everything on).
+  await col(db, 'garageSettings').doc('main').set({'showAll': true});
   final st = Store(uid, db: db)
     ..syncWait = const Duration(milliseconds: 300)
     ..serverGet = (q) => q.get();

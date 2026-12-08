@@ -44,13 +44,26 @@ class MorePage extends StatelessWidget {
             ),
             onTap: () => openPage(context, const RatesPage()),
           ),
-          ListTile(
-            leading: const Icon(Icons.fact_check_outlined),
-            title: const Text('Data checks'),
-            subtitle: const Text(
-              'Broken links between records, Excel re-import protection',
+          if (st.showAll)
+            ListTile(
+              leading: const Icon(Icons.fact_check_outlined),
+              title: const Text('Data checks'),
+              subtitle: const Text(
+                'Broken links between records, Excel re-import protection',
+              ),
+              onTap: () => openPage(context, const DataChecksPage()),
             ),
-            onTap: () => openPage(context, const DataChecksPage()),
+          SwitchListTile(
+            key: const ValueKey('show-all'),
+            secondary: const Icon(Icons.tune),
+            title: const Text('Show everything'),
+            subtitle: const Text(
+              'Off: the everyday screens only. On: every tool (build sheet, '
+              'investigations, readiness, data checks…). Nothing is deleted '
+              'either way.',
+            ),
+            value: st.showAll,
+            onChanged: st.setShowAll,
           ),
           const Divider(),
           ListTile(

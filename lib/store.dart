@@ -222,6 +222,18 @@ class Store extends ChangeNotifier {
   /// Switched to the garage's own rates and settings.
   bool ownRatesOn = false;
   Map<String, dynamic> garageSettings = const {};
+
+  /// Settings > Show everything (owner 2026-12-08). Off: the everyday
+  /// screens only (the agreed skeleton). On: every tool, as before. Only
+  /// what is shown changes; no record is touched.
+  bool get showAll => garageSettings['showAll'] == true;
+
+  Future<void> setShowAll(bool on) {
+    garageSettings = {...garageSettings, 'showAll': on};
+    notifyListeners();
+    return garageSettingsRef.set({'showAll': on}, SetOptions(merge: true));
+  }
+
   String _legacyCurrency = 'USD';
   final _legacySubs = <StreamSubscription>[];
   bool carsLoaded = false;

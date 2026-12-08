@@ -17,7 +17,7 @@ import 'cost_editor.dart';
 import 'inventory.dart' show ItemPage;
 import 'jobs.dart';
 import 'maint.dart';
-import 'notebook.dart' show NoteEditor;
+import 'notebook.dart' show NoteEditor, WishEditor;
 import 'photos_tab.dart';
 import 'search.dart';
 import 'workshop.dart';
@@ -174,17 +174,45 @@ Future<void> quickAdd(BuildContext context, {Car? car}) async {
                   style: const TextStyle(color: PL.muted, fontSize: 13),
                 ),
               ),
-            for (final (k, icon, label) in const [
-              ('cost', Icons.receipt_long, 'Cost or purchase'),
-              ('photo', Icons.add_a_photo_outlined, 'Take a photo of a car'),
-              ('build', Icons.fact_check_outlined, 'Part on a car'),
-              ('note', Icons.edit_note, 'Note, decision or question'),
-              ('job', Icons.handyman_outlined, 'Job done'),
-              ('maint', Icons.check_circle_outline, 'Maintenance done'),
-              ('shelf', Icons.inventory_2_outlined, 'Item on the shelf'),
-              ('part', Icons.settings_outlined, 'Spare part, no purchase'),
-              ('car', Icons.directions_car_outlined, 'Car'),
-            ])
+            for (final (k, icon, label)
+                in st.showAll
+                    ? const [
+                        ('cost', Icons.receipt_long, 'Cost or purchase'),
+                        ('photo', Icons.add_a_photo_outlined, 'Photos'),
+                        ('build', Icons.fact_check_outlined, 'Part on a car'),
+                        ('note', Icons.edit_note, 'Note, decision or question'),
+                        ('job', Icons.handyman_outlined, 'Work done'),
+                        (
+                          'maint',
+                          Icons.check_circle_outline,
+                          'Maintenance done',
+                        ),
+                        ('wish', Icons.star_outline, 'Wishlist item'),
+                        ('budget', Icons.savings_outlined, 'Budget line'),
+                        (
+                          'shelf',
+                          Icons.inventory_2_outlined,
+                          'Item on the shelf',
+                        ),
+                        ('part', Icons.settings_outlined, 'Part or spare'),
+                        ('car', Icons.directions_car_outlined, 'Car'),
+                      ]
+                    // The agreed skeleton (owner 2026-12-08).
+                    : const [
+                        ('cost', Icons.receipt_long, 'Cost or purchase'),
+                        ('photo', Icons.add_a_photo_outlined, 'Photos'),
+                        ('part', Icons.settings_outlined, 'Part or spare'),
+                        (
+                          'shelf',
+                          Icons.inventory_2_outlined,
+                          'Shelf item (wax, paint, fluid, tool…)',
+                        ),
+                        ('job', Icons.handyman_outlined, 'Work done'),
+                        ('wish', Icons.star_outline, 'Wishlist item'),
+                        ('budget', Icons.savings_outlined, 'Budget line'),
+                        ('note', Icons.edit_note, 'Note or conclusion'),
+                        ('car', Icons.directions_car_outlined, 'Car'),
+                      ])
               ListTile(
                 leading: Icon(icon),
                 title: Text(label),
@@ -209,7 +237,7 @@ Future<void> quickAdd(BuildContext context, {Car? car}) async {
     case 'shelf':
       openPage(context, const ShelfEditor());
     case 'part':
-      openPage(context, const ItemPage());
+      openPage(context, ItemPage(carId: here?.id ?? ''));
     case 'car':
       openPage(context, const CarEditor());
     default:
@@ -227,6 +255,10 @@ Future<void> quickAdd(BuildContext context, {Car? car}) async {
           await quickPhoto(context, car);
         case 'note':
           openPage(context, NoteEditor(car: car));
+        case 'wish':
+          openPage(context, WishEditor(car: car));
+        case 'budget':
+          openPage(context, BudgetEditor(car: car));
         case 'build':
           openPage(context, BuildItemPage(car: car));
         case 'maint':

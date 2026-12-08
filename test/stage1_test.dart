@@ -70,6 +70,8 @@ List<BlockKind> kinds(CarDashboard d) => [for (final b in d.blocks) b.kind];
 Store demoStore() {
   final st = Store('u', db: _NoDb());
   st.carsLoaded = true;
+  // Written for the full app (Settings > Show everything on).
+  st.garageSettings = const {'showAll': true};
   st.cars = [porsche(), mercedes(), mustang()];
   st.wish['p'] = [
     WishItem('w1', {'title': 'Replace AOS', 'must': true, 'status': 'Open'}),
@@ -500,14 +502,19 @@ void main() {
 
     testWidgets('amounts only in Finances', (t) async {
       final st = demoStore();
-      await show(t, st, const VehiclePage(carId: 'p'));
-      for (final s in VSection.values) {
-        if (s == VSection.finances) continue;
-        await t.tap(find.text('All sections'));
-        await t.pumpAndSettle();
-        await t.tap(find.byKey(ValueKey('section-${s.name}')));
-        await t.pumpAndSettle();
-        expect(find.textContaining('412'), findsNothing, reason: s.label);
+      // Both modes: Show everything on, then the simple skeleton.
+      for (final all in [true, false]) {
+        st.garageSettings = {'showAll': all};
+        await t.pumpWidget(const SizedBox());
+        await show(t, st, const VehiclePage(carId: 'p'));
+        for (final s in sectionsFor(all)) {
+          if (s == VSection.finances) continue;
+          await t.tap(find.text('All sections'));
+          await t.pumpAndSettle();
+          await t.tap(find.byKey(ValueKey('section-${s.name}')));
+          await t.pumpAndSettle();
+          expect(find.textContaining('412'), findsNothing, reason: s.label);
+        }
       }
       await t.tap(find.text('All sections'));
       await t.pumpAndSettle();

@@ -16,7 +16,7 @@ import 'stage3_test.dart' show col, garage, settleDown;
 
 final shots = Platform.environment['SHOTS'] == '1';
 
-Future<void> _fonts() async {
+Future<void> loadFonts() async {
   const dir = '/opt/flutter/bin/cache/artifacts/material_fonts';
   final roboto = FontLoader('Roboto');
   for (final f in [
@@ -38,6 +38,22 @@ Future<void> _fonts() async {
       ),
     );
   await icons.load();
+  // The app's heading font (Google Fonts, fetched at run time in the app),
+  // when a copy is at hand: /tmp/fonts/BarlowCondensed-*.ttf.
+  for (final (w, f) in const [
+    ('600', 'SemiBold'),
+    ('600italic', 'SemiBoldItalic'),
+    ('700', 'Bold'),
+    ('700italic', 'BoldItalic'),
+    ('800', 'ExtraBold'),
+    ('800italic', 'ExtraBoldItalic'),
+  ]) {
+    final file = File('/tmp/fonts/BarlowCondensed-$f.ttf');
+    if (!file.existsSync()) continue;
+    await (FontLoader('BarlowCondensed_$w')
+          ..addFont(Future.value(ByteData.sublistView(file.readAsBytesSync()))))
+        .load();
+  }
 }
 
 Future<void> shot(WidgetTester t, String name) async {
@@ -57,7 +73,7 @@ Future<void> tapIn(WidgetTester t, Finder f) async {
 
 void main() {
   testWidgets('strut job: fit a kit, take off an old mount by name', (t) async {
-    if (shots) await t.runAsync(_fonts);
+    if (shots) await t.runAsync(loadFonts);
     // The test font is wider than Roboto: a taller screen keeps the
     // buttons on it when no screenshots are taken.
     t.view.physicalSize = Size(1236, shots ? 2700 : 3600);

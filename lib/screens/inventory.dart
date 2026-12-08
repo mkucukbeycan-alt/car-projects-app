@@ -16,7 +16,7 @@ import '../sync.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'build_sheet.dart' show PhotoPage, PhotoTile;
-import 'workshop.dart' show ShelfEditor;
+import 'workshop.dart' show ShelfEditor, ShelfTab;
 
 String _where(Store st, Item i) {
   final car = st.car(i.carId)?.title ?? 'Workshop';
@@ -143,6 +143,104 @@ class InventoryTab extends StatelessWidget {
   }
 }
 
+/// A car's parts and spares in simple mode (owner 2026-12-08): what is on
+/// the car, the spares (this car's and the workshop's), and the garage
+/// shelf (waxes, paints, fluids, tools).
+class CarPartsView extends StatefulWidget {
+  final Car car;
+  const CarPartsView({super.key, required this.car});
+  @override
+  State<CarPartsView> createState() => _CarPartsViewState();
+}
+
+class _CarPartsViewState extends State<CarPartsView> {
+  int tab = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final st = StoreScope.of(context);
+    final car = widget.car;
+    final on = [
+      for (final i in st.items)
+        if (i.carId == car.id && i.fitted) i,
+    ];
+    final spare = [
+      for (final i in st.items)
+        if ((i.carId == car.id || i.carId.isEmpty) &&
+            (i.inStock || i.state == 'Ordered'))
+          i,
+    ];
+    final shelf = st.shelf.where((x) => !x.isUsedUp).length;
+    final labels = [
+      'On the car (${on.length})',
+      'Spares (${spare.length})',
+      'Shelf ($shelf)',
+    ];
+    return Column(
+      children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
+          child: Row(
+            children: [
+              for (var k = 0; k < labels.length; k++)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    label: Text(labels[k]),
+                    selected: tab == k,
+                    onSelected: (_) => setState(() => tab = k),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: tab == 2
+              ? const ShelfTab()
+              : Searchable(
+                  key: ValueKey('car-parts-$tab'),
+                  hint: 'Search: name, part number, location',
+                  builder: (q, _) {
+                    final list = [
+                      for (final i in tab == 0 ? on : spare)
+                        if (matchesQuery(q, [
+                          i.name,
+                          i.partNo,
+                          i.brand,
+                          i.location,
+                          i.note,
+                          locText(i.loc),
+                        ]))
+                          i,
+                    ];
+                    return ListView(
+                      padding: const EdgeInsets.only(bottom: 96),
+                      children: [
+                        for (final g in groupItems(list))
+                          if (g.length == 1)
+                            ItemTile(g.single)
+                          else
+                            ItemGroupTile(g),
+                        if (list.isEmpty)
+                          Empty(
+                            q.isNotEmpty
+                                ? 'Nothing matches.'
+                                : tab == 0
+                                ? 'No parts recorded on ${car.title} yet.'
+                                : 'No spares recorded yet. Parts taken off '
+                                      'and kept, or bought ahead, go here.',
+                          ),
+                      ],
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+}
+
 class ItemTile extends StatelessWidget {
   final Item item;
   const ItemTile(this.item, {super.key});
@@ -154,6 +252,7 @@ class ItemTile extends StatelessWidget {
       title: Text(i.name),
       subtitle: Text(
         [
+          if (i.unsure) 'not sure, check',
           if (i.partNo.isNotEmpty) i.partNo,
           _where(st, i),
           if (i.cost.isNotEmpty) 'from a purchase',
@@ -318,6 +417,7 @@ class _ItemPageState extends State<ItemPage> {
   late String state = x?.state ?? 'In stock';
   late String carId = x?.carId ?? widget.carId;
   late Map<String, String> loc = x?.loc ?? const {};
+  late bool unsure = x?.unsure ?? false;
 
   @override
   void dispose() {
@@ -342,6 +442,7 @@ class _ItemPageState extends State<ItemPage> {
       'state': state,
       'carId': carId,
       'loc': loc.isEmpty ? null : loc,
+      'unsure': unsure ? true : null,
       // Leaving "Fitted" or changing car frees its position.
       if (i != null && (state != 'Fitted' || carId != i.carId)) 'slot': '',
       if (i == null) 'createdAt': todayStr(),
@@ -463,6 +564,17 @@ class _ItemPageState extends State<ItemPage> {
             },
           ),
           tf(location, 'Where it is kept', help: 'e.g. Workshop shelf B'),
+          SwitchListTile(
+            key: const ValueKey('item-unsure'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Not sure, check'),
+            subtitle: const Text(
+              'For a record you are not certain of yet, e.g. "probably '
+              'kept, check at home"',
+            ),
+            value: unsure,
+            onChanged: (v) => setState(() => unsure = v),
+          ),
           tf(note, 'Note', lines: 3),
           if (i != null) ...[
             const SectionTitle('Fitted'),
