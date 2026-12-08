@@ -1,5 +1,6 @@
 // Records kept in Firestore under users/{uid}/garage/{carId}. Field names
 // follow the diecast app where they mean the same thing (tarih, tutar, pb).
+import 'location.dart';
 import 'systems.dart';
 
 /// Where a car is now.
@@ -497,8 +498,12 @@ class JobPart {
   /// fate before, so a reversal restores them.
   final Map<String, dynamic> was;
 
+  /// Where the part goes or came from (lib/location.dart), optional.
+  final Map<String, String> loc;
+
   JobPart(Map<String, dynamic> m)
     : e = _s(m['e']),
+      loc = locOf(m['loc']),
       act = _s(m['act']) == 'removed' ? 'removed' : 'fitted',
       item = _s(m['item']),
       slot = _s(m['slot']),
@@ -518,6 +523,7 @@ class JobPart {
     if (!fitted) 'fate': fate.isEmpty ? 'spare' : fate,
     if (note.isNotEmpty) 'note': note,
     if (was.isNotEmpty) 'was': was,
+    if (loc.isNotEmpty) 'loc': loc,
   };
 
   /// Same technical content (a change of any of these is a reversal plus
@@ -692,8 +698,12 @@ class Item {
   /// stays in that car's ledger; costCar/cost then name the garage cost.
   final Map<String, dynamic> xfer;
 
+  /// Where it sits on a car, from the fixed list (lib/location.dart).
+  final Map<String, String> loc;
+
   Item(this.id, Map<String, dynamic> m)
     : name = _s(m['name']),
+      loc = locOf(m['loc']),
       xfer = m['xfer'] is Map
           ? Map<String, dynamic>.from(m['xfer'] as Map)
           : const {},
@@ -737,6 +747,7 @@ class Item {
     if (history.isNotEmpty) 'history': history,
     if (alloc.isNotEmpty) 'alloc': alloc,
     if (xfer.isNotEmpty) 'xfer': xfer,
+    if (loc.isNotEmpty) 'loc': loc,
   };
 }
 

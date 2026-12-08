@@ -1480,6 +1480,7 @@ extension JobParts on Store {
           'pb': '',
           'note': '',
           'src': 'fitted',
+          if (p.loc.isNotEmpty) 'loc': p.loc,
           'createdAt': date,
           'history': const <Map<String, dynamic>>[],
         };
@@ -1566,6 +1567,7 @@ extension JobParts on Store {
           // Typed by name (no build sheet position): the name is the note.
           'note': rec == null ? '' : p.note,
           'src': 'removed',
+          if (p.loc.isNotEmpty) 'loc': p.loc,
           'createdAt': date,
           'history': [
             // It was on the car before, from a day not known.
@@ -1654,6 +1656,14 @@ extension JobParts on Store {
       final upd = appendEvents(i, add[id] ?? const [], today: todayStr());
       final out = <String, dynamic>{...upd.update};
       if (add[id] == null) out.remove('history');
+      // A location picked while fitting a part that had none.
+      if (i.loc.isEmpty && !created.containsKey(id)) {
+        final l = [
+          for (final p in after)
+            if (p.item == id && p.loc.isNotEmpty) p.loc,
+        ];
+        if (l.isNotEmpty) out['loc'] = l.first;
+      }
       // The Work done that carries the piece's share (first fit only).
       if (carrying.contains(id)) {
         if (i.alloc.isNotEmpty && i.alloc != jobId) {

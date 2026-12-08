@@ -17,13 +17,9 @@ import '../store.dart';
 import '../shelf.dart';
 import '../theme.dart';
 import '../widgets.dart';
-import 'inventory.dart'
-    show
-        AddNew,
-        TakeOff,
-        pickBuildPosition,
-        pickPartGroupOrName,
-        pickPositionOrName;
+import 'inventory.dart' show AddNew, TakeOff, pickPartGroupOrName, pickPartOff;
+import '../location.dart' show locText;
+import 'location_picker.dart';
 
 /// A job's total in the car's currency: linked costs at their own dates,
 /// other lines at the job's date.
@@ -433,27 +429,20 @@ class _JobEditorState extends State<JobEditor> {
   }
 
   String _partTitle(Store st, JobPart p) {
-    final name = st.item(p.item)?.name ?? '';
-    final pos = _slotName(st, p.slot);
-    if (p.fitted) {
-      return [
-        'Fitted: ${name.isNotEmpty
-            ? name
-            : p.item.isEmpty
-            ? '${p.note} (new part)'
-            : '(part removed from inventory)'}',
-        if (pos.isNotEmpty) pos,
-      ].join(' → ');
-    }
-    // Position and part names can differ: show both (UAT V-29).
-    if (pos.isNotEmpty && name.isNotEmpty && name != pos) {
-      return 'Taken off: $pos ($name)';
-    }
-    return 'Taken off: ${pos.isNotEmpty
-        ? pos
-        : name.isNotEmpty
-        ? name
-        : p.note}';
+    final i = st.item(p.item);
+    final name = i?.name.isNotEmpty == true
+        ? i!.name
+        : p.item.isEmpty
+        ? (p.note.isNotEmpty ? p.note : _slotName(st, p.slot))
+        : '(part removed from inventory)';
+    // The location from the fixed list; older records show their build
+    // sheet position instead.
+    final l = locText(i?.loc.isNotEmpty == true ? i!.loc : p.loc);
+    final where = l.isNotEmpty ? l : _slotName(st, p.slot);
+    return [
+      '${p.fitted ? 'Fitted' : 'Taken off'}: $name',
+      if (where.isNotEmpty && where != name) where,
+    ].join(' · ');
   }
 
   /// Where a fitted piece's money stays (owner rules, proposal §2.6).
@@ -518,8 +507,18 @@ class _JobEditorState extends State<JobEditor> {
       if (c == null || !context.mounted) return;
       n = c;
     }
-    final pos = await pickBuildPosition(context, st, widget.car);
-    if (!context.mounted) return;
+    // Parts first (owner 2026-12-08): no build position is asked. Only a
+    // part with no location yet gets the optional location sheet.
+    final first = got is List<Item> ? got.first : null;
+    var loc = first?.loc ?? const <String, String>{};
+    if (loc.isEmpty) {
+      final l = await pickLocation(
+        context,
+        name: got is AddNew ? got.name : first!.name,
+      );
+      if (l == null || !context.mounted) return;
+      loc = l;
+    }
     setState(() {
       if (got is AddNew) {
         // A new part with no purchase: its record is made on save.
@@ -529,7 +528,7 @@ class _JobEditorState extends State<JobEditor> {
             'e': nextPartKey([for (final p in parts) JobPart(p)]),
             'act': 'fitted',
             'note': got.name,
-            if (pos != null) 'slot': pos.id,
+            if (loc.isNotEmpty) 'loc': loc,
           },
         ];
         return;
@@ -541,7 +540,7 @@ class _JobEditorState extends State<JobEditor> {
             'e': nextPartKey([for (final p in parts) JobPart(p)]),
             'act': 'fitted',
             'item': i.id,
-            if (pos != null) 'slot': pos.id,
+            if (i.loc.isEmpty && loc.isNotEmpty) 'loc': loc,
           },
         ];
       }
@@ -549,32 +548,22 @@ class _JobEditorState extends State<JobEditor> {
   }
 
   Future<void> _addRemoved(BuildContext context, Store st) async {
-    // Search the build sheet first; the last line adds a part that is not
-    // on it (strut mounts, dust covers: UAT V-29).
+    // The parts on this car, by name (owner 2026-12-08: parts, not
+    // positions); the last line adds an old part that has no record.
     // Parts fitted on this same Work done are the new ones, never what
-    // came off (UAT V-29: the strut position held the new mount kit).
+    // came off.
     final fittedHere = {
       for (final p in parts)
         if (p['act'] == 'fitted') '${p['item'] ?? ''}',
     };
-    final got = await pickPositionOrName(
-      context,
-      st,
-      widget.car,
-      exclude: fittedHere,
-    );
+    final got = await pickPartOff(context, st, widget.car, exclude: fittedHere);
     if (got == null || !context.mounted) return;
-    final pick = got is TakeOff ? got : null;
-    final pos = pick?.pos;
-    final name = pick?.item?.name ?? pos?.name ?? (got as AddNew).name;
-    // The recorded piece, if one was picked; else a record is made on
-    // save (no purchase, no price) unless it is thrown away.
-    final on = [if (pick?.item case final i?) i.id];
-    // Fitted after this Work done's day: it cannot have come off then, and
-    // the save would only add history (a back-dated event never changes
-    // the current state). Fitted the same day: most likely the new part
-    // (UAT V-29, strut mount kit).
-    if (pick?.item case final i?) {
+    final picked = got is TakeOff ? got.item : null;
+    final name = picked?.name ?? (got as AddNew).name;
+    // Fitted after this Work done's day: it cannot have come off then (a
+    // back-dated event never changes the current state). Fitted the same
+    // day: most likely the new part.
+    if (picked case final i?) {
       final f = fittedOn(i);
       final c = f.isEmpty ? -1 : periodStart(f).compareTo(periodStart(date));
       if (c > 0) {
@@ -598,6 +587,13 @@ class _JobEditorState extends State<JobEditor> {
       }
       if (!context.mounted) return;
     }
+    // An old part with no record: where it was, optional.
+    var loc = const <String, String>{};
+    if (picked == null) {
+      final l = await pickLocation(context, name: name);
+      if (l == null || !context.mounted) return;
+      loc = l;
+    }
     final fate = await showDialog<String>(
       context: context,
       builder: (d) => SimpleDialog(
@@ -618,10 +614,12 @@ class _JobEditorState extends State<JobEditor> {
         {
           'e': nextPartKey([for (final p in parts) JobPart(p)]),
           'act': 'removed',
-          if (pos != null) 'slot': pos.id,
-          if (pos == null && on.isEmpty) 'note': name,
+          // Kept in step with the build sheet behind the scenes.
+          if (picked != null && picked.slot.isNotEmpty) 'slot': picked.slot,
+          if (picked == null) 'note': name,
+          if (loc.isNotEmpty) 'loc': loc,
           'fate': fate,
-          if (on.isNotEmpty) 'item': on.first,
+          if (picked != null) 'item': picked.id,
         },
       ];
     });
