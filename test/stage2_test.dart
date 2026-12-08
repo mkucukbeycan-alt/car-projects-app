@@ -171,6 +171,15 @@ void main() {
       expect(wishOverdue(done, DateTime(2026, 12, 8)), isFalse);
     });
 
+    test('an old date left on opportunistic work is not shown', () {
+      final o = WishItem('o', {
+        'title': 'Hardtop',
+        'due': '2020',
+        'whenKind': 'opportunistic',
+      });
+      expect(whenLine(o), 'When the chance comes');
+    });
+
     test('overdue planned work goes to Needs attention', () {
       final d = dashboardFor(
         car: Car('p', {'name': '997'}),
@@ -241,7 +250,12 @@ void main() {
       final (_, st) = await struts();
       expect(searchGarage(st, 'Bilstein'), isEmpty);
       expect(searchGarage(st, 'Bilstein', finances: true), isNotEmpty);
-      expect(searchGarage(st, 'Bilstein', kind: 'Costs'), isNotEmpty);
+      // The Costs type alone does not open the lock (owner UAT V-28).
+      expect(searchGarage(st, 'Bilstein', kind: 'Costs'), isEmpty);
+      expect(
+        searchGarage(st, 'Bilstein', kind: 'Costs', finances: true),
+        isNotEmpty,
+      );
     });
   });
 
@@ -508,6 +522,165 @@ void main() {
       ).collection('costs').doc('bolts').get()).data()!;
       expect(cost['alloc'], isEmpty);
       expect(cost['allocRev'], 2);
+    });
+  });
+
+  group('taking part of a cost already used in full (UAT V-28)', () {
+    test('withShare brings the later line down first and unlinks at 0', () {
+      final d = {
+        'title': 'A',
+        'lines': [
+          {
+            'item': 'x',
+            'costIds': ['c'],
+            'shares': {'c': 30.0},
+          },
+          {
+            'item': 'y',
+            'costIds': ['c', 'd'],
+          },
+        ],
+      };
+      // Uses 30 + 100 = 130 of a 100 cost (shape only); bring to 50.
+      final r = withShare(d, 'c', 100, 50);
+      expect(jobShare(r, 'c', 100), 50);
+      final l = r['lines'] as List;
+      expect(l[0]['shares'], {'c': 30.0});
+      expect(l[1]['shares'], {'c': 20.0});
+      final z = withShare(d, 'c', 100, 0);
+      expect(jobShare(z, 'c', 100), 0);
+      expect((z['lines'] as List)[1]['costIds'], ['d']);
+      expect(d['lines'], hasLength(2)); // the input is not changed
+      expect(((d['lines'] as List)[1] as Map)['shares'], isNull);
+    });
+
+    test('a new job takes 40 from a job that used the whole cost', () async {
+      final (db, st) = await struts();
+      final a = await st.saveJobAllocated(
+        'p',
+        strutJob([
+          {
+            'item': 'Bolts',
+            'costIds': ['bolts'],
+          },
+        ]),
+      );
+      expect(a.ok, isTrue, reason: a.message);
+      await settleDown();
+      final b = await st.saveJobAllocated(
+        'p',
+        {
+          'tarih': '2026-09-10',
+          'title': 'Rear arms',
+          'lines': [
+            {
+              'item': 'Bolts',
+              'costIds': ['bolts'],
+              'shares': {'bolts': 40.0},
+            },
+          ],
+        },
+        takeFrom: {
+          a.id: {'bolts': 40.0},
+        },
+      );
+      expect(b.ok, isTrue, reason: b.message);
+      final ja = (await carDoc(
+        db,
+        'p',
+      ).collection('jobs').doc(a.id).get()).data()!;
+      expect(jobShare(ja, 'bolts', 100), 60);
+      expect(ja['title'], 'Front strut replacement');
+      final cost = (await carDoc(
+        db,
+        'p',
+      ).collection('costs').doc('bolts').get()).data()!;
+      expect(cost['tutar'], 100.0);
+      expect((cost['alloc'] as List).toSet(), {a.id, b.id});
+    });
+
+    test('taking all of it unlinks the cost from the other job', () async {
+      final (db, st) = await struts();
+      final a = await st.saveJobAllocated(
+        'p',
+        strutJob([
+          {
+            'item': 'Bolts',
+            'costIds': ['bolts'],
+          },
+        ]),
+      );
+      await settleDown();
+      final b = await st.saveJobAllocated(
+        'p',
+        {
+          'tarih': '2026-09-10',
+          'title': 'Rear arms',
+          'lines': [
+            {
+              'item': 'Bolts',
+              'costIds': ['bolts'],
+            },
+          ],
+        },
+        takeFrom: {
+          a.id: {'bolts': 100.0},
+        },
+      );
+      expect(b.ok, isTrue, reason: b.message);
+      final ja = (await carDoc(
+        db,
+        'p',
+      ).collection('jobs').doc(a.id).get()).data()!;
+      expect(jobShare(ja, 'bolts', 100), 0);
+      expect((ja['lines'] as List).first['item'], 'Bolts');
+      final cost = (await carDoc(
+        db,
+        'p',
+      ).collection('costs').doc('bolts').get()).data()!;
+      expect(cost['alloc'], [b.id]);
+    });
+
+    test('taking more than the other job still has is refused', () async {
+      final (db, st) = await struts();
+      final a = await st.saveJobAllocated(
+        'p',
+        strutJob([
+          {
+            'item': 'Bolts',
+            'costIds': ['bolts'],
+            'shares': {'bolts': 30.0},
+          },
+        ]),
+      );
+      await settleDown();
+      final b = await st.saveJobAllocated(
+        'p',
+        {
+          'tarih': '2026-09-10',
+          'title': 'Rear arms',
+          'lines': [
+            {
+              'item': 'Bolts',
+              'costIds': ['bolts'],
+              'shares': {'bolts': 100.0},
+            },
+          ],
+        },
+        takeFrom: {
+          a.id: {'bolts': 50.0},
+        },
+      );
+      expect(b.ok, isFalse);
+      final ja = (await carDoc(
+        db,
+        'p',
+      ).collection('jobs').doc(a.id).get()).data()!;
+      expect(jobShare(ja, 'bolts', 100), 30);
+      expect(
+        (await carDoc(db, 'p').collection('jobs').get()).docs,
+        hasLength(1),
+      );
     });
   });
 }

@@ -37,5 +37,5 @@ String whenLine(WishItem w) => [
     w.when
   else if (w.whenKind.isNotEmpty)
     whenKinds[w.whenKind]!,
-  if (w.due.isNotEmpty) 'by ${fmtD(w.due)}',
+  if (w.due.isNotEmpty && w.whenKind != 'opportunistic') 'by ${fmtD(w.due)}',
 ].join(' · ');

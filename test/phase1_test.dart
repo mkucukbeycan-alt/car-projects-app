@@ -95,7 +95,7 @@ void main() {
     });
 
     test('type filter Costs keeps only money records', () {
-      final hits = searchGarage(store(), '', kind: 'Costs');
+      final hits = searchGarage(store(), '', kind: 'Costs', finances: true);
       expect(hits, isNotEmpty);
       expect(hits.every((h) => searchKinds['Costs']!.contains(h.kind)), isTrue);
     });

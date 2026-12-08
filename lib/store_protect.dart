@@ -381,6 +381,7 @@ extension ProtectedStore on Store {
     String car,
     Map<String, dynamic> data, {
     String? id,
+    Map<String, Map<String, double>> takeFrom = const {},
   }) async {
     final ref = id == null ? jobsRef(car).doc() : jobsRef(car).doc(id);
     final local = jobsOf(car).where((j) => j.id == id).firstOrNull;
@@ -392,7 +393,20 @@ extension ProtectedStore on Store {
       for (final k in {...before.keys, ...after.keys})
         if (before[k] != after[k]) k,
     };
-    if (changed.isEmpty) return saveJobChecked(car, data, id: id);
+    // Part of a cost moved here from other Work done records: donor job id
+    // -> cost id -> amount taken (never more than this job now uses).
+    final takes = <String, Map<String, double>>{};
+    for (final d in takeFrom.entries) {
+      if (d.key == ref.id) continue;
+      for (final e in d.value.entries) {
+        final need = after[e.key] ?? 0;
+        final v = cents(e.value < need ? e.value : need);
+        if (v > 0) (takes[d.key] ??= {})[e.key] = v;
+      }
+    }
+    if (changed.isEmpty && takes.isEmpty) {
+      return saveJobChecked(car, data, id: id);
+    }
     final carIds = [for (final c in cars) c.id];
     final clean_ = clean(data);
     final tx = db.runTransaction((t) async {
@@ -410,10 +424,44 @@ extension ProtectedStore on Store {
         for (final k in {...was.keys, ...after.keys})
           if (was[k] != after[k]) k,
       };
+      for (final d in takes.values) {
+        touched.addAll(d.keys);
+      }
       final costSnaps = <String, DocumentSnapshot<Map<String, dynamic>>>{};
       for (final cid in touched) {
         costSnaps[cid] = await t.get(costsRef(car).doc(cid));
       }
+      double amountOf(String cid) =>
+          ((costSnaps[cid]?.data()?['tutar'] as num?) ?? 0).toDouble();
+      // Donor jobs as they are on the server now, with their share brought
+      // down by what is taken.
+      final donors = <String, Map<String, dynamic>>{};
+      final released = <String, Set<String>>{}; // cost id -> donor ids
+      for (final d in takes.entries) {
+        final ds = await t.get(jobsRef(car).doc(d.key));
+        var dd = ds.data();
+        final dname = '${dd?['title'] ?? 'the other Work done'}';
+        if (dd == null) {
+          problems.add('“$dname” no longer exists');
+          continue;
+        }
+        for (final e in d.value.entries) {
+          final amount = amountOf(e.key);
+          final has = jobShare(dd, e.key, amount);
+          if (!fits(has, 0, e.value)) {
+            problems.add(
+              '“$dname” now uses only ${has.toStringAsFixed(2)} of that '
+              'cost',
+            );
+            continue;
+          }
+          final keep = leftOf(has, e.value);
+          dd = withShare(dd!, e.key, amount, keep);
+          if (keep <= 0) (released[e.key] ??= {}).add(d.key);
+        }
+        donors[d.key] = dd!;
+      }
+      if (problems.isNotEmpty) return problems;
       for (final cid in touched) {
         final cs = costSnaps[cid]!;
         final mine = after[cid] ?? 0;
@@ -429,6 +477,11 @@ extension ProtectedStore on Store {
         }..remove(ref.id);
         var others = 0.0;
         for (final jid in users) {
+          final dd = donors[jid];
+          if (dd != null) {
+            others += jobShare(dd, cid, amount);
+            continue;
+          }
           final js = await t.get(jobsRef(car).doc(jid));
           others += jobShare(js.data(), cid, amount);
         }
@@ -443,13 +496,21 @@ extension ProtectedStore on Store {
       }
       if (problems.isNotEmpty) return problems;
       t.set(ref, clean_);
+      for (final d in donors.entries) {
+        t.set(jobsRef(car).doc(d.key), d.value);
+      }
       for (final cid in touched) {
-        if (!costSnaps[cid]!.exists) continue;
+        final cs = costSnaps[cid]!;
+        if (!cs.exists) continue;
         final using = (after[cid] ?? 0) > 0;
+        final gone = released[cid] ?? const <String>{};
+        // Read in this transaction, so the full list is safe to write.
+        final alloc = <String>{
+          for (final x in (cs.data()!['alloc'] as List?) ?? const []) '$x',
+          if (using) ref.id,
+        }..removeAll({...gone, if (!using) ref.id});
         t.update(costsRef(car).doc(cid), {
-          'alloc': using
-              ? FieldValue.arrayUnion([ref.id])
-              : FieldValue.arrayRemove([ref.id]),
+          'alloc': alloc.toList(),
           'allocRev': FieldValue.increment(1),
         });
       }
