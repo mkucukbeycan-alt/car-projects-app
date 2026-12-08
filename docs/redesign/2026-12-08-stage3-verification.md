@@ -100,3 +100,10 @@ Stage 4a (R1 Job `for[]`, R2 `followUp`, R6 Note `costs[]`) and 4b (DB-4 subject
   - On Android 12+, the first update made this way asks once; later updates install without Android's prompt. Play Protect may still show its own prompt.
   - A finished download is kept (`.part`, then renamed), so a missed install never downloads again. APKs of this build or older are removed on start. Opening the file the old way is the fallback.
   - Owner check: update to the release after 0.25.3 and confirm that no second download and no Android install prompt appear.
+
+## v0.25.4 (UAT V-29: buying parts with no car)
+
+- Mehmet could not find where to record a purchase of parts that isn't for a car: the garage form only offered Tools and Consumables, which are shelf items.
+- The garage purchase form now has the kind **Parts** and a **Make parts from it** switch. Picking Parts turns the switch on; it and "Put it on the shelf" exclude each other. Save opens "Make parts from this purchase" right away.
+- The Add menu reads "Purchase or cost for a car", "Purchase or cost for the garage, no car (parts, shelf, tools, rent…)" and "Spare part, no purchase".
+- No new fields. 'Parts' is a new value in the existing garage cost kind list.

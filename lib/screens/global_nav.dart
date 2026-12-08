@@ -180,14 +180,14 @@ Future<void> quickAdd(BuildContext context, {Car? car}) async {
               ('note', Icons.edit_note, 'Note, decision or question'),
               ('job', Icons.handyman_outlined, 'Job done'),
               ('maint', Icons.check_circle_outline, 'Maintenance done'),
-              ('cost', Icons.receipt_long, 'Cost on a car'),
+              ('cost', Icons.receipt_long, 'Purchase or cost for a car'),
               (
                 'gcost',
                 Icons.warehouse_outlined,
-                'Garage cost (shelf items, tools, rent…)',
+                'Purchase or cost for the garage, no car (parts, shelf, tools, rent…)',
               ),
               ('shelf', Icons.inventory_2_outlined, 'Item on the shelf'),
-              ('part', Icons.settings_outlined, 'Spare part'),
+              ('part', Icons.settings_outlined, 'Spare part, no purchase'),
               ('car', Icons.directions_car_outlined, 'Car'),
             ])
               ListTile(
