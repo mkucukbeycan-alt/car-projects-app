@@ -469,6 +469,10 @@ const shelfKinds = [
 ];
 
 /// Something on the garage shelf, shared by all cars.
+/// `costCar` of a shelf item bought for the garage itself: its `cost` is
+/// a garage running cost (users/{uid}/gcosts), not a car's ledger cost.
+const garageLedger = '@garage';
+
 class ShelfItem {
   final String id;
   final Map<String, dynamic> data; // as stored
@@ -493,6 +497,9 @@ class ShelfItem {
       place = _s(m['place']),
       usedOn = _s(m['usedOn']),
       note = _s(m['note']);
+
+  /// Bought as a garage cost (not on a car's ledger).
+  bool get garageBought => costCar == garageLedger && cost.isNotEmpty;
 }
 
 const partStatuses = ['In stock', 'Set aside', 'Fitted', 'For sale', 'Sold'];

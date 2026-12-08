@@ -181,7 +181,11 @@ Future<void> quickAdd(BuildContext context, {Car? car}) async {
               ('job', Icons.handyman_outlined, 'Job done'),
               ('maint', Icons.check_circle_outline, 'Maintenance done'),
               ('cost', Icons.receipt_long, 'Cost on a car'),
-              ('gcost', Icons.warehouse_outlined, 'Garage running cost'),
+              (
+                'gcost',
+                Icons.warehouse_outlined,
+                'Garage cost (shelf items, tools, rent…)',
+              ),
               ('shelf', Icons.inventory_2_outlined, 'Item on the shelf'),
               ('part', Icons.settings_outlined, 'Spare part'),
               ('car', Icons.directions_car_outlined, 'Car'),
