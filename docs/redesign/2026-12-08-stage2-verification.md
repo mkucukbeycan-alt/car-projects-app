@@ -90,3 +90,26 @@ Two findings from the owner's V-28 check:
 
 Tests: 4 new in test/stage2_test.dart (helper, take part, take all, refused
 when the other record has less); search tests updated. Full suite 364 pass.
+
+## v0.24.3 (owner request, 2026-12-08, card "Yes, build it now")
+
+**Garage costs for shelf purchases.** A cost could only be added inside a
+car, so a tool or consumable bought for the garage had no place to be
+counted against the shelf.
+
+- Add › *Garage cost (shelf items, tools, rent…)* (same garage running-cost
+  ledger, `users/{uid}/gcosts`, private like other costs). A new one-off
+  garage cost has *Put it on the shelf*: after saving, the shelf editor
+  opens with the item linked to that cost.
+- A shelf item has a *Purchase* section: the linked purchase (a car's
+  ledger cost or a garage cost), *Unlink*, *Record the purchase* (new
+  garage cost, linked on return) or *Link a garage cost* (one-off garage
+  costs; ones already on the shelf are marked).
+- The link reuses the shelf item's existing fields: `costCar = '@garage'`,
+  `cost = <garage cost id>`. No new collection, no change to amounts or
+  totals; the cost is counted once, in the garage costs.
+- A garage cost that is a shelf item's purchase cannot be deleted or made
+  monthly until it is unlinked. Data checks lists a shelf item whose garage
+  cost is gone. Garage costs are not Excel-owned, so no link guard applies.
+
+Tests: test/garage_shelf_cost_test.dart (3). Full suite 367 pass.

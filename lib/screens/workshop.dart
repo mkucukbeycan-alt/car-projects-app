@@ -4,7 +4,7 @@ import 'package:garage_money/garage_money.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../edit.dart';
-import '../inventory.dart' show sparesNotCopied;
+import '../inventory.dart' show shelfKindOf, sparesNotCopied;
 import 'inventory.dart';
 import '../format.dart';
 import '../models.dart';
@@ -169,6 +169,10 @@ class _ShelfEditorState extends State<ShelfEditor> {
   late final note = TextEditingController(text: x?.note);
   late String kind = x?.kind ?? 'Tool';
 
+  /// The purchase: a car's ledger cost, or a garage cost ([garageLedger]).
+  late String costCar = x?.costCar ?? '';
+  late String cost = x?.cost ?? '';
+
   @override
   void dispose() {
     name.dispose();
@@ -215,10 +219,15 @@ class _ShelfEditorState extends State<ShelfEditor> {
                 'place': place.text,
                 'usedOn': usedOn.text,
                 'note': note.text,
+                'costCar': cost.isEmpty ? '' : costCar,
+                'cost': cost,
               }, id: isNew ? null : x?.id);
               if (!context.mounted || !linkSaved(context, r)) return;
               final p = widget.preset;
-              if (isNew && p != null && '${p['cost'] ?? ''}'.isNotEmpty) {
+              if (isNew &&
+                  p != null &&
+                  '${p['cost'] ?? ''}'.isNotEmpty &&
+                  p['costCar'] != garageLedger) {
                 st.setCostInv('${p['costCar']}', '${p['cost']}', 'shelf');
               }
               Navigator.pop(context);
@@ -237,7 +246,132 @@ class _ShelfEditorState extends State<ShelfEditor> {
           tf(place, 'Where it is kept'),
           tf(usedOn, 'Used on', help: 'e.g. 997.1 dash, Mustang console'),
           tf(note, 'Note', lines: 4),
+          const SectionTitle('Purchase'),
+          ..._purchase(context, st),
         ],
+      ),
+    );
+  }
+
+  List<Widget> _purchase(BuildContext context, Store st) {
+    if (cost.isNotEmpty) {
+      final garage = costCar == garageLedger;
+      final g = garage
+          ? st.gcosts.where((c) => c.id == cost).firstOrNull
+          : null;
+      final c = garage
+          ? null
+          : st.costsOf(costCar).where((c) => c.id == cost).firstOrNull;
+      final title = g != null
+          ? (g.item.isEmpty ? g.kind : g.item)
+          : c?.item ?? '(purchase not found)';
+      final sub = [
+        garage ? 'Garage costs' : st.car(costCar)?.title ?? '',
+        if (g != null) ...[amt(g.tutar, g.pb), fmtD(g.tarih)],
+        if (c != null) ...[amt(c.tutar, c.pb), fmtD(c.tarih)],
+      ].where((t) => t.isNotEmpty).join(' · ');
+      return [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.receipt_long),
+          title: Text(title),
+          subtitle: Text(sub),
+          onTap: g == null
+              ? null
+              : () => openPage(context, GarageCostEditor(cost: g)),
+          trailing: IconButton(
+            tooltip: 'Unlink the purchase',
+            icon: const Icon(Icons.link_off),
+            onPressed: () => setState(() {
+              cost = '';
+              costCar = '';
+            }),
+          ),
+        ),
+      ];
+    }
+    return [
+      const Text(
+        'Counted once: in the garage costs, or in a car\'s ledger when '
+        'bought for that car.',
+        style: TextStyle(color: PL.muted, fontSize: 12),
+      ),
+      Wrap(
+        spacing: 8,
+        children: [
+          OutlinedButton.icon(
+            icon: const Icon(Icons.add),
+            label: const Text('Record the purchase'),
+            onPressed: () async {
+              final id = await openPage<String>(
+                context,
+                GarageCostEditor(
+                  forShelf: name.text.trim().isEmpty ? 'shelf' : name.text,
+                ),
+              );
+              if (id != null && mounted) {
+                setState(() {
+                  costCar = garageLedger;
+                  cost = id;
+                });
+              }
+            },
+          ),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.link),
+            label: const Text('Link a garage cost'),
+            onPressed: st.gcosts.isEmpty
+                ? null
+                : () async {
+                    final id = await _pickGarageCost(context, st);
+                    if (id != null && mounted) {
+                      setState(() {
+                        costCar = garageLedger;
+                        cost = id;
+                      });
+                    }
+                  },
+          ),
+        ],
+      ),
+    ];
+  }
+
+  Future<String?> _pickGarageCost(BuildContext context, Store st) {
+    final list = [
+      for (final c in st.gcosts)
+        if (!c.monthly) c,
+    ]..sort((a, b) => b.tarih.compareTo(a.tarih));
+    return showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (s) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            for (final c in list)
+              ListTile(
+                title: Text(c.item.isEmpty ? c.kind : c.item),
+                subtitle: Text(
+                  [
+                    c.kind,
+                    fmtD(c.tarih),
+                    amt(c.tutar, c.pb),
+                    for (final o in st.shelf)
+                      if (o.garageBought && o.cost == c.id && o.id != x?.id)
+                        'on the shelf as ${o.name}',
+                  ].join(' · '),
+                ),
+                onTap: () => Navigator.pop(s, c.id),
+              ),
+            if (list.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Text('No one-off garage costs yet.'),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -412,6 +546,8 @@ class _CostsTab extends StatelessWidget {
                     c.monthly
                         ? 'monthly from ${fmtD(c.tarih)}${c.until.isEmpty ? '' : ' to ${fmtD(c.until)}'}'
                         : fmtD(c.tarih),
+                    if (st.shelf.any((x) => x.garageBought && x.cost == c.id))
+                      'on the shelf',
                   ].join(' · '),
                 ),
                 trailing: Text(
@@ -434,19 +570,27 @@ class _CostsTab extends StatelessWidget {
 
 class GarageCostEditor extends StatefulWidget {
   final GarageCost? cost;
-  const GarageCostEditor({super.key, this.cost});
+
+  /// Recording the purchase of a shelf item (its name): the page closes
+  /// with the new cost's id, and the shelf item links to it.
+  final String forShelf;
+  const GarageCostEditor({super.key, this.cost, this.forShelf = ''});
   @override
   State<GarageCostEditor> createState() => _GarageCostEditorState();
 }
 
 class _GarageCostEditorState extends State<GarageCostEditor> {
   late final c = widget.cost;
-  late final item = TextEditingController(text: c?.item);
+  late final item = TextEditingController(
+    text: c?.item ?? (widget.forShelf == 'shelf' ? '' : widget.forShelf),
+  );
+  late bool toShelf = false;
   late final amount = TextEditingController(
     text: c == null ? '' : amountText(c!.tutar, c!.tutarF),
   );
   late final note = TextEditingController(text: c?.note);
-  late String kind = c?.kind ?? 'Rent';
+  late String kind =
+      c?.kind ?? (widget.forShelf.isEmpty ? 'Rent' : 'Consumables');
   late String pb = c?.pb ?? 'TL';
   late String date = c?.tarih ?? todayStr();
   late bool monthly = c?.monthly ?? false;
@@ -471,6 +615,16 @@ class _GarageCostEditorState extends State<GarageCostEditor> {
             IconButton(
               icon: const Icon(Icons.delete_outline),
               onPressed: () async {
+                final on = st.shelf.where(
+                  (x) => x.garageBought && x.cost == c!.id,
+                );
+                if (on.isNotEmpty) {
+                  return snack(
+                    context,
+                    'This is the purchase of ${on.first.name} on the shelf. '
+                    'Unlink it there first.',
+                  );
+                }
                 if (!await confirm(context, 'Delete this cost?', c!.item)) {
                   return;
                 }
@@ -480,12 +634,19 @@ class _GarageCostEditorState extends State<GarageCostEditor> {
               },
             ),
           TextButton(
-            onPressed: () {
+            onPressed: () async {
               final a = parseAmt(amount.text);
               if (a.err || a.v == null) {
                 return snack(context, 'Enter the amount.');
               }
-              st.saveDoc(st.gcostsRef, {
+              if (monthly &&
+                  st.shelf.any((x) => x.garageBought && x.cost == c?.id)) {
+                return snack(
+                  context,
+                  'A shelf item\'s purchase is a one-off cost, not monthly.',
+                );
+              }
+              final id = st.saveDoc(st.gcostsRef, {
                 'item': item.text,
                 'kind': kind,
                 'tutar': a.v,
@@ -496,6 +657,28 @@ class _GarageCostEditorState extends State<GarageCostEditor> {
                 'until': monthly ? until : '',
                 'note': note.text,
               }, id: c?.id);
+              if (widget.forShelf.isNotEmpty) {
+                return Navigator.pop(context, id);
+              }
+              if (c == null && toShelf) {
+                // The shelf item takes this page's place.
+                Navigator.of(context).pushReplacement(
+                  MaterialPageRoute(
+                    builder: (_) => StoreScope(
+                      store: st,
+                      child: ShelfEditor(
+                        preset: {
+                          'name': item.text.trim(),
+                          'kind': shelfKindOf(item.text),
+                          'costCar': garageLedger,
+                          'cost': id,
+                        },
+                      ),
+                    ),
+                  ),
+                );
+                return;
+              }
               Navigator.pop(context);
             },
             child: const Text('Save'),
@@ -568,6 +751,25 @@ class _GarageCostEditorState extends State<GarageCostEditor> {
             ),
           const SizedBox(height: 12),
           tf(note, 'Note', lines: 4),
+          if (c == null && widget.forShelf.isEmpty && !monthly)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Put it on the shelf'),
+              subtitle: const Text(
+                'A tool or consumable: add it to the shelf, linked to this '
+                'cost',
+              ),
+              value: toShelf,
+              onChanged: (v) => setState(() => toShelf = v),
+            ),
+          for (final x in st.shelf)
+            if (c != null && x.garageBought && x.cost == c!.id)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.inventory_2_outlined),
+                title: Text('On the shelf: ${x.name}'),
+                onTap: () => openPage(context, ShelfEditor(item: x)),
+              ),
         ],
       ),
     );

@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 
+import 'models.dart';
 import 'reimport.dart';
 
 /// The field a protected deletion puts on each record it is about to
@@ -98,7 +99,10 @@ Map<String, String> outgoingLinks(
     case 'item':
       add(XlKind.cost, '${d['costCar'] ?? ''}', d['cost'], 'an inventory part');
     case 'shelf':
-      add(XlKind.cost, '${d['costCar'] ?? ''}', d['cost'], 'a shelf item');
+      // A garage cost is not an Excel-owned record: nothing to guard.
+      if (d['costCar'] != garageLedger) {
+        add(XlKind.cost, '${d['costCar'] ?? ''}', d['cost'], 'a shelf item');
+      }
     case 'library':
       final cs = [for (final c in (d['cars'] as List?) ?? const []) '$c'];
       for (final c in cs.isEmpty ? carIds : cs) {
