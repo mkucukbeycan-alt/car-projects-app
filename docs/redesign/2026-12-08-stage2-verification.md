@@ -60,3 +60,7 @@ Deferred to Stage 3, as planned: `waitFor`, readiness labels and sequential proj
 6. **Privacy:**
    - Search "Bilstein": no costs appear until you tap the lock.
    - Knowledge export: the switch is off by default, and the README says so.
+
+## v0.24.1 (owner UAT V-28, 2026-12-08)
+
+Mehmet found a confusing combination: an item set to "When the chance comes" could still be given a due date, even though such an item never becomes overdue. Now choosing **When the chance comes** hides and clears the due date. An old date already stored on such an item is not shown and never counts. The other kinds keep their dates, and a past date still lands under Needs attention, as designed. Dev: analyze clean; stage 1 and stage 2 tests pass (one new test).

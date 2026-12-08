@@ -812,7 +812,7 @@ class _WishEditorState extends State<WishEditor> {
         'must': need == 'must',
         'whenKind': whenKind,
         'when': whenText.text.trim(),
-        'due': due,
+        'due': whenKind == 'opportunistic' ? '' : due,
         'visit': visit && parent.isEmpty,
         'why': why.text,
         'parts': parts.text,
@@ -856,7 +856,11 @@ class _WishEditorState extends State<WishEditor> {
           ChoiceChip(
             label: Text(e.value),
             selected: whenKind == e.key,
-            onSelected: (on) => setState(() => whenKind = on ? e.key : ''),
+            onSelected: (on) => setState(() {
+              whenKind = on ? e.key : '';
+              // No deadline for work done when the chance comes (UAT V-28).
+              if (whenKind == 'opportunistic') due = '';
+            }),
           ),
       ],
     ),
@@ -871,21 +875,23 @@ class _WishEditorState extends State<WishEditor> {
             ),
           ),
         ),
-        const SizedBox(width: 8),
-        OutlinedButton.icon(
-          icon: const Icon(Icons.event, size: 18),
-          label: Text(due.isEmpty ? 'Due date' : 'By ${fmtD(due)}'),
-          onPressed: () async {
-            final p = await pickHistDate(context, due);
-            if (p != null) setState(() => due = p);
-          },
-        ),
-        if (due.isNotEmpty)
-          IconButton(
-            tooltip: 'No due date',
-            icon: const Icon(Icons.close, size: 18),
-            onPressed: () => setState(() => due = ''),
+        if (whenKind != 'opportunistic') ...[
+          const SizedBox(width: 8),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.event, size: 18),
+            label: Text(due.isEmpty ? 'Due date' : 'By ${fmtD(due)}'),
+            onPressed: () async {
+              final p = await pickHistDate(context, due);
+              if (p != null) setState(() => due = p);
+            },
           ),
+          if (due.isNotEmpty)
+            IconButton(
+              tooltip: 'No due date',
+              icon: const Icon(Icons.close, size: 18),
+              onPressed: () => setState(() => due = ''),
+            ),
+        ],
       ],
     ),
     if (due.isNotEmpty && precisionOf(due) != DatePrecision.day)

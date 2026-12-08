@@ -171,6 +171,15 @@ void main() {
       expect(wishOverdue(done, DateTime(2026, 12, 8)), isFalse);
     });
 
+    test('an old date left on opportunistic work is not shown', () {
+      final o = WishItem('o', {
+        'title': 'Hardtop',
+        'due': '2020',
+        'whenKind': 'opportunistic',
+      });
+      expect(whenLine(o), 'When the chance comes');
+    });
+
     test('overdue planned work goes to Needs attention', () {
       final d = dashboardFor(
         car: Car('p', {'name': '997'}),
