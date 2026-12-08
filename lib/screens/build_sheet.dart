@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import '../build.dart';
 import '../photo_meta.dart';
 import '../format.dart';
+import '../inventory.dart' show groupItems;
 import '../models.dart';
 import '../net_photo.dart';
 import '../photos.dart';
@@ -1192,12 +1193,15 @@ List<Widget> _fitted(BuildContext context, Store st, Car car, String id) {
             builder: (d) => SimpleDialog(
               title: const Text('Which part?'),
               children: [
-                for (final i in stock)
+                // Identical pieces as one line; any one of them is taken.
+                for (final g in groupItems(stock))
                   SimpleDialogOption(
-                    onPressed: () => Navigator.pop(d, i),
+                    onPressed: () => Navigator.pop(d, g.first),
                     child: Text(
-                      '${i.name}${i.partNo.isEmpty ? '' : ' · ${i.partNo}'} · '
-                      '${st.car(i.carId)?.title ?? 'Workshop'}',
+                      '${g.first.name}'
+                      '${g.length > 1 ? ' × ${g.length}' : ''}'
+                      '${g.first.partNo.isEmpty ? '' : ' · ${g.first.partNo}'} · '
+                      '${st.car(g.first.carId)?.title ?? 'Workshop'}',
                     ),
                   ),
               ],
