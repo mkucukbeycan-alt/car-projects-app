@@ -32,6 +32,19 @@ Map<String, dynamic> withoutPrivate(String col, Map<String, dynamic> data) {
     for (final e in data.entries)
       if (!drop.contains(e.key)) e.key: e.value,
   };
+  // Shelf uses: the charge to a car is money (v0.24.4).
+  if (col == 'shelf' && out['uses'] is List) {
+    out['uses'] = [
+      for (final u in out['uses'] as List)
+        if (u is Map)
+          {
+            for (final e in u.entries)
+              if (e.key != 'charge') e.key: e.value,
+          }
+        else
+          u,
+    ];
+  }
   if (col == 'jobs' && out['lines'] is List) {
     out['lines'] = [
       for (final l in out['lines'] as List)

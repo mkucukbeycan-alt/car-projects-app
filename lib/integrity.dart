@@ -111,6 +111,11 @@ List<BrokenLink> brokenLinks(Store st) {
     if (x.garageBought && !st.gcosts.any((g) => g.id == x.cost)) {
       out.add(BrokenLink('', 'Shelf: ${x.name}', 'garage cost ${x.cost}'));
     }
+    for (final u in x.uses) {
+      if (!carIds.contains(u.car)) {
+        out.add(BrokenLink('', 'Shelf: ${x.name}', 'use on car ${u.car}'));
+      }
+    }
   }
   for (final p in st.parts) {
     if (p.carId.isNotEmpty && !carIds.contains(p.carId)) {

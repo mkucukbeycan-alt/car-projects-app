@@ -113,3 +113,42 @@ counted against the shelf.
   cost is gone. Garage costs are not Excel-owned, so no link guard applies.
 
 Tests: test/garage_shelf_cost_test.dart (3). Full suite 368 pass.
+
+## v0.24.4 (owner card "Yes, with optional charge", 2026-12-08)
+
+**Shelf items in use.** The money is decided at purchase: a car's ledger
+(e.g. Febi 06161 hydraulic oil = Porsche maintenance, put on the shelf from
+the cost editor) or the garage costs (e.g. Gyeon plastic care, used on any
+car). Using an item records history; only a garage purchase may optionally
+be charged to a car per use (bulk oil for both cars).
+
+- **Move between parts and the shelf.** Part page › *Move to the shelf*
+  (e.g. a polishing sponge made a part by mistake) and shelf item › *Move to
+  parts*: same id, purchase link kept, cost `inv` set to `shelf` / cleared,
+  one batch, logged on the purchase's car. Refused for a fitted part or one
+  a build record / photo points at, and for a shelf item bought as a garage
+  cost or with uses.
+- **Uses.** Shelf item › *Used on cars* › *Used on a car…*: car, day,
+  optional Work done of that car, free note ("half a bottle"). Stored on the
+  shelf item (`uses[]`), written in a transaction. The old free-text "Used
+  on" is kept and shown only where it has text. Logged on the car without
+  amounts.
+- **Used up.** A date (`usedUp`); hidden from the shelf list behind *Show
+  used up*, never deleted; *Back on the shelf* clears it.
+- **Optional charge to the car** (garage purchases only, one-off costs):
+  amount in the garage cost's currency + Maintenance / Restoration. Blank =
+  stays a garage cost. Checked in the transaction against the garage cost
+  and every shelf item on it (server read): charges never exceed the cost.
+  The car's totals add each charge at the garage cost's own date (car
+  settings, like a ledger cost) and list them under *Charged from the
+  garage shelf*; the garage totals leave the charged part out. The garage
+  cost record itself is unchanged; its amount can't be lowered below what is
+  charged, and the purchase can't be unlinked while charges exist.
+- Privacy: the charge is stripped from shelf uses in the knowledge export
+  (private finances off). Data checks lists a use on a car that no longer
+  exists.
+
+Not in this release: a Work done does not yet list the shelf uses that
+point at it (Stage 3/4a).
+
+Tests: test/shelf_use_test.dart (9); full suite 377 pass.
