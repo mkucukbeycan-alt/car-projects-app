@@ -1,31 +1,31 @@
-// One car in five tabs: Overview, Parts, Photos, Log (plan, notebook, jobs,
-// maintenance, wishlist) and Money (costs, budget).
+// A car's private Finances (redesign stage 1): a summary with the asking
+// price, then costs and budget. Owner only: nothing here is shared,
+// presented or exported by default. Calculations are unchanged
+// (garage_money, calc.dart); only where the screens sit changed.
+//
+// CarPage is kept as the old entry point: links that opened a car tab now
+// open the same place in the vehicle page.
 import 'package:garage_money/garage_money.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../calc.dart';
 import '../format.dart';
-import '../logos.dart';
 import '../models.dart';
+import '../plan.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
-import 'car_editor.dart';
 import 'cost_editor.dart';
-import 'import_page.dart';
-import 'build_sheet.dart';
-import 'jobs.dart';
-import 'maint.dart';
-import 'notebook.dart';
-import 'overview.dart';
-import 'photos_tab.dart';
-import 'plan_page.dart';
+import 'vehicle.dart';
 
-class CarPage extends StatefulWidget {
+/// The old car page, by its tab numbers (Overview, Parts, Photos, Log,
+/// Money; Log: To do, Notebook, Work done, Maintenance, Wishlist). Opens
+/// the same place in [VehiclePage].
+class CarPage extends StatelessWidget {
   final String carId;
-  final int initialTab; // 0 Overview … 3 Log, 4 Money
-  final int initialLog; // To do, Notebook, Jobs, Maintenance, Wishlist
-  final bool offCar; // Parts tab starts on the parts taken off
+  final int initialTab;
+  final int initialLog;
+  final bool offCar;
   const CarPage({
     super.key,
     required this.carId,
@@ -33,53 +33,38 @@ class CarPage extends StatefulWidget {
     this.initialLog = 0,
     this.offCar = false,
   });
+
   @override
-  State<CarPage> createState() => _CarPageState();
+  Widget build(BuildContext context) {
+    final (s, sub) = switch (initialTab) {
+      1 => (VSection.parts, offCar ? 1 : 0),
+      2 => (VSection.photos, 0),
+      3 => switch (initialLog) {
+        1 => (VSection.investigations, 0),
+        2 => (VSection.work, 2),
+        3 => (VSection.maintenance, 0),
+        4 => (VSection.work, 1),
+        _ => (VSection.work, 0),
+      },
+      4 => (VSection.finances, 1),
+      _ => (VSection.home, 0),
+    };
+    return VehiclePage(carId: carId, section: s, sub: sub);
+  }
 }
 
-/// The places inside a car page, by name rather than by tab number, so a
-/// link always lands on the tab and sub-tab it says (audit S2-H1).
-enum CarSection {
-  overview(0),
-  parts(1),
-  photos(2),
-  plan(3, log: 0),
-  notebook(3, log: 1),
-  jobs(3, log: 2),
-  maintenance(3, log: 3),
-  wishlist(3, log: 4),
-  costs(4, money: 0),
-  budget(4, money: 1);
-
-  final int tab; // Overview, Parts, Photos, Log, Money
-  final int? log; // Plan, Notebook, Jobs, Maintenance, Wishlist
-  final int? money; // Costs, Budget
-  const CarSection(this.tab, {this.log, this.money});
+/// Finances of [car]: Summary, Costs, Budget ([initial] picks one).
+class CarMoney extends StatefulWidget {
+  final Car car;
+  final int initial;
+  const CarMoney({super.key, required this.car, this.initial = 0});
+  @override
+  State<CarMoney> createState() => _CarMoneyState();
 }
 
-class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
-  late final tabs = TabController(
-    length: 5,
-    vsync: this,
-    initialIndex: widget.initialTab,
-  )..addListener(() => setState(() {}));
-  late int log =
-      widget.initialLog; // Plan, Notebook, Jobs, Maintenance, Wishlist
-  int money = 0; // Costs, Budget
-  static const _logParts = [
-    'Plan',
-    'Notebook',
-    'Jobs',
-    'Maintenance',
-    'Wishlist',
-  ];
-
-  /// Opens a place the overview links to, by name (audit S2-H1).
-  void _open(CarSection to) => setState(() {
-    if (to.log != null) log = to.log!;
-    if (to.money != null) money = to.money!;
-    tabs.animateTo(to.tab);
-  });
+class _CarMoneyState extends State<CarMoney> {
+  late int money = widget.initial; // Summary, Costs, Budget
+  double? margin; // while sliding; saved when the finger lifts
 
   Widget _seg(
     List<String> labels,
@@ -112,18 +97,9 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
   String project = ''; // '' = all
 
   @override
-  void dispose() {
-    tabs.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
-    final car = st.car(widget.carId);
-    if (car == null) {
-      return const DeletedCarPage();
-    }
+    final car = st.car(widget.car.id) ?? widget.car;
     final m = st.money;
     final costs = st.costsOf(car.id);
     final budgets = st.budgetOf(car.id);
@@ -131,150 +107,153 @@ class _CarPageState extends State<CarPage> with SingleTickerProviderStateMixin {
     final projects = {...car.projects, ...costs.map((c) => c.project)}
       ..remove('');
     return Scaffold(
-      appBar: AppBar(
-        title: Row(
-          children: [
-            if (Logos.forCar(car.logo, car.make.isEmpty ? car.name : car.make)
-                case final b?) ...[
-              LogoBadge(b, size: 30),
-              const SizedBox(width: 10),
-            ],
-            Expanded(child: Text(car.title, overflow: TextOverflow.ellipsis)),
-          ],
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Import Excel into this car',
-            icon: const Icon(Icons.upload_file),
-            onPressed: () => openPage(context, ImportPage(carId: car.id)),
-          ),
-          IconButton(
-            tooltip: 'Edit car',
-            icon: const Icon(Icons.edit_outlined),
-            onPressed: () => openPage(context, CarEditor(car: car)),
-          ),
-        ],
-        bottom: TabBar(
-          controller: tabs,
-          isScrollable: true,
-          tabAlignment: TabAlignment.start,
-          tabs: [
-            const Tab(text: 'Overview'),
-            Tab(
-              text:
-                  'Parts (${st.buildOf(car.id).where((b) => b.isPart).length})',
+      backgroundColor: Colors.transparent,
+      floatingActionButton: money == 0
+          ? null
+          : FloatingActionButton.extended(
+              icon: const Icon(Icons.add),
+              label: Text(money == 2 ? 'Add budget line' : 'Add cost'),
+              onPressed: () => openPage(
+                context,
+                money == 2
+                    ? BudgetEditor(car: car)
+                    : CostEditor(car: car, preset: type, project: project),
+              ),
             ),
-            Tab(text: 'Photos (${st.photosOf(car.id).length})'),
-            const Tab(text: 'Log'),
-            const Tab(text: 'Money'),
-          ],
-        ),
-      ),
-      floatingActionButton: _fab(context, car),
-      body: TabBarView(
-        controller: tabs,
-        children: [
-          CarOverview(car: car, totals: t, onOpen: _open),
-          BuildTab(car: car, offOnly: widget.offCar),
-          PhotosTab(car: car),
-          _seg(
-            [
-              'To do',
-              'Notebook (${st.notesOf(car.id).length})',
-              'Work done (${st.jobsOf(car.id).length})',
-              'Maintenance (${st.maintOf(car.id).length})',
-              'Wishlist (${st.wishOf(car.id).where((w) => w.active).length})',
-            ],
-            log,
-            (i) => log = i,
-            switch (log) {
-              1 => NotebookTab(car: car),
-              2 => JobsTab(car: car),
-              3 => MaintTab(car: car),
-              4 => WishTab(car: car),
-              _ => PlanTab(car: car),
-            },
+      body: _seg(
+        ['Summary', 'Costs (${costs.length})', 'Budget (${budgets.length})'],
+        money,
+        (i) => money = i,
+        switch (money) {
+          2 => Searchable(
+            key: const ValueKey('budget'),
+            hint: 'Search the budget',
+            builder: (q, _) =>
+                _budgetTab(context, car, costs, budgets, t, m, q),
           ),
-          _seg(
-            ['Costs (${costs.length})', 'Budget (${budgets.length})'],
-            money,
-            (i) => money = i,
-            money == 1
-                ? Searchable(
-                    key: const ValueKey('budget'),
-                    hint: 'Search the budget',
-                    builder: (q, _) =>
-                        _budgetTab(context, car, costs, budgets, t, m, q),
-                  )
-                : Searchable(
-                    key: const ValueKey('costs'),
-                    hint: 'Search costs: item, shop, amount, date',
-                    builder: (q, _) => _costsTab(
-                      context,
-                      car,
-                      costs,
-                      t,
-                      projects.toList()..sort(),
-                      m,
-                      q,
-                    ),
-                  ),
+          1 => Searchable(
+            key: const ValueKey('costs'),
+            hint: 'Search costs: item, shop, amount, date',
+            builder: (q, _) => _costsTab(
+              context,
+              car,
+              costs,
+              t,
+              projects.toList()..sort(),
+              m,
+              q,
+            ),
           ),
-        ],
+          _ => _summary(context, st, car, t, m),
+        },
       ),
     );
   }
 
-  Widget _fab(BuildContext context, Car car) {
-    final (String label, IconData icon, VoidCallback go) = switch (tabs.index) {
-      1 => (
-        'Add part',
-        Icons.add,
-        () => openPage(context, BuildItemPage(car: car)),
-      ),
-      3 => switch (_logParts[log]) {
-        'Notebook' => (
-          'Add note',
-          Icons.add,
-          () => openPage(context, NoteEditor(car: car)),
-        ),
-        'Jobs' => (
-          'Add work done',
-          Icons.add,
-          () => openPage(context, JobEditor(car: car)),
-        ),
-        'Maintenance' => (
-          'Add maintenance item',
-          Icons.add,
-          () => openPage(context, MaintEditor(car: car)),
-        ),
-        _ => (
-          'Add wish',
-          Icons.add,
-          () => openPage(context, WishEditor(car: car)),
-        ),
-      },
-      4 =>
-        money == 1
-            ? (
-                'Add budget line',
-                Icons.add,
-                () => openPage(context, BudgetEditor(car: car)),
-              )
-            : (
-                'Add cost',
-                Icons.add,
-                () => openPage(
-                  context,
-                  CostEditor(car: car, preset: type, project: project),
+  /// Totals by type and the asking price with the margin slider.
+  Widget _summary(
+    BuildContext context,
+    Store st,
+    Car car,
+    CarTotals t,
+    Money m,
+  ) {
+    final cur = car.currency;
+    final mg = margin ?? car.margin ?? .2;
+    final priced = Car(car.id, {
+      'currency': car.currency,
+      'margin': mg,
+      'faiz': car.faiz,
+    });
+    final b = t.budgetLeft;
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 96),
+      children: [
+        _header(car, t, m),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Wrap(
+            spacing: 26,
+            runSpacing: 12,
+            children: [
+              for (final ty in CostType.values)
+                Stat(
+                  cm(t.of(t.byType[ty]), cur),
+                  ty.label,
+                  size: 20,
+                  color: typeColor(ty),
                 ),
+            ],
+          ),
+        ),
+        // ---- asking price with margin ----
+        SectionTitle(
+          'Asking price',
+          trailing: Text(
+            'only you see this',
+            style: const TextStyle(color: PL.muted, fontSize: 11),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Text('Margin ${nf(mg * 100, 0)}%', style: PL.heading(18)),
+                  Expanded(
+                    child: Slider(
+                      value: mg.clamp(0, 1),
+                      min: 0,
+                      max: 1,
+                      divisions: 100,
+                      label: '${nf(mg * 100, 0)}%',
+                      onChanged: (v) => setState(() => margin = v),
+                      onChangeEnd: (v) {
+                        st.saveCar({
+                          'margin': (v * 100).round() / 100,
+                        }, id: car.id);
+                      },
+                    ),
+                  ),
+                ],
               ),
-      _ => ('Take photo', Icons.photo_camera, () => quickPhoto(context, car)),
-    };
-    return FloatingActionButton.extended(
-      icon: Icon(icon),
-      label: Text(label),
-      onPressed: go,
+              Wrap(
+                spacing: 26,
+                runSpacing: 10,
+                children: [
+                  Stat(
+                    cm(askingPrice(priced, t), cur),
+                    b > 0
+                        ? 'Spent + open budget, +${nf(mg * 100, 0)}%'
+                        : 'Spent +${nf(mg * 100, 0)}%',
+                    color: PL.green,
+                  ),
+                  for (final p in t.byProject.keys)
+                    Stat(
+                      cm(askingPrice(priced, t, without: p), cur),
+                      'Without $p',
+                      size: 20,
+                      color: PL.green,
+                    ),
+                  Stat(
+                    tl(askingPriceTl(priced, t, m)),
+                    'TL basis, with deposit interest',
+                    size: 20,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Same rule as your sheet: (spent + what open budget lines still '
+                'need) × (1 + margin). Open budget lines use today\'s rate.',
+                style: TextStyle(color: PL.muted, fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 

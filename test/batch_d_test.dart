@@ -380,7 +380,7 @@ void main() {
       await show(t, st, const DossierPage(carId: 'm'), h: 2400);
       expect(find.text('TO REVIEW ON THIS CAR'), findsOneWidget);
       expect(
-        find.text('Purchases not linked to a part or the shelf'),
+        find.text('Purchases not linked to a part or the shelf (1)'),
         findsOneWidget,
       );
       final before = (st.wish['m'] ?? []).length;
