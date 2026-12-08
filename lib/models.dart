@@ -701,8 +701,14 @@ class Item {
   /// Where it sits on a car, from the fixed list (lib/location.dart).
   final Map<String, String> loc;
 
+  /// "Not sure, check": the owner is not certain of this record yet
+  /// (owner 2026-12-08: record only what you know, "not sure" allowed).
+  /// Stored only when true.
+  final bool unsure;
+
   Item(this.id, Map<String, dynamic> m)
     : name = _s(m['name']),
+      unsure = m['unsure'] == true,
       loc = locOf(m['loc']),
       xfer = m['xfer'] is Map
           ? Map<String, dynamic>.from(m['xfer'] as Map)
@@ -748,6 +754,7 @@ class Item {
     if (alloc.isNotEmpty) 'alloc': alloc,
     if (xfer.isNotEmpty) 'xfer': xfer,
     if (loc.isNotEmpty) 'loc': loc,
+    if (unsure) 'unsure': true,
   };
 }
 

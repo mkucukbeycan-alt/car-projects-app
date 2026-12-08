@@ -258,41 +258,88 @@ class _CostEditorState extends State<CostEditor> {
             ),
           ),
           const SizedBox(height: 16),
-          TextField(
-            controller: project,
-            decoration: const InputDecoration(
-              labelText: 'Project tag (optional)',
-              helperText: 'Groups costs, e.g. V8',
+          // Simple by default (owner 2026-12-08): buying asks for nothing
+          // more; the tag and the budget line wait under "More".
+          if (StoreScope.of(context).showAll) ...[
+            TextField(
+              controller: project,
+              decoration: const InputDecoration(
+                labelText: 'Project tag (optional)',
+                helperText: 'Groups costs, e.g. V8',
+              ),
             ),
-          ),
-          if (projects.isNotEmpty)
-            Wrap(
-              spacing: 6,
-              children: [
-                for (final p in projects)
-                  ActionChip(
-                    label: Text(p),
-                    onPressed: () => setState(() => project.text = p),
+            if (projects.isNotEmpty)
+              Wrap(
+                spacing: 6,
+                children: [
+                  for (final p in projects)
+                    ActionChip(
+                      label: Text(p),
+                      onPressed: () => setState(() => project.text = p),
+                    ),
+                ],
+              ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              initialValue: budget,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Counts against budget line',
+              ),
+              items: [
+                const DropdownMenuItem(value: '', child: Text('None')),
+                for (final b in budgets)
+                  DropdownMenuItem(
+                    value: b.id,
+                    child: Text(b.item, overflow: TextOverflow.ellipsis),
                   ),
               ],
+              onChanged: (x) => setState(() => budget = x ?? ''),
             ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            initialValue: budget,
-            isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: 'Counts against budget line',
-            ),
-            items: [
-              const DropdownMenuItem(value: '', child: Text('None')),
-              for (final b in budgets)
-                DropdownMenuItem(
-                  value: b.id,
-                  child: Text(b.item, overflow: TextOverflow.ellipsis),
+          ] else
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              initiallyExpanded: project.text.isNotEmpty || budget.isNotEmpty,
+              title: const Text('More (optional, for later)'),
+              subtitle: const Text('Project tag, budget line'),
+              children: [
+                TextField(
+                  controller: project,
+                  decoration: const InputDecoration(
+                    labelText: 'Project tag (optional)',
+                    helperText: 'Groups costs, e.g. V8',
+                  ),
                 ),
-            ],
-            onChanged: (x) => setState(() => budget = x ?? ''),
-          ),
+                if (projects.isNotEmpty)
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      for (final p in projects)
+                        ActionChip(
+                          label: Text(p),
+                          onPressed: () => setState(() => project.text = p),
+                        ),
+                    ],
+                  ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: budget,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Counts against budget line',
+                  ),
+                  items: [
+                    const DropdownMenuItem(value: '', child: Text('None')),
+                    for (final b in budgets)
+                      DropdownMenuItem(
+                        value: b.id,
+                        child: Text(b.item, overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
+                  onChanged: (x) => setState(() => budget = x ?? ''),
+                ),
+              ],
+            ),
           const SizedBox(height: 12),
           TextField(
             controller: note,
@@ -564,15 +611,17 @@ class _BudgetEditorState extends State<BudgetEditor> {
               ),
             ],
           ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Agreed price'),
-            subtitle: const Text(
-              'A fixed price with a shop or mechanic, paid in advances',
+          // Simple by default (owner 2026-12-08): a Bütçe line.
+          if (st.showAll || agreed)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Agreed price'),
+              subtitle: const Text(
+                'A fixed price with a shop or mechanic, paid in advances',
+              ),
+              value: agreed,
+              onChanged: (v) => setState(() => agreed = v),
             ),
-            value: agreed,
-            onChanged: (v) => setState(() => agreed = v),
-          ),
           if (agreed) ...[
             tf(who, 'Agreed with', help: 'e.g. BRC'),
             SectionTitle(
@@ -625,16 +674,20 @@ class _BudgetEditorState extends State<BudgetEditor> {
             ),
           ),
           const SizedBox(height: 12),
-          TextField(
-            controller: project,
-            decoration: const InputDecoration(
-              labelText: 'Project tag (optional)',
+          if (st.showAll || project.text.isNotEmpty)
+            TextField(
+              controller: project,
+              decoration: const InputDecoration(
+                labelText: 'Project tag (optional)',
+              ),
             ),
-          ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Cancelled'),
-            subtitle: const Text('Kept for the record, left out of the plan'),
+            title: const Text('Not counted (×0)'),
+            subtitle: const Text(
+              'Kept for the record, left out of the totals, like ×0 in '
+              'Bütçe',
+            ),
             value: cancelled,
             onChanged: (v) => setState(() => cancelled = v),
           ),

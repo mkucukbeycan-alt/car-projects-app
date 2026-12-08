@@ -26,6 +26,7 @@ import 'docs.dart';
 import 'dossier.dart' show TimelinePage;
 import 'global_nav.dart';
 import 'import_page.dart';
+import 'inventory.dart' show CarPartsView, ItemPage;
 import 'jobs.dart';
 import 'knowledge_export.dart';
 import 'maint.dart';
@@ -40,6 +41,8 @@ import 'workshop.dart';
 enum VSection {
   home('Home', Icons.dashboard_outlined),
   work('Work plan', Icons.assignment_outlined),
+  wishlist('Wishlist', Icons.star_outline),
+  done('Work done', Icons.handyman_outlined),
   maintenance('Maintenance', Icons.event_repeat_outlined),
   investigations('Investigations', Icons.manage_search),
   knowledge('Knowledge', Icons.menu_book_outlined),
@@ -51,7 +54,54 @@ enum VSection {
   final String label;
   final IconData icon;
   const VSection(this.label, this.icon);
+
+  /// The name shown: simple mode calls Finances "Costs & budget".
+  String labelIn(bool all) => all
+      ? label
+      : switch (this) {
+          VSection.finances => 'Costs & budget',
+          VSection.parts => 'Parts & spares',
+          _ => label,
+        };
 }
+
+/// The sections offered. Simple (the agreed skeleton, owner 2026-12-08):
+/// Wishlist and Work done get their own sections, the notebook is
+/// Knowledge, and Investigations, Factory vs now and the build sheet
+/// wait behind Settings > Show everything.
+List<VSection> sectionsFor(bool all) => all
+    ? const [
+        VSection.home,
+        VSection.work,
+        VSection.maintenance,
+        VSection.investigations,
+        VSection.knowledge,
+        VSection.parts,
+        VSection.photos,
+        VSection.documents,
+        VSection.finances,
+      ]
+    : const [
+        VSection.home,
+        VSection.wishlist,
+        VSection.done,
+        VSection.maintenance,
+        VSection.parts,
+        VSection.photos,
+        VSection.documents,
+        VSection.knowledge,
+        VSection.finances,
+      ];
+
+/// A section asked for (from a dashboard block, an old link) mapped to
+/// the one shown in simple mode.
+(VSection, int) shownSection(VSection s, int sub, bool all) => all
+    ? (s, sub)
+    : switch (s) {
+        VSection.work => sub == 2 ? (VSection.done, 0) : (VSection.wishlist, 0),
+        VSection.investigations => (VSection.knowledge, 0),
+        _ => (s, sub),
+      };
 
 class VehiclePage extends StatefulWidget {
   final String carId;
@@ -82,6 +132,8 @@ class _VehiclePageState extends State<VehiclePage> {
   /// The search type that matches the section ('' = everything).
   String get searchKind => switch (section) {
     VSection.work => const ['', 'Wishlist', 'Work done'][sub.clamp(0, 2)],
+    VSection.wishlist => 'Wishlist',
+    VSection.done => 'Work done',
     VSection.maintenance => 'Maintenance',
     VSection.investigations => 'Notes',
     VSection.parts => 'Parts',
@@ -115,6 +167,12 @@ class _VehiclePageState extends State<VehiclePage> {
     final st = StoreScope.of(context);
     final car = st.car(carId);
     if (car == null) return const DeletedCarPage();
+    final all = st.showAll;
+    final (sec, sb) = shownSection(section, sub, all);
+    if (sec != section || sb != sub) {
+      section = sec;
+      sub = sb;
+    }
     final wide = MediaQuery.sizeOf(context).width >= wideNav;
     final content = GestureDetector(
       // Sideways swipe: next or previous car. Lists that scroll sideways
@@ -178,7 +236,11 @@ class _VehiclePageState extends State<VehiclePage> {
               ? null
               : PreferredSize(
                   preferredSize: const Size.fromHeight(48),
-                  child: SectionPicker(current: section, onPick: open),
+                  child: SectionPicker(
+                    current: section,
+                    onPick: open,
+                    all: all,
+                  ),
                 ),
         ),
         floatingActionButton: _fab(context, car),
@@ -191,7 +253,7 @@ class _VehiclePageState extends State<VehiclePage> {
                 children: [
                   GlobalRail(car: car, searchKind: searchKind),
                   const VerticalDivider(width: 1),
-                  SectionList(current: section, onPick: open),
+                  SectionList(current: section, onPick: open, all: all),
                   const VerticalDivider(width: 1),
                   Expanded(child: content),
                 ],
@@ -217,9 +279,15 @@ class _VehiclePageState extends State<VehiclePage> {
         _ => PlanTab(car: car),
       },
     ),
+    VSection.wishlist => WishTab(car: car),
+    VSection.done => JobsTab(car: car),
     VSection.maintenance => MaintTab(car: car),
     VSection.investigations => NotebookTab(car: car, initialView: 'inv'),
-    VSection.knowledge => KnowledgeView(car: car),
+    VSection.knowledge =>
+      st.showAll
+          ? KnowledgeView(car: car)
+          : NotebookTab(car: car, initialView: ''),
+    VSection.parts when !st.showAll => CarPartsView(car: car),
     VSection.parts => _Chips(
       labels: const ['Build sheet', 'Off the car & spare'],
       selected: sub,
@@ -258,6 +326,26 @@ class _VehiclePageState extends State<VehiclePage> {
                 Icons.add,
                 () => openPage(context, WishEditor(car: car)),
               ),
+      VSection.wishlist => (
+        'Add wish',
+        Icons.add,
+        () => openPage(context, WishEditor(car: car)),
+      ),
+      VSection.done => (
+        'Add work done',
+        Icons.add,
+        () => openPage(context, JobEditor(car: car)),
+      ),
+      VSection.knowledge when !StoreScope.of(context).showAll => (
+        'Add note',
+        Icons.add,
+        () => openPage(context, NoteEditor(car: car)),
+      ),
+      VSection.parts when !StoreScope.of(context).showAll => (
+        'Add part or spare',
+        Icons.add,
+        () => openPage(context, ItemPage(carId: car.id)),
+      ),
       VSection.maintenance => (
         'Add maintenance item',
         Icons.add,
@@ -293,7 +381,13 @@ class _VehiclePageState extends State<VehiclePage> {
 class SectionPicker extends StatelessWidget {
   final VSection current;
   final void Function(VSection, [int]) onPick;
-  const SectionPicker({super.key, required this.current, required this.onPick});
+  final bool all;
+  const SectionPicker({
+    super.key,
+    required this.current,
+    required this.onPick,
+    this.all = true,
+  });
 
   Future<void> _sheet(BuildContext context) async {
     final s = await showModalBottomSheet<VSection>(
@@ -309,7 +403,7 @@ class SectionPicker extends StatelessWidget {
             crossAxisSpacing: 8,
             childAspectRatio: 1.25,
             children: [
-              for (final x in VSection.values)
+              for (final x in sectionsFor(all))
                 InkWell(
                   key: ValueKey('section-${x.name}'),
                   borderRadius: BorderRadius.circular(10),
@@ -333,7 +427,7 @@ class SectionPicker extends StatelessWidget {
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          x.label,
+                          x.labelIn(all),
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 13,
@@ -370,7 +464,7 @@ class SectionPicker extends StatelessWidget {
               const SizedBox(width: 8),
               Flexible(
                 child: Text(
-                  current.label,
+                  current.labelIn(all),
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 15,
@@ -401,7 +495,13 @@ class SectionPicker extends StatelessWidget {
 class SectionList extends StatelessWidget {
   final VSection current;
   final void Function(VSection, [int]) onPick;
-  const SectionList({super.key, required this.current, required this.onPick});
+  final bool all;
+  const SectionList({
+    super.key,
+    required this.current,
+    required this.onPick,
+    this.all = true,
+  });
 
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -409,7 +509,7 @@ class SectionList extends StatelessWidget {
     child: ListView(
       padding: const EdgeInsets.symmetric(vertical: 8),
       children: [
-        for (final s in VSection.values)
+        for (final s in sectionsFor(all))
           ListTile(
             dense: true,
             selected: s == current,
@@ -420,7 +520,7 @@ class SectionList extends StatelessWidget {
               size: 20,
               color: s == current ? PL.red : PL.muted,
             ),
-            title: Text(s.label),
+            title: Text(s.labelIn(all)),
             onTap: () => onPick(s),
           ),
       ],

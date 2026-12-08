@@ -45,6 +45,8 @@ CarPhoto photo(
 Store store({List<CarPhoto> photos = const []}) {
   final st = Store('u', db: _Db());
   st.carsLoaded = true;
+  // Written for the full app (Settings > Show everything on).
+  st.garageSettings = const {'showAll': true};
   st.cars = [
     Car('p', {
       'name': 'Porsche 997.1',

@@ -49,6 +49,12 @@ class DashboardView extends StatelessWidget {
     final st = StoreScope.of(context);
     final d = dashboardOf(st, car, DateTime.now());
     final wide = MediaQuery.sizeOf(context).width >= 1100;
+    // Simple by default (owner 2026-12-08): no review or investigation
+    // blocks; they come back with Settings > Show everything.
+    bool shown(DashBlock b) =>
+        st.showAll ||
+        (b.kind != BlockKind.review && b.kind != BlockKind.investigations);
+    final blocks = d.blocks.where(shown).toList();
     Widget col(List<DashBlock> bs) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -62,7 +68,7 @@ class DashboardView extends StatelessWidget {
         const SizedBox(height: 10),
         _Actions(car: car, actions: d.actions),
         const SizedBox(height: 10),
-        if (d.blocks.isEmpty)
+        if (blocks.isEmpty)
           const Padding(
             padding: EdgeInsets.all(24),
             child: Text(
@@ -74,13 +80,13 @@ class DashboardView extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(child: col(d.left)),
+              Expanded(child: col(d.left.where(shown).toList())),
               const SizedBox(width: 12),
-              Expanded(child: col(d.right)),
+              Expanded(child: col(d.right.where(shown).toList())),
             ],
           )
         else
-          col(d.blocks),
+          col(blocks),
       ],
     );
   }

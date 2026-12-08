@@ -164,3 +164,30 @@ Owner: "Parts are what matters." Locations must be universal and optional, usefu
 - **Data:** an optional `loc {sys, sub, side}` on inventory items and Work done part entries (`lib/location.dart`, values only from `lib/systems.dart` + `sides`). Nothing is deleted; build sheets and Factory vs Now are untouched.
 - **Evidence:** `test/parts_first_test.dart` drives the real Work done editor through the strut job (fit the kit with a location, take off "Old strut mount" by name as a spare, save) and checks the stored part states and locations. Screenshots of each step: `/mnt/project-files/designs/parts-first/1..5` (test renders; section headings use the app font, which the test does not load). 427 tests pass.
 - **Next (not in this release):** the build sheet as a view of fitted parts grouped by location.
+
+## v0.27.0: the agreed skeleton (owner 2026-12-08, evening)
+
+After the brainstorm (summary and skeleton docs on paper), Mehmet agreed the
+skeleton and said "Yes build" (17:15Z). Only what the everyday screens show
+and ask changes. **No record, field or total changes; nothing is deleted.**
+
+- Settings > **Show everything** (stored in garageSettings/main `showAll`, off
+  by default). On: every tool as in v0.26.0. Data checks shows only then.
+- Add menu: Cost or purchase, Photos, Part or spare, Shelf item, Work done,
+  Wishlist item, Budget line, Note or conclusion, Car.
+- Car sections: Home, Wishlist, Work done, Maintenance, Parts & spares (On the
+  car / Spares / Shelf), Photos, Documents, Knowledge (the notebook), Costs &
+  budget. Investigations, Factory vs now and the build sheet wait behind the
+  switch; old links to them land on Knowledge / Wishlist / Work done.
+- Cost: project tag and budget line under "More (optional, for later)".
+- Work done: no Parts fitted / taken off (kept for records that have them).
+- Wishlist item: what, Must / Better / Wishlist, why, note, status.
+- Budget line: Agreed price and project tag only when set; "Cancelled" reads
+  "Not counted (×0)".
+- Photo sheet: no purpose / component / system at capture.
+- Part or spare: new optional field `unsure` ("Not sure, check"), stored only
+  when true; shown on the part's line.
+- Home: no review or investigation blocks.
+
+Tests: test/skeleton_test.dart (6), older UI tests run with Show everything
+on; 433 pass. Screenshots: /mnt/project-files/designs/skeleton/.

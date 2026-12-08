@@ -57,61 +57,65 @@ Future<void> quickPhoto(
               Text('PHOTO EVIDENCE', style: PL.heading(20)),
               Text(car.title, style: TextStyle(color: PL.muted, fontSize: 13)),
               const SizedBox(height: 10),
-              const Text('Purpose'),
-              const SizedBox(height: 6),
-              ChoiceRow(quickRoles, role, (v) => set(() => role = v)),
-              const Text('Component'),
-              const SizedBox(height: 6),
-              if (item != null)
-                InputChip(
-                  avatar: Icon(systemIcons[item!.system], size: 16),
-                  label: Text(item!.name),
-                  onDeleted: () => set(() => item = null),
-                )
-              else
-                Autocomplete<BuildItem>(
-                  displayStringForOption: (b) => b.name,
-                  optionsBuilder: (v) {
-                    final t = v.text.trim();
-                    if (t.isEmpty) return const [];
-                    return parts
-                        .where(
-                          (b) => matchesQuery(t, [b.name, b.unit, b.number]),
-                        )
-                        .take(12);
-                  },
-                  onSelected: (b) => set(() {
-                    item = b;
-                    system = b.system;
-                    if (partNo.text.isEmpty) partNo.text = b.number;
-                  }),
-                  fieldViewBuilder: (c, ctl, focus, done) => TextField(
-                    controller: ctl,
-                    focusNode: focus,
-                    decoration: const InputDecoration(
-                      prefixIcon: Icon(Icons.search),
-                      hintText: 'Find the part on the build sheet (optional)',
-                      isDense: true,
+              // Simple by default (owner 2026-12-08): capture first,
+              // purpose and component later or never.
+              if (st.showAll) ...[
+                const Text('Purpose'),
+                const SizedBox(height: 6),
+                ChoiceRow(quickRoles, role, (v) => set(() => role = v)),
+                const Text('Component'),
+                const SizedBox(height: 6),
+                if (item != null)
+                  InputChip(
+                    avatar: Icon(systemIcons[item!.system], size: 16),
+                    label: Text(item!.name),
+                    onDeleted: () => set(() => item = null),
+                  )
+                else
+                  Autocomplete<BuildItem>(
+                    displayStringForOption: (b) => b.name,
+                    optionsBuilder: (v) {
+                      final t = v.text.trim();
+                      if (t.isEmpty) return const [];
+                      return parts
+                          .where(
+                            (b) => matchesQuery(t, [b.name, b.unit, b.number]),
+                          )
+                          .take(12);
+                    },
+                    onSelected: (b) => set(() {
+                      item = b;
+                      system = b.system;
+                      if (partNo.text.isEmpty) partNo.text = b.number;
+                    }),
+                    fieldViewBuilder: (c, ctl, focus, done) => TextField(
+                      controller: ctl,
+                      focusNode: focus,
+                      decoration: const InputDecoration(
+                        prefixIcon: Icon(Icons.search),
+                        hintText: 'Find the part on the build sheet (optional)',
+                        isDense: true,
+                      ),
                     ),
                   ),
+                const SizedBox(height: 10),
+                const Text('System'),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final s in systems)
+                      ChoiceChip(
+                        avatar: Icon(systemIcons[s], size: 16),
+                        label: Text(s),
+                        selected: system == s,
+                        onSelected: (_) =>
+                            set(() => system = system == s ? '' : s),
+                      ),
+                  ],
                 ),
-              const SizedBox(height: 10),
-              const Text('System'),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final s in systems)
-                    ChoiceChip(
-                      avatar: Icon(systemIcons[s], size: 16),
-                      label: Text(s),
-                      selected: system == s,
-                      onSelected: (_) =>
-                          set(() => system = system == s ? '' : s),
-                    ),
-                ],
-              ),
+              ],
               const SizedBox(height: 12),
               TextField(
                 controller: caption,

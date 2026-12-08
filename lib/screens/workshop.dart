@@ -69,7 +69,7 @@ class _WorkshopPageState extends State<WorkshopPage>
       ),
       body: TabBarView(
         controller: tabs,
-        children: const [_ShelfTab(), InventoryTab(), _CostsTab()],
+        children: const [ShelfTab(), InventoryTab(), _CostsTab()],
       ),
     );
   }
@@ -86,13 +86,15 @@ IconData shelfIcon(String kind) => switch (kind) {
   _ => Icons.inventory_2_outlined,
 };
 
-class _ShelfTab extends StatefulWidget {
-  const _ShelfTab();
+/// The garage shelf: tools, cleaners, paints and fluids. Also shown in a
+/// car's Parts & spares in simple mode (owner 2026-12-08).
+class ShelfTab extends StatefulWidget {
+  const ShelfTab({super.key});
   @override
-  State<_ShelfTab> createState() => _ShelfTabState();
+  State<ShelfTab> createState() => _ShelfTabState();
 }
 
-class _ShelfTabState extends State<_ShelfTab> {
+class _ShelfTabState extends State<ShelfTab> {
   bool showUsedUp = false;
 
   @override

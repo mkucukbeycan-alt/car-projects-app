@@ -1474,6 +1474,10 @@ class _WishEditorState extends State<WishEditor> {
   @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
+    // Simple by default (owner 2026-12-08): what, how needed, why, note,
+    // status. The rest waits behind Settings > Show everything; hidden
+    // fields keep their values.
+    final all = st.showAll;
     final budgets = st
         .budgetOf(widget.car.id)
         .where((b) => !b.cancelled || b.id == budget)
@@ -1515,35 +1519,36 @@ class _WishEditorState extends State<WishEditor> {
             showSelectedIcon: false,
             onSelectionChanged: (v) => setState(() => need = v.first),
           ),
-          ..._timing(context),
+          if (all) ..._timing(context),
           tf(why, 'Why', lines: 3),
-          ..._readiness(context),
-          ..._needsSection(context),
-          tf(parts, 'Parts notes', lines: 2),
-          ..._waitsSection(context),
+          if (all) ..._readiness(context),
+          if (all) ..._needsSection(context),
+          if (all || parts.text.isNotEmpty) tf(parts, 'Parts notes', lines: 2),
+          if (all) ..._waitsSection(context),
           tf(note, 'Note', lines: 4),
           const Text('Status', style: TextStyle(color: PL.muted)),
           const SizedBox(height: 6),
           ChoiceRow(wishStatuses, status, (v) => setState(() => status = v)),
-          DropdownButtonFormField<String>(
-            initialValue: budget,
-            isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: 'Budget line (optional)',
+          if (all || budget.isNotEmpty)
+            DropdownButtonFormField<String>(
+              initialValue: budget,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Budget line (optional)',
+              ),
+              items: [
+                const DropdownMenuItem(value: '', child: Text('None')),
+                for (final b in budgets)
+                  DropdownMenuItem(
+                    value: b.id,
+                    child: Text(b.item, overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: (x) => setState(() => budget = x ?? ''),
             ),
-            items: [
-              const DropdownMenuItem(value: '', child: Text('None')),
-              for (final b in budgets)
-                DropdownMenuItem(
-                  value: b.id,
-                  child: Text(b.item, overflow: TextOverflow.ellipsis),
-                ),
-            ],
-            onChanged: (x) => setState(() => budget = x ?? ''),
-          ),
           ..._sameBudget(context),
-          ..._partOf(context),
-          if (parent.isEmpty && !(w?.merged ?? false))
+          if (all) ..._partOf(context),
+          if (all && parent.isEmpty && !(w?.merged ?? false))
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Restoration project'),
@@ -1554,7 +1559,7 @@ class _WishEditorState extends State<WishEditor> {
               value: project,
               onChanged: (v) => setState(() => project = v),
             ),
-          if (project && parent.isEmpty)
+          if (all && project && parent.isEmpty)
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Milestones in order'),
@@ -1562,7 +1567,7 @@ class _WishEditorState extends State<WishEditor> {
               value: sequential,
               onChanged: (v) => setState(() => sequential = v),
             ),
-          if (parent.isEmpty && !(w?.merged ?? false) && !project)
+          if (all && parent.isEmpty && !(w?.merged ?? false) && !project)
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Workshop visit'),
@@ -1573,14 +1578,14 @@ class _WishEditorState extends State<WishEditor> {
               value: visit,
               onChanged: (v) => setState(() => visit = v),
             ),
-          if (parent.isNotEmpty)
+          if (all && parent.isNotEmpty)
             tf(
               effort,
               'Effort in days (optional)',
               kb: const TextInputType.numberWithOptions(decimal: true),
               help: 'Weighs this milestone in project progress; empty = 1 day',
             ),
-          if (w != null && !w!.merged)
+          if (all && w != null && !w!.merged)
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(

@@ -32,6 +32,8 @@ class _Db implements FirebaseFirestore {
 Store _store() {
   final st = Store('u', db: _Db());
   st.carsLoaded = true;
+  // Written for the full app (Settings > Show everything on).
+  st.garageSettings = const {'showAll': true};
   st.cars = [
     Car('c1', {
       'name': 'Porsche 997.1 Carrera 4S Cabrio',
@@ -262,17 +264,24 @@ void main() {
     for (final l in ['Garage', 'Search', 'Add', 'Settings']) {
       expect(find.text(l), findsWidgets, reason: l);
     }
-    for (final s in VSection.values) {
-      await t.tap(find.text('All sections'));
-      await t.pumpAndSettle();
-      for (final x in VSection.values) {
-        expect(find.byKey(ValueKey('section-${x.name}')), findsOneWidget);
+    // Both modes: Show everything on, then the simple skeleton.
+    for (final all in [true, false]) {
+      st.garageSettings = {'showAll': all};
+      await t.pumpWidget(const SizedBox());
+      await _show(t, st, const VehiclePage(carId: 'c1'));
+      for (final s in sectionsFor(all)) {
+        await t.tap(find.text('All sections'));
+        await t.pumpAndSettle();
+        for (final x in sectionsFor(all)) {
+          expect(find.byKey(ValueKey('section-${x.name}')), findsOneWidget);
+        }
+        await t.tap(find.byKey(ValueKey('section-${s.name}')));
+        await t.pumpAndSettle();
+        expect(t.takeException(), isNull, reason: s.label);
+        expect(find.text(s.labelIn(all)), findsWidgets, reason: s.label);
       }
-      await t.tap(find.byKey(ValueKey('section-${s.name}')));
-      await t.pumpAndSettle();
-      expect(t.takeException(), isNull, reason: s.label);
-      expect(find.text(s.label), findsWidgets, reason: s.label);
     }
+    st.garageSettings = const {'showAll': true};
     // The old car page links land on the same places.
     await t.pumpWidget(const SizedBox());
     await _show(t, st, const CarPage(carId: 'c1', initialTab: 4));

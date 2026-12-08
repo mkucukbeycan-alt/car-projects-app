@@ -1084,7 +1084,10 @@ class _JobEditorState extends State<JobEditor> {
                 ),
             ],
           ),
-          ..._partsSection(context, st),
+          // Simple by default (owner 2026-12-08): Work done is a
+          // Yapılanlar block. Parts fitted / taken off stay for records
+          // that already have them, and behind Show everything.
+          if (st.showAll || parts.isNotEmpty) ..._partsSection(context, st),
           SectionTitle(
             'Lines',
             trailing: TextButton.icon(
