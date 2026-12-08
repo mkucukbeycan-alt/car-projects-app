@@ -6,7 +6,9 @@
 // or listened to Firestore while being built or navigated would fail.
 import 'package:cloud_firestore/cloud_firestore.dart' hide Sum;
 import 'package:carprojects/dashboard.dart';
+import 'package:carprojects/logos.dart' show LogoBadge;
 import 'package:carprojects/models.dart';
+import 'package:carprojects/silhouettes.dart' show namedPaint;
 import 'package:carprojects/screens/cars.dart';
 import 'package:carprojects/screens/cost_editor.dart';
 import 'package:carprojects/screens/global_nav.dart';
@@ -223,6 +225,59 @@ void main() {
       expect(text, isNot(contains('412')));
       expect(text, isNot(contains('€')));
       expect(text, isNot(contains('Kayser')));
+    });
+  });
+
+  group('stage 1 polish (board feedback, 2026-12-08)', () {
+    test('status in words: condition and what is next, no counts', () {
+      final r = dash(
+        Car('m', {'name': 'Mustang', 'condition': 'Under restoration'}),
+        wishes: [
+          WishItem('pr', {'title': 'Restoration', 'project': true}),
+          WishItem('b', {
+            'title': 'Ignition system',
+            'parent': 'pr',
+            'must': true,
+          }),
+        ],
+      );
+      expect(r.status, 'Under restoration · next: Ignition system');
+      final e = dash(
+        Car('e', {'name': 'E 200 d', 'condition': 'Running'}),
+        docs: [
+          CarDoc('d1', {
+            'kind': 'Insurance',
+            'title': 'Kasko',
+            'due': '2026-12-30',
+          }),
+        ],
+      );
+      expect(e.status, 'Running · Kasko renews in 22 days');
+      expect(dash(Car('x', {'condition': 'Running'})).status, 'Running');
+    });
+
+    test('a drawn body style takes the recorded colour', () {
+      expect(namedPaint('Grey'), isNotNull);
+      expect(namedPaint('BRC metallic red'), namedPaint('Red'));
+      expect(namedPaint('Bahama'), isNull);
+    });
+
+    testWidgets('Home: no photo button over the blocks, no repeated logo', (
+      t,
+    ) async {
+      final st = demoStore();
+      await show(t, st, const VehiclePage(carId: 'p'));
+      expect(find.text('Take photo'), findsNothing);
+      expect(find.text('Photo'), findsOneWidget); // the quick action
+      expect(
+        find.byType(LogoBadge).evaluate().length,
+        lessThanOrEqualTo(1),
+      ); // app bar only
+      await t.tap(find.text('All sections'));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('section-photos')));
+      await t.pumpAndSettle();
+      expect(find.text('Take photo'), findsOneWidget);
     });
   });
 

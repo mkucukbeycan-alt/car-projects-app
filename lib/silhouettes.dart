@@ -58,3 +58,13 @@ const paintColours = <(String, int)>[
   ('Brown', 0xFF6B4226),
   ('Beige', 0xFFD8C7A2),
 ];
+
+/// The paint of a colour written in words ("Grey", "BRC metallic red"),
+/// when it names one of [paintColours]; the longest matching name wins.
+int? namedPaint(String colour) {
+  final t = colour.toLowerCase();
+  for (final (name, v) in paintColours.reversed) {
+    if (t.contains(name.toLowerCase())) return v;
+  }
+  return null;
+}

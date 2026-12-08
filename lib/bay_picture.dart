@@ -69,7 +69,10 @@ class BayPicture extends StatelessWidget {
       return NetPhoto(imageUrl: name, fit: BoxFit.contain);
     }
     final file = kind == 'body' ? 'body_$name' : name;
-    final paint = car.paint;
+    // A drawn body style takes the recorded colour when no paint was
+    // picked, so the drawing and the colour label agree (board, stage 1).
+    // Cut-outs keep their own colours.
+    final paint = car.paint ?? (kind == 'body' ? namedPaint(car.color) : null);
     final canPaint = kind == 'body' || _paintable.contains(name);
     Widget img(String f) => Image.asset(
       bayAsset(f),

@@ -120,3 +120,18 @@ Stabilization (v0.22.x, V-25) is untouched.
 
 - No pins and no "Better to do" level: both need fields, so they come in Stage 2 or later.
 - The old Overview's cover-photo button and latest-photos strip are not on Home. The identity panel shows the car picture; photos are one tap away.
+
+## v0.23.1 polish (board feedback of 2026-12-08, doc 32)
+
+Presentation only, no schema change. The board cleared Stage 1 for owner UAT and listed non-blocking polish:
+
+| Board item | Change |
+|---|---|
+| Shorter identity panel on the phone | Compact panel on Home: picture and facts side by side, smaller text |
+| No repeated name, logo, photo action or progress | Home panel has no logo or model heading (the app bar has them); the condition pill is left out when the status sentence starts with it; the progress bar stays in the Restoration project block only |
+| Floating Take photo button over the cards | Removed from Home (the Photo quick action stays); Photos keeps its own button |
+| Artwork matches the recorded colour | A body-style drawing with no paint set takes the colour named in the car's colour text (e.g. "Obsidian black", "Red"). Cut-out pictures keep their own colours; the paint setting in Edit car still wins |
+| Descriptive status, not counters | One sentence: condition plus the focus, e.g. "Under restoration · next: Ignition system", "Running · Kasko renews in 22 days" |
+| Keep the compact picker and the desktop side list | Unchanged |
+
+Dev: `flutter analyze` clean, 338 tests pass (new group "stage 1 polish" in `test/stage1_test.dart`). Screenshots in project files `designs/stage1-polish/` (same numbering as above).

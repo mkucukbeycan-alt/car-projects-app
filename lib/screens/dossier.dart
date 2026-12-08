@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../bay_picture.dart';
 import '../format.dart';
 import '../logos.dart';
-import '../silhouettes.dart' show paintColours;
+import '../silhouettes.dart' show namedPaint;
 import 'project.dart' show projectBar;
 import '../models.dart';
 import '../net_photo.dart';
@@ -35,11 +35,8 @@ class DossierPage extends StatelessWidget {
 /// colour text, else grey.
 Color swatchOf(Car c) {
   if (c.paint != null) return Color(c.paint!);
-  final t = c.color.toLowerCase();
-  for (final (name, v) in paintColours.reversed) {
-    if (t.contains(name.toLowerCase())) return Color(v);
-  }
-  return PL.muted;
+  final v = namedPaint(c.color);
+  return v == null ? PL.muted : Color(v);
 }
 
 /// The top of the dossier: the car's own photo beside the facts that
@@ -47,7 +44,19 @@ Color swatchOf(Car c) {
 /// drive), changes marked against the factory.
 class IdPanel extends StatelessWidget {
   final Car car;
-  const IdPanel({super.key, required this.car});
+
+  /// Inside the vehicle page (redesign stage 1 polish): no logo or name
+  /// (the bar above has them), photo beside the facts on a phone, and one
+  /// sentence of status instead of counts and the progress bar (the
+  /// dashboard's project block has it).
+  final bool compact;
+  final String status;
+  const IdPanel({
+    super.key,
+    required this.car,
+    this.compact = false,
+    this.status = '',
+  });
 
   String _now(String key) {
     final l = car.spec.where((l) => l.key == key).firstOrNull;
@@ -58,6 +67,9 @@ class IdPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
+    final fs = compact ? 13.5 : 15.0;
+    final showCond =
+        car.condition.isNotEmpty && !(compact && status.isNotEmpty);
     final brand = Logos.forCar(car.logo, car.make);
     final model = car.model.isNotEmpty ? car.model : car.name;
     final body = _now('Body');
@@ -84,21 +96,25 @@ class IdPanel extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (brand != null) ...[
+        if (brand != null && !compact) ...[
           LogoBadge(brand, size: 44),
           const SizedBox(height: 8),
         ],
-        Text(
-          model.isEmpty ? car.title : model,
-          style: const TextStyle(
-            fontSize: 28,
-            fontWeight: FontWeight.w700,
-            height: 1.1,
+        if (!compact)
+          Text(
+            model.isEmpty ? car.title : model,
+            style: const TextStyle(
+              fontSize: 28,
+              fontWeight: FontWeight.w700,
+              height: 1.1,
+            ),
           ),
-        ),
         if (sub.isNotEmpty) ...[
           const SizedBox(height: 4),
-          Text(sub, style: const TextStyle(color: PL.muted, fontSize: 15)),
+          Text(
+            sub,
+            style: TextStyle(color: PL.muted, fontSize: fs),
+          ),
         ],
         if (car.color.isNotEmpty) ...[
           const SizedBox(height: 8),
@@ -115,33 +131,35 @@ class IdPanel extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: Text(car.color, style: const TextStyle(fontSize: 15)),
+                child: Text(car.color, style: TextStyle(fontSize: fs)),
               ),
             ],
           ),
         ],
         if (mech.isNotEmpty) ...[
           const SizedBox(height: 6),
-          Text(mech, style: const TextStyle(fontSize: 15)),
+          Text(mech, style: TextStyle(fontSize: fs)),
         ],
         for (final l in changedMech) ...[
           const SizedBox(height: 6),
           Text(
             '${l.now} · Modified from ${l.factory}',
-            style: const TextStyle(color: PL.yellow, fontSize: 15),
+            style: TextStyle(color: PL.yellow, fontSize: fs),
           ),
         ],
         if (drive != null && !drive.changed && drive.factory.isNotEmpty) ...[
           const SizedBox(height: 6),
-          Text(drive.factory, style: const TextStyle(fontSize: 15)),
+          Text(drive.factory, style: TextStyle(fontSize: fs)),
         ],
-        if (car.condition.isNotEmpty || car.status != CarStatus.garage) ...[
+        // In the compact panel the status sentence starts with the
+        // condition, so the condition pill would repeat it.
+        if (showCond || car.status != CarStatus.garage) ...[
           const SizedBox(height: 10),
           Wrap(
             spacing: 6,
             runSpacing: 6,
             children: [
-              if (car.condition.isNotEmpty)
+              if (showCond)
                 Pill(
                   car.condition,
                   car.condition == 'Running' ? PL.green : PL.yellow,
@@ -164,12 +182,22 @@ class IdPanel extends StatelessWidget {
             style: const TextStyle(color: PL.muted, fontSize: 13),
           ),
         ],
-        const SizedBox(height: 10),
-        ?projectBar(st.wishOf(car.id), size: 13.5),
-        Text(
-          outstandingText(st.wishOf(car.id)),
-          style: const TextStyle(fontSize: 13.5),
-        ),
+        if (compact) ...[
+          if (status.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              status,
+              style: const TextStyle(fontSize: 14, color: PL.yellow),
+            ),
+          ],
+        ] else ...[
+          const SizedBox(height: 10),
+          ?projectBar(st.wishOf(car.id), size: 13.5),
+          Text(
+            outstandingText(st.wishOf(car.id)),
+            style: const TextStyle(fontSize: 13.5),
+          ),
+        ],
       ],
     );
     return Container(
@@ -181,6 +209,18 @@ class IdPanel extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, box) {
           final photo = _Hero(car: car);
+          if (compact && box.maxWidth < 620) {
+            // Phone: a small picture beside the facts, so the dashboard
+            // starts on the first screen.
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(flex: 5, child: photo),
+                const SizedBox(width: 12),
+                Expanded(flex: 6, child: info),
+              ],
+            );
+          }
           if (box.maxWidth < 620) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
