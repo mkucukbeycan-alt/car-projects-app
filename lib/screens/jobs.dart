@@ -10,14 +10,14 @@ import '../calc.dart';
 import '../edit.dart';
 import '../format.dart';
 import '../hdate.dart';
-import '../inventory.dart' show groupItems;
 import '../job_parts.dart';
 import '../models.dart';
 import '../store.dart';
 import '../shelf.dart';
 import '../theme.dart';
 import '../widgets.dart';
-import 'inventory.dart' show pickBuildPosition;
+import 'inventory.dart'
+    show AddNew, pickBuildPosition, pickPartGroupOrName, pickPositionOrName;
 
 /// A job's total in the car's currency: linked costs at their own dates,
 /// other lines at the job's date.
@@ -431,7 +431,11 @@ class _JobEditorState extends State<JobEditor> {
     final pos = _slotName(st, p.slot);
     if (p.fitted) {
       return [
-        'Fitted: ${name.isEmpty ? '(part removed from inventory)' : name}',
+        'Fitted: ${name.isNotEmpty
+            ? name
+            : p.item.isEmpty
+            ? '${p.note} (new part)'
+            : '(part removed from inventory)'}',
         if (pos.isNotEmpty) pos,
       ].join(' → ');
     }
@@ -445,7 +449,7 @@ class _JobEditorState extends State<JobEditor> {
   /// Where a fitted piece's money stays (owner rules, proposal §2.6).
   String _partMoney(Store st, JobPart p) {
     final i = st.item(p.item);
-    if (i == null) return '';
+    if (i == null) return p.item.isEmpty ? 'No purchase linked' : '';
     if (i.cost.isEmpty || i.unitCost == null) return 'No purchase linked';
     if (i.alloc.isNotEmpty && i.alloc != j?.id) {
       return 'Refit: its share stays with the Work done that first fitted it';
@@ -469,40 +473,17 @@ class _JobEditorState extends State<JobEditor> {
             (i.carId.isEmpty || i.carId == widget.car.id))
           i,
     ];
-    if (stock.isEmpty) {
-      return snack(
-        context,
-        'No part in stock for this car or the workshop. Make parts from a '
-        'purchase first.',
-      );
-    }
-    final g = await showDialog<List<Item>>(
-      context: context,
-      builder: (d) => SimpleDialog(
-        title: const Text('Which part?'),
-        children: [
-          // Identical pieces as one line; any of them is taken.
-          for (final g in groupItems(stock))
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(d, g),
-              child: Text(
-                '${g.first.name}'
-                '${g.length > 1 ? ' × ${g.length}' : ''}'
-                '${g.first.partNo.isEmpty ? '' : ' · ${g.first.partNo}'}',
-              ),
-            ),
-        ],
-      ),
-    );
-    if (g == null || !context.mounted) return;
+    // Search first; the last line adds a part that is not there.
+    final got = await pickPartGroupOrName(context, st, stock);
+    if (got == null || !context.mounted) return;
     var n = 1;
-    if (g.length > 1) {
+    if (got is List<Item> && got.length > 1) {
       final c = await showDialog<int>(
         context: context,
         builder: (d) => SimpleDialog(
-          title: Text('How many of ${g.length}?'),
+          title: Text('How many of ${got.length}?'),
           children: [
-            for (var k = 1; k <= g.length && k <= 20; k++)
+            for (var k = 1; k <= got.length && k <= 20; k++)
               SimpleDialogOption(
                 onPressed: () => Navigator.pop(d, k),
                 child: Text('$k'),
@@ -516,7 +497,20 @@ class _JobEditorState extends State<JobEditor> {
     final pos = await pickBuildPosition(context, st, widget.car);
     if (!context.mounted) return;
     setState(() {
-      for (final i in g.take(n)) {
+      if (got is AddNew) {
+        // A new part with no purchase: its record is made on save.
+        parts = [
+          ...parts,
+          {
+            'e': nextPartKey([for (final p in parts) JobPart(p)]),
+            'act': 'fitted',
+            'note': got.name,
+            if (pos != null) 'slot': pos.id,
+          },
+        ];
+        return;
+      }
+      for (final i in (got as List<Item>).take(n)) {
         parts = [
           ...parts,
           {
@@ -531,35 +525,12 @@ class _JobEditorState extends State<JobEditor> {
   }
 
   Future<void> _addRemoved(BuildContext context, Store st) async {
-    // From the build sheet, or typed: many parts (strut mounts, dust
-    // covers) are not on the build sheet (UAT V-29).
-    final how = await showDialog<String>(
-      context: context,
-      builder: (d) => SimpleDialog(
-        title: const Text('Which part came off?'),
-        children: [
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(d, 'build'),
-            child: const Text('A position on the build sheet'),
-          ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(d, 'name'),
-            child: const Text('Not on the build sheet: type its name'),
-          ),
-        ],
-      ),
-    );
-    if (how == null || !context.mounted) return;
-    BuildItem? pos;
-    var name = '';
-    if (how == 'build') {
-      pos = await pickBuildPosition(context, st, widget.car);
-      if (pos == null || !context.mounted) return;
-      name = pos.name;
-    } else {
-      name = (await askText(context, 'Part taken off', ''))?.trim() ?? '';
-      if (name.isEmpty || !context.mounted) return;
-    }
+    // Search the build sheet first; the last line adds a part that is not
+    // on it (strut mounts, dust covers: UAT V-29).
+    final got = await pickPositionOrName(context, st, widget.car);
+    if (got == null || !context.mounted) return;
+    final pos = got is BuildItem ? got : null;
+    final name = pos?.name ?? (got as AddNew).name;
     // The piece recorded at that position, if any; else a record is made
     // on save (no purchase, no price) unless it is thrown away.
     final on = [

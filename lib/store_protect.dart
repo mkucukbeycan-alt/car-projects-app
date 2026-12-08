@@ -1353,10 +1353,9 @@ extension JobParts on Store {
     final oldByE = {for (final p in before) p.e: p};
     after = [
       for (final p in after)
-        if (!p.fitted &&
-            p.item.isEmpty &&
+        if (p.item.isEmpty &&
             oldByE[p.e] != null &&
-            !oldByE[p.e]!.fitted &&
+            oldByE[p.e]!.fitted == p.fitted &&
             oldByE[p.e]!.slot == p.slot)
           JobPart({
             ...p.toMap(),
@@ -1447,6 +1446,41 @@ extension JobParts on Store {
     };
     final applied = <String, JobPart>{};
     for (final p in diff.apply) {
+      if (p.fitted && p.item.isEmpty && p.note.trim().isNotEmpty) {
+        // A new part typed by name (no purchase, no price): made here,
+        // fitted by this Work done.
+        final id = itemsRef.doc().id;
+        created[id] = {
+          'name': p.note.trim(),
+          'partNo': '',
+          'brand': '',
+          'carId': '',
+          'state': 'In stock',
+          'location': '',
+          'slot': '',
+          'costCar': '',
+          'cost': '',
+          'pb': '',
+          'note': '',
+          'src': 'fitted',
+          'createdAt': date,
+          'history': const <Map<String, dynamic>>[],
+        };
+        itemData[id] = created[id];
+        (add[id] ??= []).add(
+          partEvent(
+            id: evId(p.e),
+            act: 'fitted',
+            date: date,
+            car: car,
+            slot: p.slot,
+            job: jobId,
+            e: p.e,
+          ),
+        );
+        applied[p.e] = JobPart({...p.toMap(), 'item': id});
+        continue;
+      }
       if (p.fitted) {
         final d = itemData[p.item];
         if (p.item.isEmpty || d == null) {
@@ -1631,7 +1665,11 @@ extension JobParts on Store {
       if (created.containsKey(id)) {
         final data = {...created[id]!, ...out};
         w.writes.add((t) => t.set(itemsRef.doc(id), data));
-        w.logs.add('Part: ${i.name} taken off, kept as a record ($nowState)');
+        w.logs.add(
+          created[id]!['src'] == 'fitted'
+              ? 'Part: ${i.name} (new, no purchase) fitted in $title'
+              : 'Part: ${i.name} taken off, kept as a record ($nowState)',
+        );
       } else {
         w.writes.add((t) => t.update(itemsRef.doc(id), out));
         for (final e in add[id] ?? const <Map<String, dynamic>>[]) {

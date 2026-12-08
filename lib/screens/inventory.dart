@@ -654,6 +654,64 @@ Future<BuildItem?> pickBuildPosition(BuildContext context, Store st, Car car) {
   );
 }
 
+/// Picks a build sheet position of [car], or (last line) a typed name of
+/// a part not on the build sheet: a [BuildItem] or an [AddNew].
+Future<Object?> pickPositionOrName(BuildContext context, Store st, Car car) {
+  final list = st.buildOf(car.id).where((b) => b.isPart).toList()
+    ..sort(
+      (a, b) => '${a.system}${a.unit}${a.name}'.compareTo(
+        '${b.system}${b.unit}${b.name}',
+      ),
+    );
+  return showDialog<Object>(
+    context: context,
+    builder: (d) => _SearchPick<BuildItem>(
+      title: 'Which part came off ${car.title}?',
+      items: list,
+      text: (b) => [b.name, b.unit, b.system, b.number],
+      addLabel: (q) => 'Add “$q” (not on the build sheet)',
+      tile: (b) => ListTile(
+        dense: true,
+        title: Text(b.name),
+        subtitle: Text(
+          [b.system, b.unit].where((s) => s.isNotEmpty).join(' · '),
+        ),
+        onTap: () => Navigator.pop(d, b),
+      ),
+    ),
+  );
+}
+
+/// Picks a group of identical pieces from [stock], or (last line) a typed
+/// name of a new part: a `List<Item>` or an [AddNew].
+Future<Object?> pickPartGroupOrName(
+  BuildContext context,
+  Store st,
+  List<Item> stock,
+) {
+  final groups = groupItems(stock);
+  return showDialog<Object>(
+    context: context,
+    builder: (d) => _SearchPick<List<Item>>(
+      title: 'Which part was fitted?',
+      items: groups,
+      text: (g) => [g.first.name, g.first.partNo, g.first.brand],
+      addLabel: (q) => 'Add “$q” (a new part, no purchase)',
+      tile: (g) => ListTile(
+        dense: true,
+        title: Text('${g.first.name}${g.length > 1 ? ' × ${g.length}' : ''}'),
+        subtitle: Text(
+          [
+            g.first.partNo,
+            st.car(g.first.carId)?.title ?? 'Workshop',
+          ].where((s) => s.isNotEmpty).join(' · '),
+        ),
+        onTap: () => Navigator.pop(d, g),
+      ),
+    ),
+  );
+}
+
 /// Picks a purchase from any car's costs, newest first.
 Future<(String, Cost)?> pickPurchase(
   BuildContext context,
@@ -685,18 +743,30 @@ Future<(String, Cost)?> pickPurchase(
   );
 }
 
+/// What a search picker returns when the last line, "Add …", is tapped:
+/// the typed name of something not in the list (owner, V-29).
+class AddNew {
+  final String name;
+  const AddNew(this.name);
+}
+
 class _SearchPick<T> extends StatefulWidget {
   final String title;
   final String initial;
   final List<T> items;
   final List<String> Function(T) text;
   final Widget Function(T) tile;
+
+  /// When set, the list ends with "Add “search” …": search first, add
+  /// only when it is not there. Tapping it pops an [AddNew].
+  final String Function(String q)? addLabel;
   const _SearchPick({
     required this.title,
     required this.items,
     required this.text,
     required this.tile,
     this.initial = '',
+    this.addLabel,
   });
   @override
   State<_SearchPick<T>> createState() => _SearchPickState<T>();
@@ -716,6 +786,7 @@ class _SearchPickState<T> extends State<_SearchPick<T>> {
       for (final x in widget.items)
         if (matchesQuery(q.text, widget.text(x))) x,
     ];
+    final canAdd = widget.addLabel != null && q.text.trim().isNotEmpty;
     return AlertDialog(
       title: Text(widget.title),
       content: SizedBox(
@@ -732,11 +803,25 @@ class _SearchPickState<T> extends State<_SearchPick<T>> {
               onChanged: (_) => setState(() {}),
             ),
             Expanded(
-              child: shown.isEmpty
-                  ? const Center(child: Text('Nothing matches.'))
+              child: shown.isEmpty && !canAdd
+                  ? Center(
+                      child: Text(
+                        widget.addLabel == null
+                            ? 'Nothing matches.'
+                            : 'Type a name to search or add.',
+                      ),
+                    )
                   : ListView(
                       children: [
                         for (final x in shown.take(200)) widget.tile(x),
+                        if (canAdd)
+                          ListTile(
+                            dense: true,
+                            leading: const Icon(Icons.add, color: PL.yellow),
+                            title: Text(widget.addLabel!(q.text.trim())),
+                            onTap: () =>
+                                Navigator.pop(context, AddNew(q.text.trim())),
+                          ),
                       ],
                     ),
             ),
