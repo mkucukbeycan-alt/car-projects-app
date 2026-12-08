@@ -112,3 +112,12 @@ Stage 4a (R1 Job `for[]`, R2 `followUp`, R6 Note `costs[]`) and 4b (DB-4 subject
 
 - The Add menu has one **Cost or purchase** line, at the top. A second sheet then asks **Where does it belong?**: each car (the car you are in comes first) or **The garage (no car)**. It then opens the car's cost form or the garage form, both unchanged.
 - This replaces the separate "for a car" and "for the garage" lines. Display only.
+
+## v0.25.6 (selling a car with spare parts)
+
+- Owner scenario: the Mustang is sold with the V6 fitted, and the V8 stays in the garage. Owner decision (card, 2026-12-08): ask per part at sale.
+- Step 1 (this release): when a car's status changes to **Sold**, the car editor lists its spare parts (not fitted, not Sold) with ticks.
+  - Ticked parts move to the workshop with a dated history event (`Store.moveSparesToWorkshop`).
+  - Their purchase stays on the car's ledger.
+  - Cancel saves nothing.
+- Step 2 (money moving to the garage per part at sale) is proposed and waits for the owner's go.
