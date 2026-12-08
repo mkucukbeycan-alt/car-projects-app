@@ -435,7 +435,11 @@ class _JobEditorState extends State<JobEditor> {
         if (pos.isNotEmpty) pos,
       ].join(' → ');
     }
-    return 'Taken off: ${pos.isEmpty ? name : pos}';
+    return 'Taken off: ${pos.isNotEmpty
+        ? pos
+        : name.isNotEmpty
+        ? name
+        : p.note}';
   }
 
   /// Where a fitted piece's money stays (owner rules, proposal §2.6).
@@ -527,18 +531,45 @@ class _JobEditorState extends State<JobEditor> {
   }
 
   Future<void> _addRemoved(BuildContext context, Store st) async {
-    final pos = await pickBuildPosition(context, st, widget.car);
-    if (pos == null || !context.mounted) return;
+    // From the build sheet, or typed: many parts (strut mounts, dust
+    // covers) are not on the build sheet (UAT V-29).
+    final how = await showDialog<String>(
+      context: context,
+      builder: (d) => SimpleDialog(
+        title: const Text('Which part came off?'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(d, 'build'),
+            child: const Text('A position on the build sheet'),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(d, 'name'),
+            child: const Text('Not on the build sheet: type its name'),
+          ),
+        ],
+      ),
+    );
+    if (how == null || !context.mounted) return;
+    BuildItem? pos;
+    var name = '';
+    if (how == 'build') {
+      pos = await pickBuildPosition(context, st, widget.car);
+      if (pos == null || !context.mounted) return;
+      name = pos.name;
+    } else {
+      name = (await askText(context, 'Part taken off', ''))?.trim() ?? '';
+      if (name.isEmpty || !context.mounted) return;
+    }
     // The piece recorded at that position, if any; else a record is made
     // on save (no purchase, no price) unless it is thrown away.
     final on = [
-      for (final id in pos.items)
+      for (final id in pos?.items ?? const <String>[])
         if (st.item(id)?.fitted ?? false) id,
     ];
     final fate = await showDialog<String>(
       context: context,
       builder: (d) => SimpleDialog(
-        title: Text('${pos.name}: what happens to it?'),
+        title: Text('$name: what happens to it?'),
         children: [
           for (final f in removedFates.entries)
             SimpleDialogOption(
@@ -555,7 +586,8 @@ class _JobEditorState extends State<JobEditor> {
         {
           'e': nextPartKey([for (final p in parts) JobPart(p)]),
           'act': 'removed',
-          'slot': pos.id,
+          if (pos != null) 'slot': pos.id,
+          if (pos == null) 'note': name,
           'fate': fate,
           if (on.isNotEmpty) 'item': on.first,
         },

@@ -1512,7 +1512,8 @@ extension JobParts on Store {
           'costCar': '',
           'cost': '',
           'pb': '',
-          'note': p.note,
+          // Typed by name (no build sheet position): the name is the note.
+          'note': rec == null ? '' : p.note,
           'src': 'removed',
           'createdAt': date,
           'history': [

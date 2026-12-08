@@ -746,6 +746,35 @@ void main() {
       expect(dust2.containsKey('fate'), isFalse);
     });
 
+    test('a part not on the build sheet, taken off by name', () async {
+      final (db, st) = await garage();
+      final a = await st.saveJobAllocated(
+        'p',
+        job('Front strut replacement', '2026-09-01', [
+          {'e': 'p1', 'act': 'removed', 'fate': 'spare', 'note': 'Strut mount'},
+          {
+            'e': 'p2',
+            'act': 'removed',
+            'fate': 'discarded',
+            'note': 'Dust cover',
+          },
+        ]),
+      );
+      expect(a.ok, isTrue, reason: a.message);
+      await settleDown();
+      final made = (await col(db, 'inventory').get()).docs
+          .map((d) => Item(d.id, d.data()))
+          .where((i) => i.src == 'removed')
+          .toList();
+      expect(made.single.name, 'Strut mount');
+      expect(made.single.state, 'In stock');
+      expect(made.single.cost, '');
+      final parts = partsOf(await jobData(db, 'p', a.id));
+      expect(parts.first.item, made.single.id);
+      expect(parts.last.item, '');
+      expect(parts.last.note, 'Dust cover');
+    });
+
     test('existing item thrown away: kept as Scrapped (doc 35)', () async {
       final (db, st) = await garage();
       final a = await st.saveJobAllocated(
