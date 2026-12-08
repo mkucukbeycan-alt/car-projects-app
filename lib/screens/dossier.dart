@@ -209,18 +209,8 @@ class IdPanel extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, box) {
           final photo = _Hero(car: car);
-          if (compact && box.maxWidth < 620) {
-            // Phone: a small picture beside the facts, so the dashboard
-            // starts on the first screen.
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(flex: 5, child: photo),
-                const SizedBox(width: 12),
-                Expanded(flex: 6, child: info),
-              ],
-            );
-          }
+          // Phone: the picture large on top, the facts under it (owner
+          // UAT V-27).
           if (box.maxWidth < 620) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -374,15 +374,19 @@ List<Hit> _search(Store st, String q) {
 }
 
 class SearchPage extends StatefulWidget {
-  const SearchPage({super.key});
+  /// Where the search starts: a car id and a type of [searchKinds] ('' =
+  /// all). The chips can widen it.
+  final String car;
+  final String kind;
+  const SearchPage({super.key, this.car = '', this.kind = ''});
   @override
   State<SearchPage> createState() => _SearchPageState();
 }
 
 class _SearchPageState extends State<SearchPage> {
   final ctl = TextEditingController();
-  String car = '';
-  String kind = '';
+  late String car = widget.car;
+  late String kind = widget.kind;
 
   @override
   void dispose() {

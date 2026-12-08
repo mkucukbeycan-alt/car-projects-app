@@ -75,6 +75,36 @@ class _VehiclePageState extends State<VehiclePage> {
   late VSection section = widget.section;
   late int sub = widget.sub;
 
+  /// The car shown: a swipe moves to the next or previous car in the
+  /// garage and keeps the section (owner UAT V-27).
+  late String carId = widget.carId;
+
+  /// The search type that matches the section ('' = everything).
+  String get searchKind => switch (section) {
+    VSection.work => const ['', 'Wishlist', 'Work done'][sub.clamp(0, 2)],
+    VSection.maintenance => 'Maintenance',
+    VSection.investigations => 'Notes',
+    VSection.parts => 'Parts',
+    VSection.photos => 'Photos',
+    VSection.documents => 'Documents',
+    VSection.finances => 'Costs',
+    VSection.home || VSection.knowledge => '',
+  };
+
+  void _swipe(Store st, Car car, DragEndDetails d) {
+    final v = d.primaryVelocity ?? 0;
+    if (v.abs() < 400) return;
+    final sold = car.status == CarStatus.sold;
+    final row = [
+      for (final c in st.cars)
+        if ((c.status == CarStatus.sold) == sold) c,
+    ];
+    final i = row.indexWhere((c) => c.id == car.id);
+    if (row.length < 2 || i < 0) return;
+    final next = row[(i + (v < 0 ? 1 : -1) + row.length) % row.length];
+    setState(() => carId = next.id);
+  }
+
   void open(VSection s, [int to = 0]) => setState(() {
     section = s;
     sub = to;
@@ -83,75 +113,91 @@ class _VehiclePageState extends State<VehiclePage> {
   @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
-    final car = st.car(widget.carId);
+    final car = st.car(carId);
     if (car == null) return const DeletedCarPage();
     final wide = MediaQuery.sizeOf(context).width >= wideNav;
-    final content = KeyedSubtree(
-      key: ValueKey('${section.name}/$sub'),
-      child: _body(context, st, car),
+    final content = GestureDetector(
+      // Sideways swipe: next or previous car. Lists that scroll sideways
+      // (chips, photo strips) keep their own swipes.
+      onHorizontalDragEnd: (d) => _swipe(st, car, d),
+      child: KeyedSubtree(
+        key: ValueKey('$carId/${section.name}/$sub'),
+        child: _body(context, st, car),
+      ),
     );
     final brand = Logos.forCar(
       car.logo,
       car.make.isEmpty ? car.name : car.make,
     );
-    return Scaffold(
-      appBar: AppBar(
-        title: Row(
-          children: [
-            if (brand != null) ...[
-              LogoBadge(brand, size: 28),
-              const SizedBox(width: 10),
-            ],
-            Expanded(child: Text(car.title, overflow: TextOverflow.ellipsis)),
-          ],
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Search',
-            icon: const Icon(Icons.search),
-            onPressed: () => openPage(context, const SearchPage()),
-          ),
-          PopupMenuButton<String>(
-            tooltip: 'More',
-            onSelected: (v) => switch (v) {
-              'present' => startPresentation(context, st, car),
-              'import' => openPage(context, ImportPage(carId: car.id)),
-              _ => openPage(context, CarEditor(car: car)),
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                value: 'present',
-                child: Text('Present (no costs, no notes)'),
-              ),
-              PopupMenuItem(value: 'edit', child: Text('Edit car')),
-              PopupMenuItem(
-                value: 'import',
-                child: Text('Import Excel into this car'),
-              ),
-            ],
-          ),
-        ],
-        bottom: wide
-            ? null
-            : PreferredSize(
-                preferredSize: const Size.fromHeight(48),
-                child: SectionPicker(current: section, onPick: open),
-              ),
-      ),
-      floatingActionButton: _fab(context, car),
-      bottomNavigationBar: wide ? null : GlobalBar(car: car),
-      body: wide
-          ? Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                GlobalRail(car: car),
-                const VerticalDivider(width: 1),
-                SectionList(current: section, onPick: open),
-                const VerticalDivider(width: 1),
-                Expanded(child: content),
+    // Back inside a section returns to the car's Home; Back on Home
+    // leaves the car (owner UAT V-27).
+    return PopScope(
+      canPop: section == VSection.home,
+      onPopInvokedWithResult: (did, _) {
+        if (!did) open(VSection.home);
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Row(
+            children: [
+              if (brand != null) ...[
+                LogoBadge(brand, size: 28),
+                const SizedBox(width: 10),
               ],
-            )
-          : content,
+              Expanded(child: Text(car.title, overflow: TextOverflow.ellipsis)),
+            ],
+          ),
+          actions: [
+            IconButton(
+              tooltip: 'Search',
+              icon: const Icon(Icons.search),
+              onPressed: () =>
+                  openPage(context, SearchPage(car: car.id, kind: searchKind)),
+            ),
+            PopupMenuButton<String>(
+              tooltip: 'More',
+              onSelected: (v) => switch (v) {
+                'present' => startPresentation(context, st, car),
+                'import' => openPage(context, ImportPage(carId: car.id)),
+                _ => openPage(context, CarEditor(car: car)),
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: 'present',
+                  child: Text('Present (no costs, no notes)'),
+                ),
+                PopupMenuItem(value: 'edit', child: Text('Edit car')),
+                PopupMenuItem(
+                  value: 'import',
+                  child: Text('Import Excel into this car'),
+                ),
+              ],
+            ),
+          ],
+          bottom: wide
+              ? null
+              : PreferredSize(
+                  preferredSize: const Size.fromHeight(48),
+                  child: SectionPicker(current: section, onPick: open),
+                ),
+        ),
+        floatingActionButton: _fab(context, car),
+        bottomNavigationBar: wide
+            ? null
+            : GlobalBar(car: car, searchKind: searchKind),
+        body: wide
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  GlobalRail(car: car, searchKind: searchKind),
+                  const VerticalDivider(width: 1),
+                  SectionList(current: section, onPick: open),
+                  const VerticalDivider(width: 1),
+                  Expanded(child: content),
+                ],
+              )
+            : content,
+      ),
     );
   }
 
@@ -243,7 +289,7 @@ class _VehiclePageState extends State<VehiclePage> {
   }
 }
 
-/// Phone: the current section with ▾, a Home shortcut and All sections.
+/// Phone: the current section (a label), a Home shortcut and All sections.
 class SectionPicker extends StatelessWidget {
   final VSection current;
   final void Function(VSection, [int]) onPick;
@@ -315,26 +361,24 @@ class SectionPicker extends StatelessWidget {
     ),
     child: Row(
       children: [
+        // Where you are: a label only. The sheet opens from All sections,
+        // so there are not two buttons doing the same (owner UAT V-27).
         Expanded(
-          child: InkWell(
-            onTap: () => _sheet(context),
-            child: Row(
-              children: [
-                Icon(current.icon, size: 20, color: PL.text),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    current.label,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                    ),
+          child: Row(
+            children: [
+              Icon(current.icon, size: 20, color: PL.text),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  current.label,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-                const Icon(Icons.arrow_drop_down, color: PL.muted),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
         if (current != VSection.home)
