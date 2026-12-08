@@ -175,17 +175,12 @@ Future<void> quickAdd(BuildContext context, {Car? car}) async {
                 ),
               ),
             for (final (k, icon, label) in const [
+              ('cost', Icons.receipt_long, 'Cost or purchase'),
               ('photo', Icons.add_a_photo_outlined, 'Take a photo of a car'),
               ('build', Icons.fact_check_outlined, 'Part on a car'),
               ('note', Icons.edit_note, 'Note, decision or question'),
               ('job', Icons.handyman_outlined, 'Job done'),
               ('maint', Icons.check_circle_outline, 'Maintenance done'),
-              ('cost', Icons.receipt_long, 'Purchase or cost for a car'),
-              (
-                'gcost',
-                Icons.warehouse_outlined,
-                'Purchase or cost for the garage, no car (parts, shelf, tools, rent…)',
-              ),
               ('shelf', Icons.inventory_2_outlined, 'Item on the shelf'),
               ('part', Icons.settings_outlined, 'Spare part, no purchase'),
               ('car', Icons.directions_car_outlined, 'Car'),
@@ -202,8 +197,15 @@ Future<void> quickAdd(BuildContext context, {Car? car}) async {
   );
   if (pick == null || !context.mounted) return;
   switch (pick) {
-    case 'gcost':
-      openPage(context, const GarageCostEditor());
+    case 'cost':
+      // One entry for every cost (owner 2026-12-08): where it belongs is
+      // asked next, a car or the garage.
+      final to = await _costWhere(context, st, here);
+      if (to == null || !context.mounted) return;
+      openPage(
+        context,
+        to.isEmpty ? const GarageCostEditor() : CostEditor(car: st.car(to)!),
+      );
     case 'shelf':
       openPage(context, const ShelfEditor());
     case 'part':
@@ -219,8 +221,6 @@ Future<void> quickAdd(BuildContext context, {Car? car}) async {
         return;
       }
       switch (pick) {
-        case 'cost':
-          openPage(context, CostEditor(car: car));
         case 'job':
           openPage(context, JobEditor(car: car));
         case 'photo':
@@ -234,6 +234,50 @@ Future<void> quickAdd(BuildContext context, {Car? car}) async {
       }
   }
 }
+
+/// Where a new cost belongs: a car id, '' for the garage (no car), or
+/// null when cancelled. Inside a car, that car comes first.
+Future<String?> _costWhere(BuildContext context, Store st, Car? here) =>
+    showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (s) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 0, 16, 6),
+                child: Text(
+                  'Where does it belong?',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              for (final c in [
+                ?here,
+                for (final c in st.cars)
+                  if (c.id != here?.id) c,
+              ])
+                ListTile(
+                  leading: const Icon(Icons.directions_car_outlined),
+                  title: Text(c.title),
+                  subtitle: const Text('Bought for this car'),
+                  onTap: () => Navigator.pop(s, c.id),
+                ),
+              ListTile(
+                leading: const Icon(Icons.warehouse_outlined),
+                title: const Text('The garage (no car)'),
+                subtitle: const Text(
+                  'Parts for any car, shelf items, tools, rent…',
+                ),
+                onTap: () => Navigator.pop(s, ''),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
 
 /// Which maintenance item was done: the most urgent first.
 Future<void> _pickMaint(BuildContext context, Store st, Car car) async {
