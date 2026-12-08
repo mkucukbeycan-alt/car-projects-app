@@ -1457,6 +1457,10 @@ extension JobParts on Store {
       for (final p in after)
         if (p.fitted && p.slot.isNotEmpty) p.slot,
     };
+    final removedHere = {
+      for (final p in after)
+        if (!p.fitted && p.item.isNotEmpty) p.item,
+    };
     final applied = <String, JobPart>{};
     for (final p in diff.apply) {
       if (p.fitted && p.item.isEmpty && p.note.trim().isNotEmpty) {
@@ -1595,7 +1599,19 @@ extension JobParts on Store {
       }
       // The position is empty now unless this Work done fits something
       // there: its build record goes off the car, the old values kept.
-      if (rec != null && !fittedSlots.contains(p.slot)) {
+      // A position holds several parts (strut: mount kit, bump stop,
+      // damper…): taking one off leaves it on the car while any other
+      // part is still fitted there (UAT V-29).
+      final othersThere = <String>[];
+      for (final x in (rec?['items'] as List?) ?? const []) {
+        final id = '$x';
+        if (id == item || removedHere.contains(id)) continue;
+        if (!itemData.containsKey(id)) {
+          itemData[id] = (await t.get(itemsRef.doc(id))).data();
+        }
+        if (itemData[id]?['state'] == 'Fitted') othersThere.add(id);
+      }
+      if (rec != null && !fittedSlots.contains(p.slot) && othersThere.isEmpty) {
         was = {
           'place': rec['place'],
           'fate': rec['fate'],

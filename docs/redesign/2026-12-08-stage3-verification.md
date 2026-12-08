@@ -146,3 +146,4 @@ Owner: asked per part at sale, with three choices. Examples: the Mustang's V8 ke
   - A part fitted on the same day asks for confirmation; it may be the new part.
   - Both messages point to Add “…” for an old part that has no record.
 - Helper `fittedOn` in lib/part_history.dart. 425 tests pass.
+- **Also in v0.25.8 (owner, 13:31Z):** taking off one part no longer takes its whole build position off the car while another part there is still fitted. The strut position holds the mount kit, bump stop, damper and nut set. The position goes "Off the car" only when its last fitted part comes off. Other parts at the position are read inside the transaction. Test: `one of several parts off a position: position stays on`.

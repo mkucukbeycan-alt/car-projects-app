@@ -623,6 +623,43 @@ void main() {
       );
     });
 
+    test('one of several parts off a position: position stays on', () async {
+      final (db, st) = await garage();
+      final a = await st.saveJobAllocated(
+        'p',
+        job('Strut parts', '2026-05-10', [
+          fit('p1', 'fog1', 'strutFL'),
+          fit('p2', 'fog2', 'strutFL'),
+        ]),
+      );
+      expect(a.ok, isTrue, reason: a.message);
+      await settleDown();
+      final b = await st.saveJobAllocated(
+        'p',
+        job('One off', '2026-06-01', [
+          off('q1', 'strutFL', 'spare', item: 'fog1'),
+        ]),
+      );
+      expect(b.ok, isTrue, reason: b.message);
+      await settleDown();
+      final f1 = await item(db, 'fog1');
+      expect(f1.state, isNot('Fitted'));
+      var pos = await carDoc(db, 'p').collection('build').doc('strutFL').get();
+      expect(pos.data()!['place'], 'Fitted');
+      expect(pos.data()!['items'], ['fog2']);
+      // The last part off: now the position goes off the car.
+      final c = await st.saveJobAllocated(
+        'p',
+        job('Other off', '2026-07-01', [
+          off('q2', 'strutFL', 'spare', item: 'fog2'),
+        ]),
+      );
+      expect(c.ok, isTrue, reason: c.message);
+      await settleDown();
+      pos = await carDoc(db, 'p').collection('build').doc('strutFL').get();
+      expect(pos.data()!['place'], 'Off the car');
+    });
+
     test('fittedOn: the day a part last went on', () async {
       final (_, st) = await garage();
       expect(fittedOn(st.item('fog1')!), '');
