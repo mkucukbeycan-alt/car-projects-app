@@ -687,8 +687,16 @@ class Item {
   /// technical event, not a new cost (board doc 35).
   final String alloc;
 
+  /// Set when the car it was bought for was sold and its cost moved to
+  /// the garage (owner 2026-12-08): {car, cost, date}. The purchase itself
+  /// stays in that car's ledger; costCar/cost then name the garage cost.
+  final Map<String, dynamic> xfer;
+
   Item(this.id, Map<String, dynamic> m)
     : name = _s(m['name']),
+      xfer = m['xfer'] is Map
+          ? Map<String, dynamic>.from(m['xfer'] as Map)
+          : const {},
       history = [
         for (final h in (m['history'] as List?) ?? const [])
           if (h is Map) Map<String, dynamic>.from(h),
@@ -728,6 +736,7 @@ class Item {
     'createdAt': createdAt,
     if (history.isNotEmpty) 'history': history,
     if (alloc.isNotEmpty) 'alloc': alloc,
+    if (xfer.isNotEmpty) 'xfer': xfer,
   };
 }
 
@@ -756,8 +765,16 @@ class GarageCost {
   final String until;
   final String note;
 
+  /// A part's cost moved here when the car it was bought for was sold
+  /// (owner 2026-12-08): {car, cost, item, date}. Empty for other costs.
+  final Map<String, dynamic> from;
+  String get fromCar => _s(from['car']);
+
   GarageCost(this.id, Map<String, dynamic> m)
     : item = _s(m['item']),
+      from = m['from'] is Map
+          ? Map<String, dynamic>.from(m['from'] as Map)
+          : const {},
       kind = _s(m['kind']).isEmpty ? 'Other' : _s(m['kind']),
       tutar = _d(m['tutar']),
       tutarF = _s(m['tutarF']),

@@ -131,6 +131,12 @@ Map<String, String> outgoingLinks(
         }
       }
     case 'item':
+      // Its cost moved to the garage at sale: the car's purchase it was
+      // made from still counts against the move (owner 2026-12-08).
+      if (d['xfer'] is Map) {
+        final x = d['xfer'] as Map;
+        add(XlKind.cost, '${x['car'] ?? ''}', x['cost'], 'an inventory part');
+      }
       if (d['costCar'] == garageLedger) {
         // Stage 3: made from a garage cost.
         final g = '${d['cost'] ?? ''}';

@@ -75,6 +75,11 @@ Map<String, List<Item>> itemsByPurchase(Iterable<Item> items) {
   for (final i in items) {
     if (i.cost.isEmpty) continue;
     out.putIfAbsent(purchaseKey(i.costCar, i.cost), () => []).add(i);
+    // Moved to the garage at sale: still made from the car's purchase.
+    final car = '${i.xfer['car'] ?? ''}', cost = '${i.xfer['cost'] ?? ''}';
+    if (car.isNotEmpty && cost.isNotEmpty) {
+      out.putIfAbsent(purchaseKey(car, cost), () => []).add(i);
+    }
   }
   return out;
 }

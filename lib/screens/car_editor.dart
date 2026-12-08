@@ -116,10 +116,10 @@ class _CarEditorState extends State<CarEditor> {
             for (final i in st.itemsOf(c!.id))
               if (!i.fitted && i.state != 'Sold') i,
           ];
-    List<Item>? move;
+    Map<String, String>? fate;
     if (spares.isNotEmpty) {
-      move = await _askSpares(spares);
-      if (move == null || !mounted) return;
+      fate = await _askSpares(spares);
+      if (fate == null || !mounted) return;
     }
     st.saveCar(
       {
@@ -156,41 +156,69 @@ class _CarEditorState extends State<CarEditor> {
       id: _id(st),
       isNew: c == null,
     );
-    if (move != null && move.isNotEmpty) {
-      st.moveSparesToWorkshop(move, saleDate.isEmpty ? todayStr() : saleDate);
+    if (fate != null) {
+      List<Item> by(String f) => [
+        for (final i in spares)
+          if (fate![i.id] == f) i,
+      ];
+      st.sellSpares(
+        c!,
+        withCar: by('car'),
+        stay: by('stay'),
+        moveCost: by('cost'),
+        date: saleDate.isEmpty ? todayStr() : saleDate,
+      );
     }
     Navigator.pop(context);
   }
 
-  /// Which spare parts of the car being sold stay in the garage. Null when
-  /// cancelled (nothing is saved).
-  Future<List<Item>?> _askSpares(List<Item> spares) {
-    final keep = {for (final i in spares) i.id};
-    return showDialog<List<Item>>(
+  /// What happens to each spare part of the car being sold (owner
+  /// 2026-12-08, asked per part): part id -> 'car' (goes with the car),
+  /// 'stay' (stays in the garage, cost stays with the car) or 'cost' (stays,
+  /// its cost moves to the garage). Null when cancelled (nothing saved).
+  Future<Map<String, String>?> _askSpares(List<Item> spares) {
+    final fate = {for (final i in spares) i.id: 'stay'};
+    bool priced(Item i) =>
+        i.costCar == c!.id && i.cost.isNotEmpty && (i.unitCost ?? 0) > 0;
+    return showDialog<Map<String, String>>(
       context: context,
       builder: (d) => StatefulBuilder(
         builder: (d, set) => AlertDialog(
           title: const Text('Spare parts of this car'),
           content: SizedBox(
-            width: 420,
+            width: 460,
             child: ListView(
               shrinkWrap: true,
               children: [
                 const Text(
-                  'Ticked parts stay in the garage: they move to the '
-                  'workshop. Their purchase stays in this car\'s costs.',
+                  'For each part: does it go with the car, or stay in the '
+                  'garage? A part that stays can take its cost with it, for '
+                  'a later car. The purchase stays in this car\'s costs as '
+                  'it was paid.',
                   style: TextStyle(fontSize: 13),
                 ),
-                for (final i in spares)
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: keep.contains(i.id),
-                    title: Text(i.name),
-                    subtitle: Text(i.state),
-                    onChanged: (v) => set(
-                      () => v == true ? keep.add(i.id) : keep.remove(i.id),
-                    ),
+                for (final i in spares) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    i.name,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      for (final (k, l) in [
+                        ('car', 'Goes with the car'),
+                        ('stay', 'Stays, cost stays with this car'),
+                        if (priced(i)) ('cost', 'Stays, cost moves to garage'),
+                      ])
+                        ChoiceChip(
+                          label: Text(l),
+                          selected: fate[i.id] == k,
+                          onSelected: (_) => set(() => fate[i.id] = k),
+                        ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
@@ -200,10 +228,7 @@ class _CarEditorState extends State<CarEditor> {
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(d, [
-                for (final i in spares)
-                  if (keep.contains(i.id)) i,
-              ]),
+              onPressed: () => Navigator.pop(d, fate),
               child: const Text('Save'),
             ),
           ],

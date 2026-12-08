@@ -805,14 +805,14 @@ class _GarageCostEditorState extends State<GarageCostEditor> {
                   'of this purchase. The amount cannot be lower.',
                 );
               }
-              final id = st.saveDoc(st.gcostsRef, {
+              final id = st.saveGarageCost({
                 'item': item.text,
                 'kind': kind,
                 'tutar': a.v,
                 'tutarF': a.f,
                 'pb': pb,
                 'tarih': date,
-                if (monthly) 'monthly': true,
+                'monthly': monthly,
                 'until': monthly ? until : '',
                 'note': note.text,
               }, id: c?.id);

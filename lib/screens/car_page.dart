@@ -110,6 +110,8 @@ class _CarMoneyState extends State<CarMoney> {
     final charged = [
       ...chargedCostsOf(car.id, st.shelf, st.gcosts),
       ...garageJobCostsOf(car.id, st.jobsOf(car.id), st.gcosts),
+      // Part costs moved to the garage when the car was sold.
+      ...movedOutOf(car.id, st.gcosts, costs),
     ];
     final t = carTotals(car, [...costs, ...charged], budgets, m);
     final projects = {...car.projects, ...costs.map((c) => c.project)}
