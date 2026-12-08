@@ -656,58 +656,99 @@ Future<BuildItem?> pickBuildPosition(BuildContext context, Store st, Car car) {
 
 /// Picks a build sheet position of [car], or (last line) a typed name of
 /// a part not on the build sheet: a [BuildItem] or an [AddNew].
-Future<Object?> pickPositionOrName(BuildContext context, Store st, Car car) {
-  final list = st.buildOf(car.id).where((b) => b.isPart).toList()
-    ..sort(
-      (a, b) => '${a.system}${a.unit}${a.name}'.compareTo(
-        '${b.system}${b.unit}${b.name}',
-      ),
-    );
+Future<Object?> pickPositionOrName(
+  BuildContext context,
+  Store st,
+  Car car, {
+  Set<String> exclude = const {},
+}) {
+  final list = takeOffChoices(st, car, exclude: exclude);
   return showDialog<Object>(
     context: context,
-    builder: (d) => _SearchPick<BuildItem>(
+    builder: (d) => _SearchPick<TakeOff>(
       title: 'Which part came off ${car.title}?',
       items: list,
-      // The position's name and the part recorded in it can differ
-      // ("LED Side markers (smoked)" holds "Morimoto XB …"): both shown,
-      // both searchable (UAT V-29).
-      text: (b) => [
-        b.name,
-        b.unit,
-        b.system,
-        b.number,
-        for (final id in b.items) st.item(id)?.name ?? '',
+      // Parts first, by their own name; the position shows underneath and
+      // is searchable too (UAT V-29: "list parts, not locations").
+      text: (o) => [
+        o.item?.name ?? '',
+        o.item?.partNo ?? '',
+        o.item?.brand ?? '',
+        o.pos?.name ?? '',
+        o.pos?.unit ?? '',
+        o.pos?.system ?? '',
+        o.pos?.number ?? '',
       ],
-      addLabel: (q) => 'Add “$q” (not on the build sheet)',
-      tile: (b) => ListTile(
+      addLabel: (q) => 'Add “$q” (not recorded yet)',
+      tile: (o) => ListTile(
         dense: true,
-        title: Text(b.name),
+        title: Text(
+          o.item == null
+              ? o.pos!.name
+              : '${o.item!.name}${o.count > 1 ? ' × ${o.count}' : ''}',
+        ),
         subtitle: Text(
           [
-            if (_holds(st, b) case final h when h.isNotEmpty)
-              'holds: $h'
-            else ...[
-              b.system,
-              b.unit,
-            ],
-          ].where((s) => s.isNotEmpty).join(' · '),
+            if (o.item == null) 'no part recorded here',
+            if (o.pos != null) o.pos!.name else 'not at a build position',
+          ].join(' · '),
         ),
-        onTap: () => Navigator.pop(d, b),
+        onTap: () => Navigator.pop(d, o),
       ),
     ),
   );
 }
 
-/// The inventory parts fitted in position [b], by name (× count).
-String _holds(Store st, BuildItem b) {
-  final fitted = [
-    for (final id in b.items)
-      if (st.item(id) case final i? when i.fitted) i,
+/// One line of the Taken off picker: a recorded part on the car (one of
+/// [count] identical pieces, at [pos] if it has one), or a build sheet
+/// position with no recorded part ([item] null).
+class TakeOff {
+  final BuildItem? pos;
+  final Item? item;
+  final int count;
+  const TakeOff(this.pos, this.item, [this.count = 1]);
+}
+
+/// What can come off [car]: its fitted parts (identical pieces at the same
+/// position grouped), then positions holding no recorded part. Parts in
+/// [exclude] (fitted on the Work done being edited) are left out.
+List<TakeOff> takeOffChoices(
+  Store st,
+  Car car, {
+  Set<String> exclude = const {},
+}) {
+  final positions = st.buildOf(car.id).where((b) => b.isPart).toList()
+    ..sort(
+      (a, b) => '${a.system}${a.unit}${a.name}'.compareTo(
+        '${b.system}${b.unit}${b.name}',
+      ),
+    );
+  final parts = <TakeOff>[];
+  final empty = <TakeOff>[];
+  final placed = <String>{};
+  for (final b in positions) {
+    final on = [
+      for (final id in b.items)
+        if (st.item(id) case final i? when i.fitted) i,
+    ];
+    placed.addAll(on.map((i) => i.id));
+    final here = [
+      for (final i in on)
+        if (!exclude.contains(i.id)) i,
+    ];
+    for (final g in groupItems(here)) {
+      parts.add(TakeOff(b, g.first, g.length));
+    }
+    if (here.isEmpty) empty.add(TakeOff(b, null));
+  }
+  final loose = [
+    for (final i in st.itemsOf(car.id))
+      if (i.fitted && !placed.contains(i.id) && !exclude.contains(i.id)) i,
   ];
-  return [
-    for (final g in groupItems(fitted))
-      '${g.first.name}${g.length > 1 ? ' × ${g.length}' : ''}',
-  ].join(', ');
+  for (final g in groupItems(loose)) {
+    parts.add(TakeOff(null, g.first, g.length));
+  }
+  return [...parts, ...empty];
 }
 
 /// Picks a group of identical pieces from [stock], or (last line) a typed

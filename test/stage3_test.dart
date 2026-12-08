@@ -8,7 +8,8 @@ import 'package:carprojects/allocation.dart';
 import 'package:carprojects/edit.dart';
 import 'package:carprojects/integrity.dart';
 import 'package:carprojects/protect.dart';
-import 'package:carprojects/screens/inventory.dart' show ItemPage;
+import 'package:carprojects/screens/inventory.dart'
+    show ItemPage, takeOffChoices;
 import 'package:carprojects/screens/jobs.dart' show JobEditor;
 import 'package:carprojects/screens/notebook.dart';
 import 'package:carprojects/screens/readiness_view.dart';
@@ -520,6 +521,39 @@ void main() {
   });
 
   group('Parts in Work done (R4) and garage-cost parts', () {
+    test('Taken off lists parts by name, position underneath', () async {
+      final (_, st) = await garage();
+      final a = await st.saveJobAllocated(
+        'p',
+        job('Fog lights to LED', '2026-05-10', [
+          fit('p1', 'fog1', 'fogL'),
+          fit('p2', 'fog2', 'fogR'),
+        ]),
+      );
+      expect(a.ok, isTrue, reason: a.message);
+      await settleDown();
+      final c = takeOffChoices(st, st.car('p')!);
+      final parts = [
+        for (final o in c)
+          if (o.item != null) '${o.item!.name} @ ${o.pos?.name}',
+      ];
+      expect(parts, [
+        'LED fog light @ Fog light left',
+        'LED fog light @ Fog light right',
+      ]);
+      // Positions with no recorded part come after, by position name.
+      expect(c.where((o) => o.item == null).map((o) => o.pos!.name), [
+        'Door trim',
+        'Front left dust cover',
+        'Front left strut',
+        'Front left strut mount',
+      ]);
+      // A part fitted on the Work done being edited is never offered.
+      final ex = takeOffChoices(st, st.car('p')!, exclude: {'fog1'});
+      expect(ex.where((o) => o.item?.id == 'fog1'), isEmpty);
+      expect(ex.any((o) => o.item == null && o.pos!.id == 'fogL'), isTrue);
+    });
+
     test('S3 fog lights: fit (share), remove, refit: shares once', () async {
       final (db, st) = await garage();
       final a = await st.saveJobAllocated(

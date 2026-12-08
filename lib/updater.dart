@@ -1,12 +1,15 @@
 // Automatic updates for the Android app: on start it asks GitHub for the
 // newest release, and when its build number is higher than this app's it
-// offers it. Update downloads the APK inside the app and opens Android's
-// installer, as the diecast app does; the data is in the cloud, so nothing
-// is lost. The browser version is always the newest and is left alone.
+// offers it. Update downloads the APK inside the app (kept, so a missed
+// install never downloads again) and installs it through Android's
+// installer session: after the first confirmed update, later ones install
+// without Android's prompt (Android 12+). The data is in the cloud, so
+// nothing is lost. The browser version is always the newest and is left alone.
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:open_filex/open_filex.dart';
@@ -65,6 +68,7 @@ Future<void> checkForUpdate(BuildContext context, {bool quiet = true}) async {
   try {
     final info = await PackageInfo.fromPlatform();
     final mine = int.tryParse(info.buildNumber) ?? 0;
+    await _tidy(mine);
     final res = await http
         .get(
           Uri.parse(_releases),
@@ -95,8 +99,9 @@ Future<void> checkForUpdate(BuildContext context, {bool quiet = true}) async {
         content: Text(
           "MK's Garage ${r.name} is ready (you have "
           '${info.version}.${info.buildNumber}).\n\n'
-          'Tap Update: it downloads here and Android asks to install it. '
-          'Your data stays as it is.',
+          'Tap Update: it downloads here and installs. The first time, '
+          'Android asks once to confirm; after that updates install on '
+          'their own. Your data stays as it is.',
         ),
         actions: [
           TextButton(
@@ -116,8 +121,32 @@ Future<void> checkForUpdate(BuildContext context, {bool quiet = true}) async {
   }
 }
 
-/// Downloads [r] with a progress bar and opens Android's installer. When
-/// that fails, offers the download in the browser instead.
+/// Where the APK of [name] is kept once fully downloaded.
+String apkPath(String dir, String name) => '$dir/MKsGarage-$name.apk';
+
+/// Old downloads to remove: kept APKs of builds at or below [mine], and
+/// unfinished `.part` files of them.
+List<String> staleApks(Iterable<String> files, int mine) => [
+  for (final f in files)
+    if (RegExp(r'MKsGarage-\d+\.\d+\.\d+\.(\d+)\.apk(\.part)?$').firstMatch(f)
+        case final m? when int.parse(m.group(1)!) <= mine)
+      f,
+];
+
+/// Removes downloads of this build or older, so the phone keeps none it
+/// no longer needs.
+Future<void> _tidy(int mine) async {
+  try {
+    final files = Directory.systemTemp.listSync().map((e) => e.path);
+    for (final f in staleApks(files, mine)) {
+      await File(f).delete();
+    }
+  } catch (_) {}
+}
+
+/// Downloads [r] with a progress bar (or reuses a finished download) and
+/// installs it through Android's installer session; falls back to opening
+/// the APK. When that fails, offers the download in the browser instead.
 Future<void> _install(BuildContext context, AppRelease r) async {
   final progress = ValueNotifier<double>(0);
   showDialog<void>(
@@ -134,26 +163,38 @@ Future<void> _install(BuildContext context, AppRelease r) async {
   String? err;
   final client = http.Client();
   try {
-    final res = await client.send(http.Request('GET', Uri.parse(r.apk)));
-    if (res.statusCode != 200) throw 'Download failed (${res.statusCode}).';
-    final total = res.contentLength ?? 0;
-    final f = File('${Directory.systemTemp.path}/MKsGarage-${r.name}.apk');
-    final sink = f.openWrite();
-    var got = 0;
-    await for (final chunk in res.stream) {
-      sink.add(chunk);
-      got += chunk.length;
-      if (total > 0) progress.value = got / total;
+    final f = File(apkPath(Directory.systemTemp.path, r.name));
+    if (!await f.exists() || await f.length() == 0) {
+      final res = await client.send(http.Request('GET', Uri.parse(r.apk)));
+      if (res.statusCode != 200) throw 'Download failed (${res.statusCode}).';
+      final total = res.contentLength ?? 0;
+      final part = File('${f.path}.part');
+      final sink = part.openWrite();
+      var got = 0;
+      await for (final chunk in res.stream) {
+        sink.add(chunk);
+        got += chunk.length;
+        if (total > 0) progress.value = got / total;
+      }
+      await sink.close();
+      if (total > 0 && got != total) throw 'Download was cut off.';
+      await part.rename(f.path);
     }
-    await sink.close();
-    final o = await OpenFilex.open(
-      f.path,
-      type: 'application/vnd.android.package-archive',
-    );
-    if (o.type != ResultType.done) {
-      err =
-          'Android did not open the installer (${o.message}). Allow "Install '
-          'unknown apps" for MK\'s Garage in the phone settings and try again.';
+    progress.value = 1;
+    try {
+      await const MethodChannel('app.carprojects/installer')
+          .invokeMethod<bool>('install', {'path': f.path});
+    } on PlatformException catch (_) {
+      final o = await OpenFilex.open(
+        f.path,
+        type: 'application/vnd.android.package-archive',
+      );
+      if (o.type != ResultType.done) {
+        err =
+            'Android did not open the installer (${o.message}). Allow '
+            '"Install unknown apps" for MK\'s Garage in the phone settings '
+            'and try again.';
+      }
     }
   } catch (e) {
     err = '$e';

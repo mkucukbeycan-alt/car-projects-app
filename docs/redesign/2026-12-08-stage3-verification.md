@@ -92,3 +92,11 @@ Stage 4a (R1 Job `for[]`, R2 `followUp`, R6 Note `costs[]`) and 4b (DB-4 subject
 **Also in v0.25.2 (V-29 fog/Morimoto test, 12:21Z):**
 - **Two names for one thing.** A build sheet position keeps its own name ("LED Side markers (smoked)") while the inventory part fitted in it has the purchase name ("Morimoto XB LED Side Markers"). The Taken off list now shows "holds: Morimoto XB LED Side Markers" under the position, and you can search by either name. The Work done line reads "Taken off: LED Side markers (smoked) (Morimoto XB LED Side Markers)". Old parts that have no record of their own are added from the search's last line.
 - **Purchase already counted on another Work done** (here, the whole $80.45 was linked by hand to an earlier record): fitting a piece now saves and adds **no second share**, so the money is counted once. Before, the save was refused. The editor says "Its purchase is already counted on “…”: no second share". Garage costs stay strictly checked. Test: *S5 purchase already linked whole by hand: no second share*.
+
+## v0.25.3 (UAT V-29 follow-up + quiet updates)
+
+- **Taken off lists parts, not positions.** The picker shows every recorded part fitted on the car by its own name, with its build position underneath. Positions with no recorded part come after it, then the "Add “…” (not recorded yet)" line. Parts fitted on the same Work done are never offered. Before this change, picking "Left front strut" took off the new Porsche Strut Mount Kit, and earlier it took off the Morimoto markers in the same way. Test: `Taken off lists parts by name, position underneath`.
+- **Updates.** The APK is installed through Android's PackageInstaller session (MainActivity channel `app.carprojects/installer`, `UPDATE_PACKAGES_WITHOUT_USER_ACTION`).
+  - On Android 12+, the first update made this way asks once; later updates install without Android's prompt. Play Protect may still show its own prompt.
+  - A finished download is kept (`.part`, then renamed), so a missed install never downloads again. APKs of this build or older are removed on start. Opening the file the old way is the fallback.
+  - Owner check: update to the release after 0.25.3 and confirm that no second download and no Android install prompt appear.
