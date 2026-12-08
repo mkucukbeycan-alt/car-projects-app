@@ -136,6 +136,8 @@ Source documents are in [2026-12-07-v0.18.0/](2026-12-07-v0.18.0/):
 
 **RSK-KUR-01** (recorded separately, 20:19Z): restoring an older diecast backup replaces the shared `meta/kur` rate table, removing rate days added since; the car app then uses the latest earlier rate for those days. Reproduced by running the diecast app's own importer on the emulator (BAV5dc, v0.22.2 evidence: 2 rows → 1). Not changed in v0.22.2. Status: open, owner decision (kept separate from D3).
 
+**RSK-KUR-01 update (2026-12-08):** owner decision 06:05Z–06:08Z: MK's Garage gets its own rate table and is treated as independent of the diecast app; data first, separate Firebase project later. Step 1 built in **v0.22.4** ([report](2026-12-08-v0.22.4-own-rates.md)): own table `rates/fx`, settings `garageSettings/main`, TCMB "Add missing days", per-car comparison before a tapped, logged, reversible switch; diecast cleanup tool removed. Dev: unit tests + emulator OWN pass; Indep. open; Owner open (V-26). Closes D3 as "(b) separate" once the owner switches. Step 2: [proposal](../architecture/2026-12-08-separate-firebase-project-proposal.md), not authorised.
+
 **Integration defects (found 20:15Z; corrected in v0.22.2, the one authorised corrective release):**
 
 | ID | Item | Defect | Severity | Proposed correction | Status |
