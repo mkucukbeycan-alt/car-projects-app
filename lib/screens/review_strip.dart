@@ -21,9 +21,11 @@ List<(ReviewKind, String, int)> carReviewFlags(Store st, Car car) => [
     wishes: st.wishOf(car.id),
     maint: st.maintOf(car.id),
     budgets: st.budgetOf(car.id),
-    unlinkedPurchases: unlinkedPurchases({
-      car.id: st.costsOf(car.id),
-    }, st.items).length,
+    unlinkedPurchases: unlinkedPurchases(
+      {car.id: st.costsOf(car.id)},
+      st.items,
+      jobsByCar: {car.id: st.jobsOf(car.id)},
+    ).length,
   ))
     if (f.$3 > 0) f,
 ];

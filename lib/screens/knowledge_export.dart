@@ -20,6 +20,9 @@ class KnowledgeExportPage extends StatefulWidget {
 
 class _KnowledgeExportPageState extends State<KnowledgeExportPage> {
   bool busy = false;
+
+  /// Private finances in the export: off by default (board, 2026-12-08).
+  bool finances = false;
   String step = '';
   List<String> done = const [];
 
@@ -35,7 +38,10 @@ class _KnowledgeExportPageState extends State<KnowledgeExportPage> {
       final cars = <(String, Map<String, Object?>)>[];
       for (final c in st.cars) {
         setState(() => step = 'Reading ${c.title}…');
-        final recs = await st.readCarKnowledge(c.id);
+        final recs = exportable(
+          await st.readCarKnowledge(c.id),
+          finances: finances,
+        );
         cars.add((
           c.title,
           carExport(
@@ -48,7 +54,12 @@ class _KnowledgeExportPageState extends State<KnowledgeExportPage> {
         ));
       }
       setState(() => step = 'Saving the file…');
-      final bytes = exportZip(cars, exportedAt: at, appVersion: version);
+      final bytes = exportZip(
+        cars,
+        exportedAt: at,
+        appVersion: version,
+        finances: finances,
+      );
       final name = 'mks-garage-knowledge-export-${at.substring(0, 10)}.zip';
       await FilePicker.saveFile(
         fileName: name,
@@ -96,7 +107,17 @@ class _KnowledgeExportPageState extends State<KnowledgeExportPage> {
           ),
           const SizedBox(height: 16),
           Text('Cars: ${st.cars.map((c) => c.title).join(', ')}'),
-          const SizedBox(height: 16),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Include private finances'),
+            subtitle: const Text(
+              'Off: no costs, budget lines or amounts. The README says '
+              'which it was.',
+            ),
+            value: finances,
+            onChanged: busy ? null : (v) => setState(() => finances = v),
+          ),
+          const SizedBox(height: 8),
           FilledButton.icon(
             icon: const Icon(Icons.download),
             label: const Text('Export all cars'),

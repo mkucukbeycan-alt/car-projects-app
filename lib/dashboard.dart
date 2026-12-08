@@ -13,11 +13,13 @@ import 'models.dart';
 import 'packages.dart';
 import 'plan.dart';
 import 'reconcile.dart';
+import 'timing.dart';
 
 enum BlockKind {
   attention('Needs attention'),
   project('Restoration project'),
   mustDo('Must do'),
+  better('Better to do'),
   review('To review on this car'),
   maintenance('Maintenance'),
   investigations('Under investigation'),
@@ -117,8 +119,13 @@ CarDashboard dashboardFor({
     for (final m in maint) dueOf(m, todayS, carKm: car.km, jobs: jobs),
   ];
   final overdue = dues.where((d) => d.state == DueState.overdue).toList();
+  // Planned work past its due period (DB-3).
+  final late = [
+    for (final w in wishes)
+      if (wishOverdue(w, today)) w,
+  ];
 
-  if (soon.isNotEmpty || overdue.isNotEmpty) {
+  if (soon.isNotEmpty || overdue.isNotEmpty || late.isNotEmpty) {
     blocks.add(
       DashBlock(
         BlockKind.attention,
@@ -130,6 +137,14 @@ CarDashboard dashboardFor({
               target: LineTarget.doc,
               id: d.id,
               urgent: (d.daysLeft(today) ?? 0) < 0,
+            ),
+          for (final w in late)
+            DashLine(
+              w.title,
+              'Planned by ${fmtD(w.due)}',
+              target: LineTarget.wish,
+              id: w.id,
+              urgent: true,
             ),
           for (final d in overdue)
             DashLine(
@@ -174,13 +189,14 @@ CarDashboard dashboardFor({
     );
   }
 
-  // Open work outside the project, by necessity (today: must / not must).
+  // Open work outside the project, by necessity (DB-1).
   final open = [
     for (final w in wishes)
       if (w.active && !w.merged && !w.project && !projectIds.contains(w.id)) w,
   ];
-  final must = open.where((w) => w.must).toList();
-  final nice = open.where((w) => !w.must).toList();
+  final must = open.where((w) => w.need == 'must').toList();
+  final better = open.where((w) => w.need == 'better').toList();
+  final nice = open.where((w) => w.need == 'wish').toList();
   if (must.isNotEmpty) {
     blocks.add(
       DashBlock(
@@ -189,12 +205,35 @@ CarDashboard dashboardFor({
           for (final w in must)
             DashLine(
               w.title,
-              w.status == 'Open' ? '' : w.status,
+              [
+                if (w.status != 'Open') w.status,
+                whenLine(w),
+              ].where((x) => x.isNotEmpty).join(' · '),
               target: LineTarget.wish,
               id: w.id,
             ),
         ], 5),
         more: must.length > 5 ? must.length - 5 : 0,
+      ),
+    );
+  }
+  if (better.isNotEmpty) {
+    blocks.add(
+      DashBlock(
+        BlockKind.better,
+        lines: _cap([
+          for (final w in better)
+            DashLine(
+              w.title,
+              [
+                if (w.status != 'Open') w.status,
+                whenLine(w),
+              ].where((x) => x.isNotEmpty).join(' · '),
+              target: LineTarget.wish,
+              id: w.id,
+            ),
+        ], 3),
+        more: better.length > 3 ? better.length - 3 : 0,
       ),
     );
   }
@@ -205,7 +244,11 @@ CarDashboard dashboardFor({
       wishes: wishes,
       maint: maint,
       budgets: budgets,
-      unlinkedPurchases: unlinkedPurchases({car.id: costs}, items).length,
+      unlinkedPurchases: unlinkedPurchases(
+        {car.id: costs},
+        items,
+        jobsByCar: {car.id: jobs},
+      ).length,
     ))
       if (f.$3 > 0) f,
   ];

@@ -2,6 +2,7 @@
 import 'package:garage_money/garage_money.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../allocation.dart';
 import '../calc.dart';
 import '../edit.dart';
 import '../format.dart';
@@ -90,6 +91,52 @@ class _CostEditorState extends State<CostEditor> {
     Navigator.pop(context);
   }
 
+  /// The Work done records that use this cost, with what each takes (R3).
+  /// Links only: the cost itself is counted once, here in the ledger.
+  List<Widget> _usedIn(BuildContext context) {
+    if (c == null) return const [];
+    final st = StoreScope.of(context);
+    final whole = (c!.tutar ?? 0).toDouble();
+    final uses = usesOf(c!.id, whole, st.jobsOf(widget.car.id));
+    if (uses.isEmpty) return const [];
+    var taken = 0.0;
+    for (final (_, v) in uses) {
+      taken += v;
+    }
+    return [
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Used in Work done',
+                style: TextStyle(color: PL.muted),
+              ),
+              for (final (j, v) in uses)
+                Text(
+                  '${j.title} · ${j.tarih.isEmpty ? 'date not known' : fmtD(j.tarih)}'
+                  '${cents(v) == cents(whole) ? '' : ' · ${amt(v, c!.pb)}'}',
+                ),
+              if (!fits(whole, 0, taken))
+                Text(
+                  'Shared out ${amt(taken, c!.pb)}: more than the cost. '
+                  'Correct the shares in the Work done records.',
+                  style: const TextStyle(color: PL.red),
+                )
+              else if (cents(taken) < cents(whole))
+                Text(
+                  '${amt(leftOf(whole, taken), c!.pb)} not used by any job',
+                  style: const TextStyle(color: PL.muted, fontSize: 12),
+                ),
+            ],
+          ),
+        ),
+      ),
+    ];
+  }
+
   @override
   void dispose() {
     item.dispose();
@@ -130,6 +177,7 @@ class _CostEditorState extends State<CostEditor> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          ..._usedIn(context),
           TextField(
             controller: item,
             autofocus: c == null,

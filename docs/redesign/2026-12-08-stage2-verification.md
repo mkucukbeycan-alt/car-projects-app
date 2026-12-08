@@ -1,0 +1,62 @@
+# Stage 2 (v0.24.0): need levels, timing, privacy filter, expenses in Work done
+
+Owner go: 2026-12-08 09:13Z ("Start Stage 2 now", after the V-27 phone check passed). Scope follows the reconciled roadmap (assessment, board doc 33): DB-1, DB-3, the privacy filter and **R3**. The `allocRev` counter on cost documents was approved by the owner at 09:11Z.
+
+## What changed
+
+| Item | Change | Stored fields (all optional) |
+|---|---|---|
+| DB-1 | Planned work has three levels: **Must do / Better to do / Wishlist**. They are shown in the editor, as Wishlist chips and sections, as a dashboard block "Better to do", and in the outstanding text. Records without the field read from `must`. Every save writes `must` in step, so counts and project rules are unchanged. Combining keeps the stronger level. | `WishItem.need` |
+| DB-3 | **When**: a kind (next workshop visit / a season / when the chance comes / by a date), words, and a due date (day, month or year). A month or year is due at the **end** of its period. "When the chance comes" is never overdue. Overdue planned work appears under Needs attention. A package can be marked as a workshop visit. | `when`, `whenKind`, `due`, `visit` |
+| Privacy | `lib/privacy.dart` is the one definition of private money. **Search:** costs, budget and garage running costs are hidden unless the lock switch is on (off again each time Search opens) or the Costs type is picked. **Knowledge export:** finances are excluded by default, "Include private finances" is a switch, and the README states the mode. | — |
+| R3 | **Work done editor**, per line: ⋮ › **Link expenses…** opens a picker over the car's ledger (newest first, searchable, showing what is still free). Tap a linked cost to take only a **share**. A line linked to the ledger has no amount of its own, so nothing is typed twice. ⋮ › **Record as a cost** puts a real expense into the ledger through the normal cost save and links it. A **Total** line shows the job total, derived at each cost's own date and currency. **Cost editor:** "Used in Work done" with each share and what is left. "Purchases not linked" counts purchases used by a Work done record as sorted. | `JobLine.shares`; on the cost: `alloc` (job ids) and `allocRev` (counter) |
+
+**R3 safety** (Gemini doc 34):
+- A save that adds, removes or changes a cost share runs as one transaction.
+- That transaction reads each changed cost from the server. This makes the cost document the conflict point.
+- It also reads every other job that uses the cost: the cost's `alloc` list, plus the jobs this device knows.
+- It refuses when the shares would exceed the cost. The one-cent tolerance applies to the total only.
+- It writes only `alloc` and `allocRev` on the cost. Amount, currency and date are never written.
+- It needs a connection (strict offline rule).
+
+Deferred to Stage 3, as planned: `waitFor`, readiness labels and sequential projects, together with DB-2 parts readiness. Pins remain deferred.
+
+## Evidence (Dev)
+
+- `flutter analyze`: clean. **360 tests pass**. New file: `test/stage2_test.dart` (19 tests):
+  - need read rules, and carry-over of every new field;
+  - stronger need on combine;
+  - due at the end of the period; year-only and opportunistic dates;
+  - overdue work in Needs attention;
+  - privacy stripping; export default; search default;
+  - shares and whole-cost links;
+  - 1,000 random allocations: the total never exceeds cost + 0.01;
+  - job total with a share at the cost's date;
+  - over-allocation report;
+  - purchases used by a job count as sorted;
+  - **the struts scenario** on a database: three currencies and dates, an alignment line, a labour line;
+  - cost fields untouched;
+  - two jobs sharing one cost, a third refused with nothing written;
+  - a job this device had not seen yet still counts through `alloc`;
+  - unlinking releases the cost.
+- **Emulator: 24 of 24 scenarios pass.** New scenario **ALLOC**: two devices create two new Work done records at the same moment, each taking 60 of the same 100 EUR cost. Exactly one passes, the other is refused with "40.00 left", one job is written, the amount is untouched and `allocRev` = 1. Run: `verification/stage2/emulator-run.jsonl`.
+- Screenshots (illustrative data) in project files `designs/stage2/`:
+  - 80: Home with Better to do;
+  - 81: the struts job with linked expenses and a share;
+  - 82: need and timing in the editor;
+  - 83: the Wishlist levels;
+  - 84: Search with finances hidden.
+
+## Owner UAT (V-28)
+
+1. **Need levels:** open a planned job, set Better to do, save. Check it under Better to do on Home and in the Wishlist. Old items show as before.
+2. **When:** give one item a month (e.g. April 2027) and one "When the chance comes". Nothing is overdue. An item due last month shows under Needs attention.
+3. **Struts:**
+   - Open the 1 Sep 2026 front strut Work done, or make it.
+   - ⋮ › Link expenses on each line and pick the purchases.
+   - Check the total, then open one purchase: it shows "Used in Work done".
+4. **Share:** link the same purchase to a second job and take part of it. A share larger than what is left is refused.
+5. **Record as a cost:** a line with an amount and no ledger record › ⋮ › Record as a cost. It appears in Costs once.
+6. **Privacy:**
+   - Search "Bilstein": no costs appear until you tap the lock.
+   - Knowledge export: the switch is off by default, and the README says so.

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../edit.dart' show carryOver;
 import '../format.dart';
+import '../hdate.dart';
 import '../models.dart';
 import '../packages.dart';
 import '../notebook_text.dart';
@@ -540,7 +541,8 @@ class WishTab extends StatelessWidget {
       hint: 'Search the wishlist',
       chips: [
         'Must do',
-        'Nice to have',
+        'Better to do',
+        'Wishlist',
         'Planned',
         'Done',
         'Dropped',
@@ -554,8 +556,9 @@ class WishTab extends StatelessWidget {
                 (chip == 'Merged') == w.merged &&
                 (flat || !childOfKnown(w, every)) &&
                 switch (chip) {
-                  'Must do' => w.status == 'Open' && w.must,
-                  'Nice to have' => w.status == 'Open' && !w.must,
+                  'Must do' => w.status == 'Open' && w.need == 'must',
+                  'Better to do' => w.status == 'Open' && w.need == 'better',
+                  'Wishlist' => w.status == 'Open' && w.need == 'wish',
                   'Planned' =>
                     w.status == 'Planned' || w.status == 'In progress',
                   'Done' => w.status == 'Done',
@@ -581,8 +584,9 @@ class WishTab extends StatelessWidget {
         ? WishPackageTile(car: car, w: w, kids: kids[w.id]!)
         : _WishTile(car: car, w: w);
     final open = all.where((w) => w.status == 'Open');
-    final must = open.where((w) => w.must).toList();
-    final nice = open.where((w) => !w.must).toList();
+    final must = open.where((w) => w.need == 'must').toList();
+    final better = open.where((w) => w.need == 'better').toList();
+    final nice = open.where((w) => w.need == 'wish').toList();
     final planned = all
         .where((w) => w.status == 'Planned' || w.status == 'In progress')
         .toList();
@@ -617,8 +621,13 @@ class WishTab extends StatelessWidget {
                 color: PL.red,
               ),
               Stat(
-                '${taskCount(every, (w) => w.status == 'Open' && !w.must)}',
-                'Nice to have',
+                '${taskCount(every, (w) => w.status == 'Open' && w.need == 'better')}',
+                'Better to do',
+                color: PL.yellow,
+              ),
+              Stat(
+                '${taskCount(every, (w) => w.status == 'Open' && w.need == 'wish')}',
+                'Wishlist',
                 color: PL.blue,
               ),
               Stat(
@@ -638,7 +647,9 @@ class WishTab extends StatelessWidget {
         ),
         if (must.isNotEmpty) const SectionTitle('Must do'),
         for (final w in must) tile(w),
-        if (nice.isNotEmpty) const SectionTitle('Nice to have'),
+        if (better.isNotEmpty) const SectionTitle('Better to do'),
+        for (final w in better) tile(w),
+        if (nice.isNotEmpty) const SectionTitle('Wishlist'),
         for (final w in nice) tile(w),
         if (planned.isNotEmpty) const SectionTitle('Planned work'),
         for (final w in planned) tile(w),
@@ -773,7 +784,11 @@ class _WishEditorState extends State<WishEditor> {
   late final why = TextEditingController(text: w?.why);
   late final parts = TextEditingController(text: w?.parts);
   late final note = TextEditingController(text: w?.note);
-  late bool must = w?.must ?? false;
+  late String need = w?.need ?? 'wish';
+  late String whenKind = w?.whenKind ?? '';
+  late final whenText = TextEditingController(text: w?.when);
+  late String due = w?.due ?? '';
+  late bool visit = w?.visit ?? false;
   late String status = w?.status ?? 'Open';
   late String budget = w?.budget ?? '';
   late String parent = w?.parent ?? '';
@@ -791,7 +806,14 @@ class _WishEditorState extends State<WishEditor> {
       widget.car.id,
       carryOver(w?.data, {
         'title': title.text,
-        'must': must,
+        // DB-1: `must` is written in step with `need`, so every count and
+        // rule that reads `must` stays right.
+        'need': need,
+        'must': need == 'must',
+        'whenKind': whenKind,
+        'when': whenText.text.trim(),
+        'due': due,
+        'visit': visit && parent.isEmpty,
         'why': why.text,
         'parts': parts.text,
         'note': note.text,
@@ -817,8 +839,64 @@ class _WishEditorState extends State<WishEditor> {
     parts.dispose();
     note.dispose();
     effort.dispose();
+    whenText.dispose();
     super.dispose();
   }
+
+  /// When (DB-3): optional kind, text and due date.
+  List<Widget> _timing(BuildContext context) => [
+    const SizedBox(height: 8),
+    const Text('When (optional)', style: TextStyle(color: PL.muted)),
+    const SizedBox(height: 6),
+    Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final e in whenKinds.entries)
+          ChoiceChip(
+            label: Text(e.value),
+            selected: whenKind == e.key,
+            onSelected: (on) => setState(() => whenKind = on ? e.key : ''),
+          ),
+      ],
+    ),
+    const SizedBox(height: 6),
+    Row(
+      children: [
+        Expanded(
+          child: TextField(
+            controller: whenText,
+            decoration: const InputDecoration(
+              labelText: 'In words, e.g. before the spring service',
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.event, size: 18),
+          label: Text(due.isEmpty ? 'Due date' : 'By ${fmtD(due)}'),
+          onPressed: () async {
+            final p = await pickHistDate(context, due);
+            if (p != null) setState(() => due = p);
+          },
+        ),
+        if (due.isNotEmpty)
+          IconButton(
+            tooltip: 'No due date',
+            icon: const Icon(Icons.close, size: 18),
+            onPressed: () => setState(() => due = ''),
+          ),
+      ],
+    ),
+    if (due.isNotEmpty && precisionOf(due) != DatePrecision.day)
+      const Padding(
+        padding: EdgeInsets.only(top: 4),
+        child: Text(
+          'A month or year counts as due at the end of that period.',
+          style: TextStyle(color: PL.muted, fontSize: 12),
+        ),
+      ),
+  ];
 
   /// A merged item: where it went, and undo.
   List<Widget> _mergedBanner(BuildContext context) {
@@ -1034,13 +1112,17 @@ class _WishEditorState extends State<WishEditor> {
           ..._packageTasks(context),
           ..._combinedFrom(context),
           tf(title, 'Job, part or upgrade', autofocus: w == null),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Must do'),
-            subtitle: const Text('Off: nice to have'),
-            value: must,
-            onChanged: (v) => setState(() => must = v),
+          const SizedBox(height: 8),
+          SegmentedButton<String>(
+            segments: [
+              for (final e in needLevels.entries)
+                ButtonSegment(value: e.key, label: Text(e.value)),
+            ],
+            selected: {need},
+            showSelectedIcon: false,
+            onSelectionChanged: (v) => setState(() => need = v.first),
           ),
+          ..._timing(context),
           tf(why, 'Why', lines: 3),
           tf(parts, 'Parts needed', lines: 3),
           tf(note, 'Note', lines: 4),
@@ -1075,6 +1157,17 @@ class _WishEditorState extends State<WishEditor> {
               ),
               value: project,
               onChanged: (v) => setState(() => project = v),
+            ),
+          if (parent.isEmpty && !(w?.merged ?? false) && !project)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Workshop visit'),
+              subtitle: const Text(
+                'A package of work done in one visit; put tasks in it with '
+                '"Part of a larger job"',
+              ),
+              value: visit,
+              onChanged: (v) => setState(() => visit = v),
             ),
           if (parent.isNotEmpty)
             tf(

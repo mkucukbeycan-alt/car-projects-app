@@ -1231,4 +1231,55 @@ final scenarios = <Scenario>[
       ];
     },
   ),
+  // ---------------- Stage 2, R3 (Gemini doc 34) ----------------
+  Scenario(
+    'ALLOC',
+    'two devices, two NEW Work done records, the same cost at the same time',
+    (e) async {
+      await e.root.collection('garage').doc('p').set({'name': '997'});
+      await e.root
+          .collection('garage')
+          .doc('p')
+          .collection('costs')
+          .doc('b')
+          .set({
+            'item': 'Bolts and nuts',
+            'tutar': 100.0,
+            'pb': 'EUR',
+            'tarih': '2026-08-21',
+          });
+      final a = await e.device(e.dbA), b = await e.device(e.dbB);
+      await e.until(() => a.costsOf('p').isNotEmpty, 'A sees the cost');
+      await e.until(() => b.costsOf('p').isNotEmpty, 'B sees the cost');
+      Map<String, dynamic> job(String t) => {
+        'tarih': '2026-09-01',
+        'title': t,
+        'lines': [
+          {
+            'item': 'Bolts',
+            'costIds': ['b'],
+            'shares': {'b': 60.0},
+          },
+        ],
+      };
+      // Both start before either has seen the other's job.
+      final ra = a.saveJobAllocated('p', job('Front struts'));
+      final rb = b.saveJobAllocated('p', job('Rear arms'));
+      final res = await Future.wait([ra, rb]);
+      await e.settle(800);
+      final jobs = await e.serverAll('users/${e.uid}/garage/p/jobs');
+      final c = await e.server('users/${e.uid}/garage/p/costs/b');
+      final oks = res.where((r) => r.ok).length;
+      check(oks == 1, 'exactly one allocation passes: $oks');
+      check(jobs.length == 1, 'one job written: ${jobs.length}');
+      check(c?['tutar'] == 100.0, 'cost amount untouched');
+      check((c?['alloc'] as List?)?.length == 1, 'alloc lists one job');
+      check(c?['allocRev'] == 1, 'counter 1: ${c?['allocRev']}');
+      b.dispose();
+      return [
+        'results ${[for (final r in res) r.ok ? 'ok' : r.message]}',
+        'alloc ${c?['alloc']} rev ${c?['allocRev']}',
+      ];
+    },
+  ),
 ];

@@ -362,6 +362,102 @@ extension ProtectedStore on Store {
     );
   }
 
+  /// A Work done record with its expenses (R3). When the save adds,
+  /// removes or changes the share of any linked cost, it runs as one
+  /// transaction that:
+  /// - reads each changed cost from the server (it must exist and not be
+  ///   being deleted); the cost document is the conflict point, so two
+  ///   devices allocating the same cost at once cannot both pass;
+  /// - reads every other Work done record that uses the cost (the cost's
+  ///   `alloc` list, plus those this device knows) and refuses when the
+  ///   shares would add up to more than the cost (one cent tolerance on the
+  ///   total);
+  /// - writes the job, and on each changed cost only `alloc` (which jobs
+  ///   use it) and `allocRev` (the counter). Amount, currency and date of a
+  ///   cost are never written.
+  /// Needs a connection, like every new link (strict offline rule).
+  /// Any other job save goes through [saveJobChecked].
+  Future<LinkSave> saveJobAllocated(
+    String car,
+    Map<String, dynamic> data, {
+    String? id,
+  }) async {
+    final ref = id == null ? jobsRef(car).doc() : jobsRef(car).doc(id);
+    final local = jobsOf(car).where((j) => j.id == id).firstOrNull;
+    final costs = {for (final c in costsOf(car)) c.id: c};
+    double whole(String cid) => (costs[cid]?.tutar ?? 0).toDouble();
+    final before = jobShares(local?.data, whole);
+    final after = jobShares(data, whole);
+    final changed = {
+      for (final k in {...before.keys, ...after.keys})
+        if (before[k] != after[k]) k,
+    };
+    if (changed.isEmpty) return saveJobChecked(car, data, id: id);
+    final carIds = [for (final c in cars) c.id];
+    final clean_ = clean(data);
+    final tx = db.runTransaction((t) async {
+      final cur = await t.get(ref);
+      final problems = await guardTargets(
+        t,
+        addedLinks('job', car, cur.data(), clean_, carIds: carIds),
+      );
+      if (problems.isNotEmpty) return problems;
+      // Against the job as stored on the server now (another device may
+      // have changed it since this device read it).
+      final was = jobShares(cur.data(), whole);
+      final touched = {
+        ...changed,
+        for (final k in {...was.keys, ...after.keys})
+          if (was[k] != after[k]) k,
+      };
+      final costSnaps = <String, DocumentSnapshot<Map<String, dynamic>>>{};
+      for (final cid in touched) {
+        costSnaps[cid] = await t.get(costsRef(car).doc(cid));
+      }
+      for (final cid in touched) {
+        final cs = costSnaps[cid]!;
+        final mine = after[cid] ?? 0;
+        if (!cs.exists) {
+          if (mine > 0) problems.add('a linked cost no longer exists');
+          continue;
+        }
+        if (mine <= 0) continue;
+        final amount = ((cs.data()!['tutar'] as num?) ?? 0).toDouble();
+        final users = <String>{
+          for (final x in (cs.data()!['alloc'] as List?) ?? const []) '$x',
+          for (final (j, _) in usesOf(cid, amount, jobsOf(car))) j.id,
+        }..remove(ref.id);
+        var others = 0.0;
+        for (final jid in users) {
+          final js = await t.get(jobsRef(car).doc(jid));
+          others += jobShare(js.data(), cid, amount);
+        }
+        if (!fits(amount, others, mine)) {
+          final name = '${cs.data()!['item'] ?? 'a cost'}';
+          problems.add(
+            '“$name” is already shared out to other Work done records '
+            '(${leftOf(amount, others).toStringAsFixed(2)} left of '
+            '${amount.toStringAsFixed(2)} ${cs.data()!['pb'] ?? ''})',
+          );
+        }
+      }
+      if (problems.isNotEmpty) return problems;
+      t.set(ref, clean_);
+      for (final cid in touched) {
+        if (!costSnaps[cid]!.exists) continue;
+        final using = (after[cid] ?? 0) > 0;
+        t.update(costsRef(car).doc(cid), {
+          'alloc': using
+              ? FieldValue.arrayUnion([ref.id])
+              : FieldValue.arrayRemove([ref.id]),
+          'allocRev': FieldValue.increment(1),
+        });
+      }
+      return const <String>[];
+    });
+    return _linkResult(ref.id, tx, 'Saving ${data['title'] ?? 'Work done'}');
+  }
+
   /// An inventory part from its page.
   Future<LinkSave> saveItemChecked(Map<String, dynamic> data, {String? id}) {
     final old = items.where((i) => i.id == id).firstOrNull;

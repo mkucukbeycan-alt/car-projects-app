@@ -202,6 +202,7 @@ const _mergeFields = [
     'title': title,
     'note': note,
     'must': keep.must || drop.must,
+    'need': strongerNeed(keep.need, drop.need),
     if (keep.budget.isEmpty && drop.budget.isNotEmpty) 'budget': drop.budget,
     if (keep.job.isEmpty && drop.job.isNotEmpty) 'job': drop.job,
     'also': also,
@@ -413,4 +414,10 @@ List<(String, double?)> parseMilestones(String text) {
     out.add((m.group(1)!.trim(), n));
   }
   return out;
+}
+
+/// The stronger of two necessity levels (DB-1): must > better > wish.
+String strongerNeed(String a, String b) {
+  const rank = {'must': 3, 'better': 2, 'wish': 1};
+  return (rank[a] ?? 1) >= (rank[b] ?? 1) ? a : b;
 }

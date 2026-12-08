@@ -398,17 +398,31 @@ class JobLine {
   final double? tutar;
   final String pb;
   final List<String> costIds; // ledger costs this line refers to
+
+  /// Part of a linked cost this line takes (R3): cost id -> amount in the
+  /// cost's own currency. A cost not listed is taken whole.
+  final Map<String, double> shares;
   JobLine(Map<String, dynamic> m)
     : item = _s(m['item']),
       tutar = _d(m['tutar']),
       pb = _s(m['pb']).isEmpty ? 'TL' : _s(m['pb']),
-      costIds = _l(m['costIds']);
+      costIds = _l(m['costIds']),
+      shares = {
+        if (m['shares'] is Map)
+          for (final e in (m['shares'] as Map).entries)
+            if (e.value is num) '${e.key}': (e.value as num).toDouble(),
+      };
 
   Map<String, dynamic> toMap() => {
     'item': item,
     'tutar': ?tutar,
     'pb': pb,
     if (costIds.isNotEmpty) 'costIds': costIds,
+    if (shares.isNotEmpty)
+      'shares': {
+        for (final e in shares.entries)
+          if (costIds.contains(e.key)) e.key: e.value,
+      },
   };
 }
 
@@ -964,6 +978,22 @@ const wishMerged = 'Merged';
 const wishActive = {'Open', 'Planned', 'In progress'};
 
 /// Something planned or wanted for the car: must-do jobs and nice-to-haves.
+/// Necessity levels (DB-1), stored key -> label.
+const needLevels = {
+  'must': 'Must do',
+  'better': 'Better to do',
+  'wish': 'Wishlist',
+};
+final needKeys = needLevels.keys.toSet();
+
+/// Kinds of timing (DB-3), stored key -> label.
+const whenKinds = {
+  'visit': 'Next workshop visit',
+  'season': 'A season',
+  'opportunistic': 'When the chance comes',
+  'date': 'By a date',
+};
+
 class WishItem {
   final String id;
   final Map<String, dynamic> data; // as stored
@@ -999,6 +1029,21 @@ class WishItem {
   /// Effort of a milestone in days (ADR-11); null = not estimated (1 day).
   final double? effort;
 
+  /// Necessity (DB-1): 'must', 'better' or 'wish'. Read from [must] when
+  /// not stored; every save writes `must` in step with it.
+  final String need;
+
+  /// Timing (DB-3): free text ("before the spring service"), its kind
+  /// (one of [whenKinds] or ''), and an optional due date in the
+  /// historical-date format (day, month or year).
+  final String when;
+  final String whenKind;
+  final String due;
+
+  /// A work package that is a workshop visit (DB-3).
+  final bool visit;
+
+  bool get better => need == 'better';
   bool get active => wishActive.contains(status);
   bool get merged => status == wishMerged;
 
@@ -1009,6 +1054,15 @@ class WishItem {
       distinct = _l(m['distinct']),
       project = m['project'] == true,
       effort = _d(m['effort']),
+      need = needKeys.contains(_s(m['need']))
+          ? _s(m['need'])
+          : (m['must'] == true ? 'must' : 'wish'),
+      when = _s(m['when']),
+      whenKind = whenKinds.containsKey(_s(m['whenKind']))
+          ? _s(m['whenKind'])
+          : '',
+      due = _s(m['due']),
+      visit = m['visit'] == true,
       job = _s(m['job']),
       reviewed = m['reviewed'] == true,
       title = _s(m['title']),

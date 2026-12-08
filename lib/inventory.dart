@@ -105,20 +105,29 @@ String shelfKindOf(String item) {
   return 'Consumable';
 }
 
-/// Purchases with no item linked and not marked as "not a part": what is
-/// left to sort. The car purchase itself never counts.
+/// Purchases with no item linked, not used by a Work done record and not
+/// marked as "not a part": what is left to sort. The car purchase itself
+/// never counts. A cost a Work done line links to is sorted (R3).
 List<(String, Cost)> unlinkedPurchases(
   Map<String, List<Cost>> costsByCar,
-  Iterable<Item> items,
-) {
+  Iterable<Item> items, {
+  Map<String, List<Job>> jobsByCar = const {},
+}) {
   final linked = itemsByPurchase(items);
+  final inJobs = <String>{
+    for (final MapEntry(key: car, value: jobs) in jobsByCar.entries)
+      for (final j in jobs)
+        for (final l in j.lines)
+          for (final id in l.costIds) purchaseKey(car, id),
+  };
   return [
     for (final MapEntry(key: car, value: costs) in costsByCar.entries)
       for (final c in costs)
         if (c.type != CostType.purchase &&
             c.inv.isEmpty && // 'none' = not a part, 'shelf' = shelf item
             c.tutar != null &&
-            !linked.containsKey(purchaseKey(car, c.id)))
+            !linked.containsKey(purchaseKey(car, c.id)) &&
+            !inJobs.contains(purchaseKey(car, c.id)))
           (car, c),
   ];
 }
