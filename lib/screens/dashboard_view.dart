@@ -58,7 +58,7 @@ class DashboardView extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 96),
       children: [
-        IdPanel(car: car),
+        IdPanel(car: car, compact: true, status: d.status),
         const SizedBox(height: 10),
         _Actions(car: car, actions: d.actions),
         const SizedBox(height: 10),

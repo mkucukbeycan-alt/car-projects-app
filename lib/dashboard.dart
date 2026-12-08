@@ -70,7 +70,11 @@ enum QuickAction { photo, note, question, workDone, document }
 class CarDashboard {
   final List<DashBlock> blocks;
   final List<QuickAction> actions;
-  const CarDashboard(this.blocks, this.actions);
+
+  /// The car's state in words: its condition and what is next, e.g.
+  /// "Under restoration · next: Ignition system" (no counts).
+  final String status;
+  const CarDashboard(this.blocks, this.actions, [this.status = '']);
   List<DashBlock> get left => [
     for (final b in blocks)
       if (!b.kind.right) b,
@@ -360,7 +364,26 @@ CarDashboard dashboardFor({
           QuickAction.note,
           QuickAction.document,
         ];
-  return CarDashboard(blocks, actions);
+  final next = project != null
+      ? (blocks
+                .firstWhere((b) => b.kind == BlockKind.project)
+                .lines
+                .firstOrNull
+                ?.title ??
+            '')
+      : must.firstOrNull?.title ?? '';
+  final focus = next.isNotEmpty
+      ? 'next: $next'
+      : soon.isNotEmpty
+      ? _renewal(soon.first, today)
+      : inv.isNotEmpty
+      ? '${inv.length} open ${inv.length == 1 ? 'question' : 'questions'}'
+      : '';
+  final status = [
+    if (car.condition.isNotEmpty) car.condition,
+    if (focus.isNotEmpty) focus,
+  ].join(' · ');
+  return CarDashboard(blocks, actions, status);
 }
 
 /// The newest paper of each kind that has a renewal date, soonest first.
@@ -373,6 +396,15 @@ List<CarDoc> _newestDue(List<CarDoc> docs) {
   }
   return newest.values.where((d) => d.daysLeft(DateTime(2000)) != null).toList()
     ..sort((a, b) => a.due.compareTo(b.due));
+}
+
+/// "Kasko renews in 22 days", "Muayene ran out 3 days ago".
+String _renewal(CarDoc d, DateTime today) {
+  final n = d.daysLeft(today) ?? 0;
+  final name = d.title.isEmpty ? d.kind : d.title;
+  if (n < 0) return '$name ran out ${-n} day${n == -1 ? '' : 's'} ago';
+  if (n == 0) return '$name runs out today';
+  return '$name renews in $n day${n == 1 ? '' : 's'}';
 }
 
 String _dueWords(CarDoc d, DateTime today) {

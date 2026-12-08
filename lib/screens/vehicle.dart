@@ -193,7 +193,9 @@ class _VehiclePageState extends State<VehiclePage> {
   /// The add button of the section (Documents and Finances have their own).
   Widget? _fab(BuildContext context, Car car) {
     final (String, IconData, VoidCallback)? f = switch (section) {
-      VSection.home || VSection.photos => (
+      // Home has Photo among its quick actions: no second photo button
+      // over the blocks (board, stage 1).
+      VSection.photos => (
         'Take photo',
         Icons.photo_camera,
         () => quickPhoto(context, car),
@@ -225,7 +227,10 @@ class _VehiclePageState extends State<VehiclePage> {
         Icons.add,
         () => openPage(context, BuildItemPage(car: car)),
       ),
-      VSection.knowledge || VSection.documents || VSection.finances => null,
+      VSection.home ||
+      VSection.knowledge ||
+      VSection.documents ||
+      VSection.finances => null,
     };
     if (f == null) return null;
     final (label, icon, go) = f;

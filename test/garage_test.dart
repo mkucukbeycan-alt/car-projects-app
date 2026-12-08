@@ -101,8 +101,8 @@ Future<void> _show(WidgetTester t, Store st, Widget page) async {
 }
 
 /// A 412 × 900 phone (MediaQuery size, which picks phone or wide layout).
-void _phone(WidgetTester t) {
-  t.view.physicalSize = const Size(1236, 2700);
+void _phone(WidgetTester t, {double h = 900}) {
+  t.view.physicalSize = Size(1236, h * 3);
   t.view.devicePixelRatio = 3;
   addTearDown(t.view.reset);
 }
@@ -228,9 +228,8 @@ void main() {
     t,
   ) async {
     final st = _store();
+    _phone(t, h: 2400);
     await _show(t, st, const DossierPage(carId: 'c1')); // old entry point
-    await t.binding.setSurfaceSize(const Size(420, 2400));
-    await t.pump();
     expect(t.takeException(), isNull);
     expect(find.byType(VehiclePage), findsOneWidget);
     expect(find.text('RWD · Modified from 4WD'), findsOneWidget);
