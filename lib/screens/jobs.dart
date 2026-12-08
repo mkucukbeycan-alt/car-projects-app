@@ -17,7 +17,12 @@ import '../shelf.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'inventory.dart'
-    show AddNew, pickBuildPosition, pickPartGroupOrName, pickPositionOrName;
+    show
+        AddNew,
+        TakeOff,
+        pickBuildPosition,
+        pickPartGroupOrName,
+        pickPositionOrName;
 
 /// A job's total in the car's currency: linked costs at their own dates,
 /// other lines at the job's date.
@@ -545,16 +550,25 @@ class _JobEditorState extends State<JobEditor> {
   Future<void> _addRemoved(BuildContext context, Store st) async {
     // Search the build sheet first; the last line adds a part that is not
     // on it (strut mounts, dust covers: UAT V-29).
-    final got = await pickPositionOrName(context, st, widget.car);
+    // Parts fitted on this same Work done are the new ones, never what
+    // came off (UAT V-29: the strut position held the new mount kit).
+    final fittedHere = {
+      for (final p in parts)
+        if (p['act'] == 'fitted') '${p['item'] ?? ''}',
+    };
+    final got = await pickPositionOrName(
+      context,
+      st,
+      widget.car,
+      exclude: fittedHere,
+    );
     if (got == null || !context.mounted) return;
-    final pos = got is BuildItem ? got : null;
-    final name = pos?.name ?? (got as AddNew).name;
-    // The piece recorded at that position, if any; else a record is made
-    // on save (no purchase, no price) unless it is thrown away.
-    final on = [
-      for (final id in pos?.items ?? const <String>[])
-        if (st.item(id)?.fitted ?? false) id,
-    ];
+    final pick = got is TakeOff ? got : null;
+    final pos = pick?.pos;
+    final name = pick?.item?.name ?? pos?.name ?? (got as AddNew).name;
+    // The recorded piece, if one was picked; else a record is made on
+    // save (no purchase, no price) unless it is thrown away.
+    final on = [if (pick?.item case final i?) i.id];
     final fate = await showDialog<String>(
       context: context,
       builder: (d) => SimpleDialog(
@@ -576,7 +590,7 @@ class _JobEditorState extends State<JobEditor> {
           'e': nextPartKey([for (final p in parts) JobPart(p)]),
           'act': 'removed',
           if (pos != null) 'slot': pos.id,
-          if (pos == null) 'note': name,
+          if (pos == null && on.isEmpty) 'note': name,
           'fate': fate,
           if (on.isNotEmpty) 'item': on.first,
         },
