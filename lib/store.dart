@@ -1048,7 +1048,7 @@ class Store extends ChangeNotifier {
     final urls = <String>{};
     void urlsOf(Map<String, dynamic>? m) {
       if (m == null) return;
-      for (final k in ['photo', 'thumb', 'bay', 'url']) {
+      for (final k in ['photo', 'thumb', 'bay', 'url', 'orig', 'origThumb']) {
         if (m[k] is String) urls.add(m[k] as String);
       }
       if (m['specSheets'] is List) {
@@ -1101,7 +1101,7 @@ class Store extends ChangeNotifier {
       refs[r.path] = r;
     }
     for (final x in photosOf(id)) {
-      urls.addAll([x.url, x.thumb]);
+      urls.addAll([x.url, x.thumb, x.orig, x.origThumb]);
     }
     for (final x in carDocsOf(id)) {
       urls.addAll([x.url, x.thumb]);
@@ -1271,7 +1271,14 @@ class Store extends ChangeNotifier {
     if (cs.docs.any((d) => d.id == except)) throw _StillThere();
     final urls = <Object?>[];
     void add(Map<String, dynamic> m) {
-      urls.addAll([m['photo'], m['thumb'], m['bay'], m['url']]);
+      urls.addAll([
+        m['photo'],
+        m['thumb'],
+        m['bay'],
+        m['url'],
+        m['orig'],
+        m['origThumb'],
+      ]);
       if (m['specSheets'] is List) {
         for (final x in m['specSheets'] as List) {
           if (x is Map) urls.addAll([x['url'], x['thumb']]);
@@ -1308,7 +1315,7 @@ class Store extends ChangeNotifier {
         ],
       for (final e in photos.entries)
         if (e.key != except)
-          for (final x in e.value) ...[x.url, x.thumb],
+          for (final x in e.value) ...[x.url, x.thumb, x.orig, x.origThumb],
       for (final e in docs.entries)
         if (e.key != except)
           for (final x in e.value) ...[x.url, x.thumb],

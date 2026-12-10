@@ -22,6 +22,7 @@ import '../widgets.dart';
 import 'notebook.dart' show PasteRecordPage;
 import 'inventory.dart' show ItemTile;
 import 'part_record.dart';
+import 'car_photos.dart';
 
 Color confidenceColor(String c) => switch (c) {
   'Confirmed' => PL.green,
@@ -1083,10 +1084,10 @@ class _BuildItemPageState extends State<BuildItemPage> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final p in ph)
+              for (final (i, p) in ph.indexed)
                 PhotoTile(
                   p,
-                  onTap: () => openPage(context, PhotoPage(car: car, photo: p)),
+                  onTap: () => openCarPhotos(context, car, ph, index: i),
                 ),
               InkWell(
                 onTap: () async {
@@ -1273,7 +1274,7 @@ class PhotoInbox extends StatelessWidget {
               mainAxisSpacing: 8,
               crossAxisSpacing: 8,
               children: [
-                for (final p in list)
+                for (final (n, p) in list.indexed)
                   Stack(
                     children: [
                       PhotoTile(
@@ -1281,7 +1282,7 @@ class PhotoInbox extends StatelessWidget {
                         size: 130,
                         onTap: () {
                           if (tagFor == null) {
-                            openPage(context, PhotoPage(car: car, photo: p));
+                            openCarPhotos(context, car, list, index: n);
                           } else {
                             _toggle(st, car, p, tagFor!);
                           }
@@ -1426,6 +1427,9 @@ class _PhotoPageState extends State<PhotoPage> {
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final p = widget.photo;
+    // The picture as it is now: cropped or turned since this page opened.
+    final now =
+        st.photosOf(widget.car.id).where((x) => x.id == p.id).firstOrNull ?? p;
     final build = st.buildOf(widget.car.id);
     return Scaffold(
       appBar: AppBar(
@@ -1435,6 +1439,17 @@ class _PhotoPageState extends State<PhotoPage> {
               : 'Uploaded ${fmtD(p.tarih)}',
         ),
         actions: [
+          IconButton(
+            tooltip: 'Crop and rotate',
+            icon: const Icon(Icons.crop_rotate),
+            onPressed: () => editCarPhoto(context, st, widget.car, now),
+          ),
+          if (now.edited)
+            IconButton(
+              tooltip: 'Undo crop and rotate',
+              icon: const Icon(Icons.undo),
+              onPressed: () => undoPhotoEdit(context, st, widget.car, now),
+            ),
           IconButton(
             tooltip: 'Delete photo',
             icon: const Icon(Icons.delete_outline),
@@ -1453,10 +1468,11 @@ class _PhotoPageState extends State<PhotoPage> {
           Tooltip(
             message: 'Full screen',
             child: GestureDetector(
-              onTap: () => showPhotoFull(context, p.url, fmtD(p.tarih)),
+              onTap: () =>
+                  openCarPhotos(context, widget.car, [now], details: false),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 520),
-                child: NetPhoto(imageUrl: p.url, fit: BoxFit.contain),
+                child: NetPhoto(imageUrl: now.url, fit: BoxFit.contain),
               ),
             ),
           ),

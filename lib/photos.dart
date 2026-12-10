@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'net_photo.dart';
+import 'photo_editor.dart';
 import 'theme.dart';
 
 (Uint8List, Uint8List) _resize(Uint8List bytes) {
@@ -37,10 +38,12 @@ import 'theme.dart';
   );
 }
 
-/// Asks camera or gallery and returns the picture's bytes, or null.
+/// Asks camera or gallery, offers crop and rotate, and returns the
+/// picture's bytes, or null.
 Future<Uint8List?> pickPhoto(
   BuildContext context, {
   bool camera = false,
+  bool edit = true, // open crop and rotate before returning
 }) async {
   final src = kIsWeb
       ? ImageSource.gallery
@@ -70,7 +73,12 @@ Future<Uint8List?> pickPhoto(
         );
   if (src == null) return null;
   final f = await ImagePicker().pickImage(source: src);
-  return f?.readAsBytes();
+  if (f == null) return null;
+  final bytes = await f.readAsBytes();
+  if (!edit || !context.mounted) return bytes;
+  // Crop and rotate before it is saved (owner 2026-12-10). "Use photo"
+  // with no change keeps the picture exactly as it came.
+  return editPhoto(context, bytes, done: 'Use photo');
 }
 
 /// Uploads a car photo; returns (picture URL, thumbnail URL).
