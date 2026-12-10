@@ -11,6 +11,7 @@ import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'build_sheet.dart';
+import 'car_photos.dart';
 
 /// Work and changes that name this part: the automatic history, notes and
 /// jobs, newest first. Costs are left out.
@@ -308,11 +309,11 @@ class PartRecordPage extends StatelessWidget {
             mainAxisSpacing: 8,
             crossAxisSpacing: 8,
             children: [
-              for (final p in ph)
+              for (final (i, p) in ph.indexed)
                 PhotoTile(
                   p,
                   size: 180,
-                  onTap: () => openPage(context, PhotoPage(car: car, photo: p)),
+                  onTap: () => openCarPhotos(context, car, ph, index: i),
                 ),
             ],
           );

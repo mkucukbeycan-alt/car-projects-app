@@ -1077,7 +1077,14 @@ class CarPhoto {
       also = alsoSystems(m['also'], systemName(_s(m['system']))),
       partNo = _s(m['partNo']),
       note = _s(m['note']),
-      leaveOut = m['leaveOut'] == true;
+      leaveOut = m['leaveOut'] == true,
+      orig = _s(m['orig']),
+      origThumb = _s(m['origThumb']);
+
+  /// The picture as first uploaded, kept when it was cropped or turned
+  /// (owner 2026-12-10), so the edit can be undone. '' when never edited.
+  final String orig, origThumb;
+  bool get edited => orig.isNotEmpty;
 
   /// UX-02: the owner chose to keep this photo out of presentation mode
   /// (for example a plate or a face in the picture). Shown everywhere else.

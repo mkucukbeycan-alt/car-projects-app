@@ -5,6 +5,8 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
+import 'photo_viewer.dart';
+
 class NetPhoto extends StatelessWidget {
   final String imageUrl;
   final BoxFit? fit;
@@ -58,17 +60,4 @@ class NetPhoto extends StatelessWidget {
 
 /// A photo on a black page, pinch or scroll to zoom; never cropped.
 void showPhotoFull(BuildContext context, String url, String title) =>
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => Scaffold(
-          backgroundColor: Colors.black,
-          appBar: AppBar(backgroundColor: Colors.black, title: Text(title)),
-          body: InteractiveViewer(
-            maxScale: 8,
-            child: Center(
-              child: NetPhoto(imageUrl: url, fit: BoxFit.contain),
-            ),
-          ),
-        ),
-      ),
-    );
+    showPhotosFull(context, [ViewerPhoto(url, title)]);

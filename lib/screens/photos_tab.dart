@@ -9,6 +9,7 @@ import '../systems.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'build_sheet.dart';
+import 'car_photos.dart';
 
 /// What a quick photo can be evidence of.
 const quickRoles = [
@@ -331,8 +332,17 @@ class _PhotosTabState extends State<PhotosTab> {
                 builder: (context, b) => PhotoTile(
                   e.value[i],
                   size: b.maxWidth,
-                  onTap: () =>
-                      openPage(context, PhotoPage(car: car, photo: e.value[i])),
+                  // Full screen, to swipe through every photo shown here
+                  // in this order (owner 2026-12-10).
+                  onTap: () {
+                    final flat = [for (final l in byMonth.values) ...l];
+                    openCarPhotos(
+                      context,
+                      car,
+                      flat,
+                      index: flat.indexOf(e.value[i]),
+                    );
+                  },
                 ),
               ),
             ),
