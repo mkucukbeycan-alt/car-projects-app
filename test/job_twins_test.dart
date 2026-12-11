@@ -92,7 +92,7 @@ void main() {
   });
 
   test('not offered: far apart, worked on in the app, marked not the same', () {
-    expect(jobTwins([cila, pasted('p', '2026-09-10', 'Wax')]), isEmpty);
+    expect(jobTwins([cila, pasted('p', '2026-09-12', 'Wax')]), isEmpty);
     expect(jobTwins([cila, pasted('p', '2026-09', 'Wax')]), isEmpty);
     final withLines = Job('p', {
       ...wax.data,
@@ -113,6 +113,86 @@ void main() {
     // Two Excel jobs or two pasted ones are never a pair.
     expect(jobTwins([cila, xl('y', '2026-09-08', 'Other')]), isEmpty);
     expect(jobTwins([wax, pasted('q', '2026-09-08', 'Other')]), isEmpty);
+  });
+
+  test('v0.29.4: up to 3 days, or further with shared words', () {
+    expect(jobTwins([cila, pasted('p', '2026-09-11', 'Wax')]), hasLength(1));
+    // 20 days apart, two shared words with the Excel lines.
+    expect(
+      jobTwins([cila, pasted('p', '2026-09-28', 'Super Resin polish')]),
+      hasLength(1),
+    );
+    // Month-only date, same month, shared words.
+    expect(
+      jobTwins([cila, pasted('p', '2026-09', 'Super Resin polish')]),
+      hasLength(1),
+    );
+    // Over a month: not offered even with shared words.
+    expect(
+      jobTwins([cila, pasted('p', '2026-11-20', 'Super Resin polish')]),
+      isEmpty,
+    );
+  });
+
+  test('v0.29.4: a job typed in the app without costs is offered too', () {
+    final typed = Job('t', {
+      'tarih': '2026-09-08',
+      'title': 'Waxed the car',
+      'type': 'restoration',
+    });
+    expect(jobTwins([cila, typed]).single.excel.single.id, 'x46');
+    // A job with lines but not from Excel is a counterpart.
+    final withLines = Job('l', {
+      'tarih': '2026-09-08',
+      'title': 'Cila',
+      'type': 'restoration',
+      'lines': [
+        {'item': 'pad', 'tutar': 5},
+      ],
+    });
+    expect(jobTwins([withLines, typed]).single.excel.single.id, 'l');
+  });
+
+  test(
+    'v0.29.4: two jobs without costs with the same words: later is copy',
+    () {
+      final a = pasted(
+        'a',
+        '2026-09-07',
+        'Fabric top treated',
+        more: {'ord': 1, 'from': 'ChatGPT'},
+      );
+      final b = pasted(
+        'b',
+        '2026-09-07',
+        'Convertible fabric top treated with 303',
+        more: {'ord': 2, 'from': 'Gemini'},
+      );
+      final t = jobTwins([a, b]).single;
+      expect(t.pasted.id, 'b');
+      expect(t.excel.single.id, 'a');
+      // Different words, same day: not offered.
+      expect(
+        jobTwins([
+          a,
+          pasted('c', '2026-09-07', 'Oil change', more: {'ord': 3}),
+        ]),
+        isEmpty,
+      );
+    },
+  );
+
+  test('mergeTargets: only for jobs without costs, closest day first', () {
+    expect(mergeTargets(cila, [cila, tente, wax]), isEmpty);
+    expect(
+      mergeTargets(wax, [
+        tente,
+        wax,
+        cila,
+        xl('far', '2025-01-01', 'Far'),
+      ]).map((j) => j.id),
+      ['x46', 'x42', 'far'],
+    );
   });
 
   test('merge keeps the pasted wording and the whole pasted record', () {

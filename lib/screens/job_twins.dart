@@ -1,4 +1,4 @@
-// Same job twice? (v0.29.2): each Work done record pasted from an AI chat
+// Same job twice? (v0.29.2, widened in v0.29.4): each Work done record pasted from an AI chat
 // record next to the Excel job of that day, or one day either side. You
 // confirm each pair: Merge keeps the pasted wording in the Excel job's
 // note (and the whole pasted record in it), moves its links and removes
@@ -45,15 +45,17 @@ class _JobTwinsPageState extends State<JobTwinsPage> {
         padding: const EdgeInsets.all(12),
         children: [
           const Text(
-            'Each pair is a job pasted from an AI chat record and the job '
-            'from your Excel on the same day (or a day apart). Merge keeps '
-            'the pasted wording in the Excel job\'s note and removes the '
-            'pasted copy. Costs, lines and photos of the Excel job are not '
-            'touched.',
+            'Each pair is a job with no costs or parts (often pasted from '
+            'an AI chat record) and a job that may be the same work, a few '
+            'days apart or with the same words. Merge keeps the first '
+            'one\'s wording in the second one\'s note and removes the first. '
+            'Costs, lines and photos of the kept job are not touched. Any '
+            'pair missed here: open the job without costs and use Merge '
+            'into another job.',
             style: TextStyle(color: PL.muted, fontSize: 12),
           ),
           if (twins.isEmpty)
-            const Empty('No pasted job sits next to an Excel job.'),
+            const Empty('No job looks like a copy of another.'),
           for (final t in twins) _pair(context, st, t),
         ],
       ),
@@ -104,7 +106,9 @@ class _JobTwinsPageState extends State<JobTwinsPage> {
                 ],
                 onChanged: (v) => setState(() => pick[p.id] = v ?? e.id),
               ),
-            side('From Excel', e, [for (final l in e.lines) '• ${l.item}']),
+            side(isExcelJob(e) ? 'From Excel' : 'Kept', e, [
+              for (final l in e.lines) '• ${l.item}',
+            ]),
             const SizedBox(height: 10),
             Wrap(
               spacing: 8,
@@ -114,19 +118,9 @@ class _JobTwinsPageState extends State<JobTwinsPage> {
                   onPressed: busy
                       ? null
                       : () async {
-                          if (!await confirm(
-                            context,
-                            'Merge “${p.title}” into “${e.title}”?',
-                            'The pasted wording goes into the note of '
-                                '“${e.title}”, and the pasted job is '
-                                'removed from Work done.',
-                            ok: 'Merge',
-                          )) {
-                            return;
-                          }
                           setState(() => busy = true);
-                          final s = await st.mergeJobTwin(widget.car.id, p, e);
-                          if (mounted) _result(s, 'Merging ${p.title}');
+                          await mergeJobFlow(context, widget.car, p, e);
+                          if (mounted) setState(() => busy = false);
                         },
                   child: const Text('Merge'),
                 ),
@@ -147,4 +141,78 @@ class _JobTwinsPageState extends State<JobTwinsPage> {
       ),
     );
   }
+}
+
+/// Asks, then merges [from] into [into] (Store.mergeJobTwin). True when
+/// merged.
+Future<bool> mergeJobFlow(
+  BuildContext context,
+  Car car,
+  Job from,
+  Job into,
+) async {
+  if (!await confirm(
+    context,
+    'Merge “${from.title}” into “${into.title}”?',
+    'The wording of “${from.title}” goes into the note of '
+        '“${into.title}”, and “${from.title}” is removed from Work done. '
+        'Costs and lines of “${into.title}” are not touched.',
+    ok: 'Merge',
+  )) {
+    return false;
+  }
+  if (!context.mounted) return false;
+  final s = await StoreScope.of(context).mergeJobTwin(car.id, from, into);
+  if (context.mounted) {
+    snack(context, switch (s) {
+      SyncState.failed => 'Merging ${from.title} was not saved.',
+      SyncState.pending => 'Merged on this device, syncs when online.',
+      SyncState.confirmed => 'Merged into ${into.title}.',
+    });
+  }
+  return s != SyncState.failed;
+}
+
+/// Pick the job [from] is a copy of, by hand (v0.29.4), then merge.
+Future<bool> pickAndMergeJob(BuildContext context, Car car, Job from) async {
+  final st = StoreScope.of(context);
+  final targets = mergeTargets(from, st.jobsOf(car.id));
+  final into = await showModalBottomSheet<Job>(
+    context: context,
+    isScrollControlled: true,
+    builder: (s) => SafeArea(
+      child: SizedBox(
+        height: MediaQuery.of(s).size.height * .7,
+        child: Column(
+          children: [
+            const ListTile(
+              title: Text('Merge into which job?'),
+              subtitle: Text('Closest day first'),
+            ),
+            Expanded(
+              child: ListView(
+                children: [
+                  for (final e in targets)
+                    ListTile(
+                      dense: true,
+                      title: Text(e.title.isEmpty ? '(no title)' : e.title),
+                      subtitle: Text(
+                        [
+                          e.tarih.isEmpty ? 'Date not known' : fmtD(e.tarih),
+                          if (isExcelJob(e)) 'Excel',
+                          if (e.lines.isNotEmpty) '${e.lines.length} lines',
+                        ].join(' · '),
+                      ),
+                      onTap: () => Navigator.pop(s, e),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (into == null || !context.mounted) return false;
+  return mergeJobFlow(context, car, from, into);
 }
