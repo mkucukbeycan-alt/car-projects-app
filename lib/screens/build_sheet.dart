@@ -1575,6 +1575,10 @@ class _PhotoPageState extends State<PhotoPage> {
                     context,
                     taken,
                     title: 'When was it taken?',
+                    auto: (
+                      'Read from the photo file',
+                      () => readTakenDate(context, now),
+                    ),
                   );
                   if (d != null) setState(() => takenSet = d);
                 },

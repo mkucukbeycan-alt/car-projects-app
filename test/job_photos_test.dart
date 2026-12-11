@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:carprojects/screens/build_sheet.dart' show PhotoPage;
 import 'package:carprojects/screens/jobs.dart' show JobEditor;
 import 'package:carprojects/store.dart';
+import 'package:carprojects/widgets.dart' show pickHistDate;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -237,5 +238,32 @@ void main() {
     await t.tap(find.byKey(const ValueKey('photo-page-save')));
     await t.runAsync(settleDown);
     expect(st.photosOf('p').single.taken, '2026-10-07');
+  });
+
+  testWidgets('When was it taken? offers reading the date from the file', (
+    t,
+  ) async {
+    String? got = 'none';
+    await t.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (c) => TextButton(
+            onPressed: () async => got = await pickHistDate(
+              c,
+              '',
+              title: 'When was it taken?',
+              auto: ('Read from the photo file', () async => '2026-10-07'),
+            ),
+            child: const Text('go'),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('go'));
+    await t.pumpAndSettle();
+    expect(find.text('Read from the photo file'), findsOneWidget);
+    await t.tap(find.text('Read from the photo file'));
+    await t.pumpAndSettle();
+    expect(got, '2026-10-07');
   });
 }
