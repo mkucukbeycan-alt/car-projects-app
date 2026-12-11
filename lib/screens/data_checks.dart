@@ -3,12 +3,14 @@
 // without your tap, and each run can be undone.
 import 'package:material_ui/material_ui.dart';
 
+import '../duplicates.dart';
 import '../integrity.dart';
 import '../reimport.dart';
 import '../store.dart';
 import '../sync.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'job_twins.dart';
 import 'knowledge_export.dart';
 import 'own_rates.dart';
 import 'reconcile.dart';
@@ -153,6 +155,25 @@ class _DataChecksPageState extends State<DataChecksPage> {
                 subtitle: Text('${carName(b.carId)} · missing ${b.link}'),
               ),
           ],
+          const SectionTitle('Same job twice?'),
+          const Text(
+            'Work done pasted from an AI chat record next to the Excel job '
+            'of that day. You confirm each pair before anything changes.',
+            style: TextStyle(color: PL.muted, fontSize: 12),
+          ),
+          for (final c in st.cars)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.content_copy),
+              title: Text(c.title),
+              subtitle: Text(switch (jobTwins(st.jobsOf(c.id)).length) {
+                0 => 'None found',
+                1 => '1 pair to check',
+                final n => '$n pairs to check',
+              }),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => openPage(context, JobTwinsPage(car: c)),
+            ),
           const SectionTitle('Documents into the library'),
           const Text(
             'Copies each car\'s own documents into the garage library, so '

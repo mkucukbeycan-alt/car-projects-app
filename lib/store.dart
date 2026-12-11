@@ -36,6 +36,7 @@ import 'packages.dart';
 import 'changes.dart';
 import 'build.dart' show forSaving;
 import 'record.dart';
+import 'duplicates.dart';
 import 'reimport.dart';
 import 'protect.dart';
 import 'allocation.dart';
@@ -694,6 +695,55 @@ class Store extends ChangeNotifier {
   /// Keeps [w] in the wishlist as it is; it leaves the review list.
   void keepWish(String car, WishItem w) =>
       wishRef(car).doc(w.id).update({'reviewed': true}).catchError(_onError);
+
+  /// Merges pasted job [pasted] into Excel job [excel] of [car] (same job
+  /// twice, owner confirmed): its wording and whole record go into the
+  /// Excel job ([mergeTwinUpdate]), whatever pointed at it (wishlist,
+  /// library, maintenance ticks) points at the Excel job, and the pasted
+  /// copy is removed. One batch.
+  Future<SyncState> mergeJobTwin(String car, Job pasted, Job excel) {
+    final to = excel.id, from = pasted.id;
+    final s = _commit([
+      (b) => b.update(jobsRef(car).doc(to), mergeTwinUpdate(excel, pasted)),
+      for (final w in wishOf(car))
+        if (w.job == from) (b) => b.update(wishRef(car).doc(w.id), {'job': to}),
+      for (final l in library)
+        if (l.jobs.contains(from) && (l.cars.isEmpty || l.cars.contains(car)))
+          (b) => b.update(libraryRef.doc(l.id), {
+            'jobs': [
+              for (final j in l.jobs)
+                if (j != from) j,
+              if (!l.jobs.contains(to)) to,
+            ],
+          }),
+      for (final m in maintOf(car))
+        if (m.doneMoved.any((x) => x.endsWith('→$from')))
+          (b) => b.update(maintRef(car).doc(m.id), {
+            'doneMoved': [
+              for (final x in m.doneMoved)
+                x.endsWith('→$from')
+                    ? '${x.substring(0, x.length - from.length)}$to'
+                    : x,
+            ],
+          }),
+      (b) => b.delete(jobsRef(car).doc(from)),
+    ], what: 'Merging ${pasted.title}');
+    logChange(
+      car,
+      'Work done: “${pasted.title}” merged into “${excel.title}” '
+      '(same job twice)',
+      group: 'Jobs',
+    );
+    return s;
+  }
+
+  /// Marks [pasted] as not the same job as [excel]: the pair is no longer
+  /// offered.
+  Future<SyncState> notJobTwin(String car, Job pasted, Job excel) => _commit([
+    (b) => b.update(jobsRef(car).doc(pasted.id), {
+      'notSame': FieldValue.arrayUnion([excel.id]),
+    }),
+  ], what: 'Saving ${pasted.title}');
 
   /// Turns legacy done entry [entry] of [m] into Work done: links it to
   /// [link] when given, otherwise makes a new record. The entry is kept in

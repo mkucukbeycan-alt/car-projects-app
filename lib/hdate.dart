@@ -60,6 +60,15 @@ String parseHistDate(String s) {
   return '';
 }
 
+/// Days between two exact days (yyyy-mm-dd), or null when either is not
+/// an exact day.
+int? dayGap(String a, String b) {
+  final x = a.length == 10 ? DateTime.tryParse(a) : null;
+  final y = b.length == 10 ? DateTime.tryParse(b) : null;
+  if (x == null || y == null) return null;
+  return x.difference(y).inDays.abs();
+}
+
 String _pad2(String s) => s.padLeft(2, '0');
 
 /// Adds [years] keeping the precision: a date known only as 2025 plus one

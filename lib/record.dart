@@ -294,8 +294,8 @@ Map<String, dynamic>? _question(String line, String group) {
 
 /// Leaves out what the car already has: the same note, wish, job title on
 /// the same date, or part. Jobs dated on a day that already has a job from
-/// the workbook are left out too: the workbook is the record of what was
-/// bought and done.
+/// the workbook, or a day either side of it (v0.28.4), are left out too:
+/// the workbook is the record of what was bought and done.
 RecordImport withoutKnown(
   RecordImport r, {
   required Iterable<(String, String)> notes, // (kind, title)
@@ -331,7 +331,7 @@ RecordImport withoutKnown(
     jobs: [
       for (final x in r.jobs)
         if (!j.contains('${x['tarih']}|${k(x['title'])}') &&
-            !xlsxDays.contains(x['tarih']))
+            !xlsxDays.any((d) => (dayGap(d, '${x['tarih']}') ?? 2) <= 1))
           x,
     ],
     spares: [

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../allocation.dart';
 import '../calc.dart';
+import '../duplicates.dart';
 import '../edit.dart';
 import '../format.dart';
 import '../hdate.dart';
@@ -17,6 +18,7 @@ import '../store.dart';
 import '../shelf.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'job_twins.dart';
 import 'inventory.dart' show AddNew, TakeOff, pickPartGroupOrName, pickPartOff;
 import '../location.dart' show locText;
 import 'location_picker.dart';
@@ -71,9 +73,28 @@ class JobsTab extends StatelessWidget {
                 ]))
               j,
         ];
+        final twins = q.isEmpty ? jobTwins(all).length : 0;
         return ListView(
           padding: const EdgeInsets.only(bottom: 96),
           children: [
+            if (twins > 0)
+              Card(
+                margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                child: ListTile(
+                  leading: const Icon(Icons.content_copy, color: PL.orange),
+                  title: Text(
+                    twins == 1
+                        ? '1 job may be listed twice'
+                        : '$twins jobs may be listed twice',
+                  ),
+                  subtitle: const Text(
+                    'Pasted from a chat record next to your Excel job. '
+                    'Check and merge.',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => openPage(context, JobTwinsPage(car: car)),
+                ),
+              ),
             for (final j in jobs)
               Card(
                 margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),

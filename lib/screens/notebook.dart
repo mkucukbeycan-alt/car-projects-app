@@ -1775,7 +1775,7 @@ class _PasteRecordPageState extends State<PasteRecordPage> {
               'Work done',
               rec.jobs.length,
               raw.jobs.length,
-              'jobs on a day the Excel already covers are left out',
+              'jobs on or a day next to an Excel job are left out',
             ),
             row(
               'spares',
