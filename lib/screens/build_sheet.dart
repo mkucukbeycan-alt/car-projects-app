@@ -23,6 +23,7 @@ import 'notebook.dart' show PasteRecordPage;
 import 'inventory.dart' show ItemTile;
 import 'part_record.dart';
 import 'car_photos.dart';
+import 'job_photos.dart' show pickJobFor;
 
 Color confidenceColor(String c) => switch (c) {
   'Confirmed' => PL.green,
@@ -1332,6 +1333,16 @@ class _PhotoPageState extends State<PhotoPage> {
   late final roles = {...widget.photo.roles};
   late String taken = widget.photo.taken;
   late bool leaveOut = widget.photo.leaveOut;
+
+  /// Work done records showing this photo (kept on the job, owner
+  /// 2026-12-11: a photo belongs to a part, a work, or both).
+  Set<String>? _jobs, _jobsBefore;
+  Set<String> _jobsOf(Store st) => _jobs ??= {
+    ...(_jobsBefore = {
+      for (final j in st.jobsOf(widget.car.id))
+        if (j.photos.contains(widget.photo.id)) j.id,
+    }),
+  };
   String q = '';
 
   void _save(Store st) {
@@ -1357,6 +1368,24 @@ class _PhotoPageState extends State<PhotoPage> {
       if (leaveOut != p.leaveOut)
         'leaveOut': leaveOut ? true : FieldValue.delete(),
     });
+    final jobs = _jobsOf(st), before = _jobsBefore ?? const <String>{};
+    for (final id in {...jobs, ...before}) {
+      final on = jobs.contains(id);
+      if (on == before.contains(id)) continue;
+      st.setJobPhoto(widget.car.id, id, p.id, on);
+      final t = st
+          .jobsOf(widget.car.id)
+          .where((j) => j.id == id)
+          .firstOrNull
+          ?.title;
+      st.logChange(
+        widget.car.id,
+        on
+            ? 'Photo linked to Work done "${t ?? ''}"'
+            : 'Photo taken off Work done "${t ?? ''}"',
+        group: 'Photos',
+      );
+    }
     if (leaveOut != p.leaveOut) {
       final what = caption.text.trim().isEmpty
           ? 'a photo of ${fmtD(p.tarih)}'
@@ -1399,6 +1428,45 @@ class _PhotoPageState extends State<PhotoPage> {
       ),
     ),
   );
+
+  /// The Work done records this photo shows, with Link and remove.
+  List<Widget> _workDone(Store st) {
+    final jobs = _jobsOf(st);
+    final all = st.jobsOf(widget.car.id);
+    return [
+      SectionTitle(
+        'Work done (${jobs.length})',
+        trailing: TextButton.icon(
+          key: const ValueKey('photo-link-job'),
+          icon: const Icon(Icons.add_link),
+          label: const Text('Link'),
+          onPressed: () async {
+            final id = await pickJobFor(context, all, already: jobs);
+            if (id != null) setState(() => jobs.add(id));
+          },
+        ),
+      ),
+      if (jobs.isEmpty)
+        const Text(
+          'Not linked to any Work done.',
+          style: TextStyle(color: PL.muted, fontSize: 12),
+        ),
+      Wrap(
+        spacing: 6,
+        children: [
+          for (final id in jobs)
+            InputChip(
+              key: ValueKey('photo-job-$id'),
+              label: Text(
+                all.where((j) => j.id == id).firstOrNull?.title ??
+                    '(removed work)',
+              ),
+              onDeleted: () => setState(() => jobs.remove(id)),
+            ),
+        ],
+      ),
+    ];
+  }
 
   /// Physical parts (inventory items) of this car or the workshop.
   List<Widget> _physical(Store st) {
@@ -1537,6 +1605,7 @@ class _PhotoPageState extends State<PhotoPage> {
             ),
             onChanged: (v) => setState(() => leaveOut = v),
           ),
+          ..._workDone(st),
           SectionTitle('Parts in this photo (${items.length})'),
           TextField(
             decoration: const InputDecoration(
