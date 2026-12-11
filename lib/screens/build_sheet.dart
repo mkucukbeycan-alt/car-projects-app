@@ -58,8 +58,8 @@ Map<String, dynamic> photoData(CarPhoto p) => {
 };
 
 /// Picks a photo, uploads it and files it under [items] (inbox if nothing
-/// says what it is).
-Future<void> addPhoto(
+/// says what it is). Returns the new photos' ids.
+Future<List<String>> addPhoto(
   BuildContext context,
   Store st,
   Car car, {
@@ -79,10 +79,11 @@ Future<void> addPhoto(
     final one = await pickPhoto(context, camera: camera);
     picked = [?one];
   }
-  if (picked.isEmpty || !context.mounted) return;
+  if (picked.isEmpty || !context.mounted) return const [];
+  final ids = <String>[];
   var done = 0;
   for (final bytes in picked) {
-    if (!context.mounted) return;
+    if (!context.mounted) return ids;
     snack(
       context,
       picked.length == 1
@@ -90,21 +91,23 @@ Future<void> addPhoto(
           : 'Uploading ${done + 1} of ${picked.length}…',
     );
     try {
-      // Read before upload: the stored copy is resized and loses EXIF.
+      // Read before upload (a PNG or edited copy may lose its EXIF).
       final taken = captureDate(bytes);
       final (url, thumb) = await uploadCarPhoto(st.uid, car.id, bytes);
-      st.saveDoc(st.photosRef(car.id), {
-        'url': url,
-        'thumb': thumb,
-        'role': role,
-        'tarih': todayStr(), // uploaded
-        if (taken.isNotEmpty) 'taken': taken,
-        'system': system,
-        'caption': caption,
-        'items': items,
-        if (partNo.isNotEmpty) 'partNo': partNo,
-        if (note.isNotEmpty) 'note': note,
-      });
+      ids.add(
+        st.saveDoc(st.photosRef(car.id), {
+          'url': url,
+          'thumb': thumb,
+          'role': role,
+          'tarih': todayStr(), // uploaded
+          if (taken.isNotEmpty) 'taken': taken,
+          'system': system,
+          'caption': caption,
+          'items': items,
+          if (partNo.isNotEmpty) 'partNo': partNo,
+          if (note.isNotEmpty) 'note': note,
+        }),
+      );
       done++;
     } catch (e) {
       if (context.mounted) snack(context, 'Upload failed: $e');
@@ -113,6 +116,7 @@ Future<void> addPhoto(
   if (context.mounted && done > 0) {
     snack(context, done == 1 ? 'Photo saved' : '$done photos saved');
   }
+  return ids;
 }
 
 const _short = {

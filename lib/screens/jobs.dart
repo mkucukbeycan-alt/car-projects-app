@@ -19,6 +19,7 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'inventory.dart' show AddNew, TakeOff, pickPartGroupOrName, pickPartOff;
 import '../location.dart' show locText;
+import 'job_photos.dart';
 import 'location_picker.dart';
 
 /// A job's total in the car's currency: linked costs at their own dates,
@@ -216,6 +217,7 @@ class _JobEditorState extends State<JobEditor> {
   late CostType type = j?.type ?? CostType.maintenance;
   late final km = TextEditingController(text: j?.km?.toString() ?? '');
   late List<String> maint = [...?j?.maint];
+  late List<String> photos = [...?j?.photos];
   late final lines = [
     for (final l in j?.lines ?? const <JobLine>[])
       if (l.part.isEmpty) _LineCtl(l),
@@ -276,6 +278,7 @@ class _JobEditorState extends State<JobEditor> {
         'lines': out,
         'parts': parts,
         'maint': maint,
+        'photos': photos,
         'km': k,
         'note': note.text,
         'src': j?.src,
@@ -1045,6 +1048,12 @@ class _JobEditorState extends State<JobEditor> {
           ),
           const SizedBox(height: 8),
           tf(km, 'Km at the time (optional)', kb: TextInputType.number),
+          JobPhotos(
+            car: widget.car,
+            ids: photos,
+            caption: () => title.text,
+            onChanged: (v) => setState(() => photos = v),
+          ),
           SectionTitle(
             'Maintenance plan items done',
             trailing: TextButton.icon(
