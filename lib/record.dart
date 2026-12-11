@@ -294,7 +294,7 @@ Map<String, dynamic>? _question(String line, String group) {
 
 /// Leaves out what the car already has: the same note, wish, job title on
 /// the same date, or part. Jobs dated on a day that already has a job from
-/// the workbook, or a day either side of it (v0.28.4), are left out too:
+/// the workbook, or a day either side of it (v0.29.2), are left out too:
 /// the workbook is the record of what was bought and done.
 RecordImport withoutKnown(
   RecordImport r, {

@@ -454,8 +454,12 @@ class Job {
   /// Stage 3 (R4): parts fitted and removed by this work.
   final List<JobPart> parts;
 
+  /// Car photos of this work, by photo id (owner 2026-12-11).
+  final List<String> photos;
+
   Job(this.id, Map<String, dynamic> m)
     : data = m,
+      photos = _l(m['photos']),
       parts = [for (final p in _maps(m['parts'])) JobPart(p)],
       tarih = _s(m['tarih']),
       title = _s(m['title']),

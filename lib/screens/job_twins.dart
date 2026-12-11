@@ -1,4 +1,4 @@
-// Same job twice? (v0.28.4): each Work done record pasted from an AI chat
+// Same job twice? (v0.29.2): each Work done record pasted from an AI chat
 // record next to the Excel job of that day, or one day either side. You
 // confirm each pair: Merge keeps the pasted wording in the Excel job's
 // note (and the whole pasted record in it), moves its links and removes

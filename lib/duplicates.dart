@@ -1,4 +1,4 @@
-// Same job twice (v0.28.4): a Work done record pasted from an AI chat
+// Same job twice (v0.29.2): a Work done record pasted from an AI chat
 // record ("Paste a record", src 'record') next to the Excel job for the
 // same work (Yapılanlar, src 'xlsx'). The paste skips chat jobs only on a
 // day that already had an Excel job at the time of pasting, and an Excel
