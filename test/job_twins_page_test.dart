@@ -1,0 +1,73 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:carprojects/models.dart';
+import 'package:carprojects/screens/job_twins.dart';
+import 'package:carprojects/screens/jobs.dart';
+import 'package:carprojects/store.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+class _Db implements FirebaseFirestore {
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
+}
+
+void main() {
+  final car = Car('p', {'name': '997', 'currency': 'EUR'});
+  Store store() {
+    final st = Store('u', db: _Db());
+    st.jobs['p'] = [
+      Job('x46', {
+        'tarih': '2026-09-08',
+        'title': 'Cila ve Boya Koruma',
+        'type': 'restoration',
+        'src': 'xlsx',
+        'lines': [
+          {'item': 'AutoGlym Super Resin Polish'},
+        ],
+      }),
+      Job('x42', {
+        'tarih': '2026-09-07',
+        'title': 'Tente Koruma',
+        'type': 'restoration',
+        'src': 'xlsx',
+      }),
+      Job('p3', {
+        'tarih': '2026-09-07',
+        'title': 'Autoglym Super Resin Polish applied',
+        'type': 'restoration',
+        'src': 'record',
+        'from': 'ChatGPT',
+      }),
+    ];
+    return st;
+  }
+
+  testWidgets('Work done shows the "listed twice" banner', (t) async {
+    await t.pumpWidget(
+      StoreScope(
+        store: store(),
+        child: MaterialApp(
+          home: Scaffold(body: JobsTab(car: car)),
+        ),
+      ),
+    );
+    expect(t.takeException(), isNull);
+    expect(find.text('1 job may be listed twice'), findsOneWidget);
+  });
+
+  testWidgets('Same job twice page shows the pair and a choice', (t) async {
+    await t.pumpWidget(
+      StoreScope(
+        store: store(),
+        child: MaterialApp(home: JobTwinsPage(car: car)),
+      ),
+    );
+    expect(t.takeException(), isNull);
+    expect(find.text('Pasted from ChatGPT'), findsOneWidget);
+    expect(find.text('Autoglym Super Resin Polish applied'), findsOneWidget);
+    // Two Excel candidates: a picker, Cila ve Boya Koruma first.
+    expect(find.byType(DropdownButton<String>), findsOneWidget);
+    expect(find.text('Merge'), findsOneWidget);
+    expect(find.text('Not the same job'), findsOneWidget);
+  });
+}

@@ -331,6 +331,11 @@ const keptFields = [
   'partsNone',
   'parts',
   'history',
+  // Same job twice (v0.29.2): where a pasted job came from, the pasted
+  // records merged into an Excel job, pairs marked not the same
+  'from',
+  'mergedFrom',
+  'notSame',
 ];
 
 /// [data] with the [keptFields] of [old] that it does not set itself.
