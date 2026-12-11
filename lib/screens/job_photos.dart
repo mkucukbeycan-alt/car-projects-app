@@ -4,6 +4,7 @@
 // photos are taken or picked here and filed in the gallery as "During".
 import 'package:material_ui/material_ui.dart';
 
+import '../format.dart';
 import '../models.dart';
 import '../net_photo.dart';
 import '../store.dart';
@@ -265,6 +266,38 @@ class _PickPhotosState extends State<_PickPhotos> {
           ),
         ),
       ),
+    ),
+  );
+}
+
+/// Lets you pick a Work done record of the car, newest first, leaving out
+/// [already]. Returns its id.
+Future<String?> pickJobFor(
+  BuildContext context,
+  List<Job> jobs, {
+  Set<String> already = const {},
+}) {
+  final list = [
+    for (final j in jobs)
+      if (!already.contains(j.id)) j,
+  ]..sort((a, b) => b.tarih.compareTo(a.tarih));
+  return showDialog<String>(
+    context: context,
+    builder: (d) => SimpleDialog(
+      title: const Text('Which Work done?'),
+      children: [
+        for (final j in list)
+          SimpleDialogOption(
+            key: ValueKey('pick-job-${j.id}'),
+            onPressed: () => Navigator.pop(d, j.id),
+            child: Text('${fmtD(j.tarih)} · ${j.title}'),
+          ),
+        if (list.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text('No other Work done records yet.'),
+          ),
+      ],
     ),
   );
 }

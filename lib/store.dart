@@ -176,6 +176,17 @@ class Store extends ChangeNotifier {
   /// Changes only the given fields of a photo (BD-03): a field not named
   /// here, such as a presentation choice made on another device, is never
   /// overwritten by an older copy of the photo.
+  /// Links or unlinks a car photo to a Work done record (owner 2026-12-11).
+  void setJobPhoto(String car, String job, String photo, bool on) =>
+      jobsRef(car)
+          .doc(job)
+          .update({
+            'photos': on
+                ? FieldValue.arrayUnion([photo])
+                : FieldValue.arrayRemove([photo]),
+          })
+          .catchError(_onError);
+
   void updatePhoto(String car, String id, Map<String, dynamic> fields) =>
       photosRef(car).doc(id).update(fields).catchError(_onError);
 

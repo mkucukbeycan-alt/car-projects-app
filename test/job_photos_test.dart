@@ -1,5 +1,6 @@
 // Photos under a Work done record (owner 2026-12-11).
 import 'package:carprojects/models.dart';
+import 'package:carprojects/screens/build_sheet.dart' show PhotoPage;
 import 'package:carprojects/screens/jobs.dart' show JobEditor;
 import 'package:carprojects/store.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -111,5 +112,85 @@ void main() {
     });
     expect(st.jobsOf('p').single.photos, ['ph3', 'ph2']);
     expect(st.photosOf('p').length, 3);
+  });
+
+  testWidgets('photo details: linked to a part and to Work done, both kept', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(2400, 3600);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    late Store st;
+    await t.runAsync(() async {
+      final (db, s) = await garage();
+      st = s;
+      await carDoc(db, 'p').collection('photos').doc('ph1').set({
+        'url': 'https://x/ph1.jpg',
+        'role': 'After',
+        'tarih': '2026-10-07',
+        'items': ['fogL'],
+      });
+      final jobs = carDoc(db, 'p').collection('jobs');
+      await jobs.doc('cal').set({
+        'tarih': '2026-10-07',
+        'title': 'Brake calipers refinished',
+        'type': 'restoration',
+        'photos': ['ph1'],
+      });
+      await jobs.doc('fog').set({
+        'tarih': '2026-11-01',
+        'title': 'Fog lights fitted',
+        'type': 'restoration',
+      });
+      await settleDown();
+    });
+    final p = st.photosOf('p').single;
+    await t.pumpWidget(
+      StoreScope(
+        store: st,
+        child: MaterialApp(
+          home: PhotoPage(car: st.car('p')!, photo: p),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(
+      find.text('WORK DONE (1)'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(
+      find.byKey(const ValueKey('photo-job-cal'), skipOffstage: false),
+      findsOneWidget,
+    );
+
+    // Link the fog light job; the calipers one is not offered again.
+    await t.scrollUntilVisible(
+      find.byKey(const ValueKey('photo-job-cal')),
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('photo-link-job')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('pick-job-cal')), findsNothing);
+    await t.tap(find.byKey(const ValueKey('pick-job-fog')));
+    await t.pumpAndSettle();
+    expect(find.text('WORK DONE (2)', skipOffstage: false), findsOneWidget);
+
+    await t.tap(find.byKey(const ValueKey('photo-page-save')));
+    await t.runAsync(() async {
+      for (var k = 0; k < 20; k++) {
+        final fog = st.jobsOf('p').where((j) => j.id == 'fog').single;
+        if (fog.photos.isNotEmpty) break;
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      await settleDown();
+    });
+    Job job(String id) => st.jobsOf('p').singleWhere((j) => j.id == id);
+    expect(job('cal').photos, ['ph1']);
+    expect(job('fog').photos, ['ph1']);
+    // The part link is untouched: the photo shows a part and two works.
+    expect(st.photosOf('p').single.items, ['fogL']);
   });
 }
