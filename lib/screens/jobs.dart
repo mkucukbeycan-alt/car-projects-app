@@ -89,8 +89,8 @@ class JobsTab extends StatelessWidget {
                         : '$twins jobs may be listed twice',
                   ),
                   subtitle: const Text(
-                    'Pasted from a chat record next to your Excel job. '
-                    'Check and merge.',
+                    'A job without costs next to one that may be the same '
+                    'work. Check and merge.',
                   ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => openPage(context, JobTwinsPage(car: car)),
@@ -1016,6 +1016,17 @@ class _JobEditorState extends State<JobEditor> {
       appBar: AppBar(
         title: Text(j == null ? 'Add work done' : 'Work done'),
         actions: [
+          if (j != null && isThinJob(j!))
+            IconButton(
+              tooltip: 'Merge into another job',
+              icon: const Icon(Icons.call_merge),
+              onPressed: () async {
+                if (await pickAndMergeJob(context, widget.car, j!) &&
+                    context.mounted) {
+                  Navigator.pop(context);
+                }
+              },
+            ),
           if (j != null)
             IconButton(
               tooltip: 'Delete',

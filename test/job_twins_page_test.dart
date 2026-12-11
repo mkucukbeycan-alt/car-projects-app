@@ -70,4 +70,35 @@ void main() {
     expect(find.text('Merge'), findsOneWidget);
     expect(find.text('Not the same job'), findsOneWidget);
   });
+
+  testWidgets('a job without costs offers Merge into another job', (t) async {
+    final st = store();
+    await t.pumpWidget(
+      StoreScope(
+        store: st,
+        child: MaterialApp(
+          home: JobEditor(car: car, job: st.jobsOf('p').last),
+        ),
+      ),
+    );
+    expect(t.takeException(), isNull);
+    expect(find.byTooltip('Merge into another job'), findsOneWidget);
+    await t.tap(find.byTooltip('Merge into another job'));
+    await t.pumpAndSettle();
+    expect(find.text('Merge into which job?'), findsOneWidget);
+    expect(find.text('Cila ve Boya Koruma'), findsOneWidget);
+  });
+
+  testWidgets('an Excel job does not offer it', (t) async {
+    final st = store();
+    await t.pumpWidget(
+      StoreScope(
+        store: st,
+        child: MaterialApp(
+          home: JobEditor(car: car, job: st.jobsOf('p').first),
+        ),
+      ),
+    );
+    expect(find.byTooltip('Merge into another job'), findsNothing);
+  });
 }

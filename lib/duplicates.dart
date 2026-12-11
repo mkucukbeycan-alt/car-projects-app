@@ -30,46 +30,84 @@ Set<String> _words(String s) => {
   for (final m in _word.allMatches(s.toLowerCase())) m[0]!,
 };
 
-/// Words the pasted job shares with an Excel job's title and lines.
+/// Words the pasted job shares with another job's title, note and lines.
 int sharedWords(Job pasted, Job excel) {
   final a = _words('${pasted.title} ${pasted.note}');
   final b = _words(
-    [excel.title, for (final l in excel.lines) l.item].join(' '),
+    [excel.title, excel.note, for (final l in excel.lines) l.item].join(' '),
   );
   return a.intersection(b).length;
 }
 
-/// Pasted jobs that sit on the day of an Excel job, or one day either
-/// side, each with its Excel candidates (most shared words first, then the
-/// closest day). Left out: pasted jobs with money lines or parts (they
-/// were worked on in the app), and pairs marked "not the same job".
+/// A job with nothing of its own to lose but words: no money lines, no
+/// parts, not from the Excel. Pasted chat jobs are like this, and so are
+/// jobs typed in the app without costs (v0.29.4).
+bool isThinJob(Job j) => !isExcelJob(j) && j.lines.isEmpty && j.parts.isEmpty;
+
+/// Same year and month, for dates where one is known only to the month.
+bool _sameMonth(String a, String b) =>
+    a.length >= 7 && b.length >= 7 && a.substring(0, 7) == b.substring(0, 7);
+
+/// Jobs that look like a second copy of another job, each with the jobs it
+/// may be, best first (most shared words, then the closest day).
+///
+/// A copy is a thin job ([isThinJob]). It is offered against
+/// - an Excel job or a job with lines or parts, up to 3 days apart, or
+///   further (up to a month, or the same month when a date is known only
+///   to the month) when the two share at least two words;
+/// - another thin job sharing at least two words on the same terms, the
+///   later one offered as the copy of the earlier.
+/// Pairs marked "not the same job" are left out.
 List<JobTwin> jobTwins(List<Job> jobs) {
-  final excel = [
-    for (final j in jobs)
-      if (isExcelJob(j)) j,
-  ];
   final out = <JobTwin>[];
   for (final p in jobs) {
-    if (!isPastedJob(p) || p.lines.isNotEmpty || p.parts.isNotEmpty) {
-      continue;
-    }
+    if (!isThinJob(p)) continue;
     final notSame = {for (final x in (p.data['notSame'] as List?) ?? []) '$x'};
-    final c = <(Job, int, int)>[];
-    for (final e in excel) {
-      if (notSame.contains(e.id)) continue;
+    final c = <(Job, int?, int)>[];
+    for (final e in jobs) {
+      if (identical(e, p) || e.id == p.id || notSame.contains(e.id)) continue;
+      final thin = isThinJob(e);
+      if (thin) {
+        // One direction only: the later record is the copy.
+        final later = p.ord != e.ord ? p.ord > e.ord : p.id.compareTo(e.id) > 0;
+        if (!later) continue;
+        final eNot = {for (final x in (e.data['notSame'] as List?) ?? []) '$x'};
+        if (eNot.contains(p.id)) continue;
+      }
       final g = dayGap(p.tarih, e.tarih);
-      if (g == null || g > 1) continue;
-      c.add((e, g, sharedWords(p, e)));
+      final w = sharedWords(p, e);
+      final near = g != null && g <= 3 && !thin;
+      final wordy =
+          w >= 2 && (g != null ? g <= 31 : _sameMonth(p.tarih, e.tarih));
+      if (!near && !wordy) continue;
+      c.add((e, g, w));
     }
     if (c.isEmpty) continue;
     c.sort((a, b) {
       final w = b.$3.compareTo(a.$3);
-      return w != 0 ? w : a.$2.compareTo(b.$2);
+      if (w != 0) return w;
+      return (a.$2 ?? 999).compareTo(b.$2 ?? 999);
     });
     out.add(JobTwin(p, [for (final x in c) x.$1]));
   }
   out.sort((a, b) => b.pasted.tarih.compareTo(a.pasted.tarih));
   return out;
+}
+
+/// Jobs [j] can be merged into by hand: every other job of the car,
+/// closest day first. Only a thin job can be merged away.
+List<Job> mergeTargets(Job j, List<Job> jobs) {
+  if (!isThinJob(j)) return const [];
+  final c = [
+    for (final e in jobs)
+      if (e.id != j.id) e,
+  ];
+  int gap(Job e) => dayGap(j.tarih, e.tarih) ?? 99999;
+  c.sort((a, b) {
+    final g = gap(a).compareTo(gap(b));
+    return g != 0 ? g : b.tarih.compareTo(a.tarih);
+  });
+  return c;
 }
 
 /// The line added to the Excel job's note for a merged pasted job.

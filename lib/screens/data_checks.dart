@@ -157,8 +157,9 @@ class _DataChecksPageState extends State<DataChecksPage> {
           ],
           const SectionTitle('Same job twice?'),
           const Text(
-            'Work done pasted from an AI chat record next to the Excel job '
-            'of that day. You confirm each pair before anything changes.',
+            'Work done without costs (often pasted from an AI chat record) '
+            'next to a job that may be the same work. You confirm each pair '
+            'before anything changes.',
             style: TextStyle(color: PL.muted, fontSize: 12),
           ),
           for (final c in st.cars)
