@@ -13,6 +13,11 @@ class NetPhoto extends StatelessWidget {
   final double? width, height;
   final Widget Function(BuildContext, String)? placeholder;
   final Widget Function(BuildContext, String, Object)? errorWidget;
+
+  /// Decode every pixel (the full-screen viewer, for zooming in). Otherwise
+  /// the phone decodes a full-quality photo no wider than the screen, so
+  /// pages showing several photos stay light on memory.
+  final bool full;
   const NetPhoto({
     super.key,
     required this.imageUrl,
@@ -21,6 +26,7 @@ class NetPhoto extends StatelessWidget {
     this.height,
     this.placeholder,
     this.errorWidget,
+    this.full = false,
   });
 
   @override
@@ -31,7 +37,12 @@ class NetPhoto extends StatelessWidget {
     // while the record underneath was a different photo.
     final key = ValueKey(imageUrl);
     if (!kIsWeb) {
+      final mq = MediaQuery.maybeOf(context);
+      final screen = mq == null
+          ? 2400
+          : (mq.size.longestSide * mq.devicePixelRatio).round();
       return CachedNetworkImage(
+        memCacheWidth: full ? null : screen,
         key: key,
         imageUrl: imageUrl,
         fit: fit,

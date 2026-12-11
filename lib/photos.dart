@@ -1,4 +1,4 @@
-// Car photos: a 1200 px picture and a 240 px thumbnail, uploaded to
+// Car photos: the picture at full quality and a 240 px thumbnail, uploaded to
 // Firebase Storage under users/{uid}/cars/{carId}/.
 import 'dart:typed_data';
 
@@ -12,18 +12,30 @@ import 'net_photo.dart';
 import 'photo_editor.dart';
 import 'theme.dart';
 
-(Uint8List, Uint8List) _resize(Uint8List bytes) {
+/// Largest file the photo store takes (storage.rules: 25 MB), less a margin.
+const maxStoredBytes = 24 * 1024 * 1024;
+
+/// True for a JPEG file (it starts with the FF D8 marker).
+bool isJpeg(Uint8List b) => b.length > 3 && b[0] == 0xFF && b[1] == 0xD8;
+
+/// The picture to store, at full quality (owner 2026-12-11: photos must
+/// not lose quality). A JPEG is kept byte for byte, so its resolution,
+/// sharpness and EXIF (taken date, orientation) stay exactly as the
+/// camera made them. Anything else (PNG, WebP...) is turned into a JPEG
+/// at its full size and near-lossless quality, as the app stores JPEGs.
+/// A JPEG over the 25 MB storage limit is saved again at full size too.
+Uint8List fullPicture(Uint8List bytes) {
+  if (isJpeg(bytes) && bytes.length <= maxStoredBytes) return bytes;
+  final src = im.decodeImage(bytes);
+  if (src == null) throw const FormatException('Could not read this picture.');
+  return im.encodeJpg(im.bakeOrientation(src), quality: 95);
+}
+
+/// The 240 px square thumbnail for lists, cropped from the middle.
+Uint8List thumbPicture(Uint8List bytes) {
   final src = im.decodeImage(bytes);
   if (src == null) throw const FormatException('Could not read this picture.');
   final o = im.bakeOrientation(src);
-  im.Image fit(int max) {
-    if (o.width <= max && o.height <= max) return o;
-    return o.width >= o.height
-        ? im.copyResize(o, width: max)
-        : im.copyResize(o, height: max);
-  }
-
-  // The thumbnail is cropped square from the middle, for the list.
   final side = o.width < o.height ? o.width : o.height;
   final sq = im.copyCrop(
     o,
@@ -32,11 +44,11 @@ import 'theme.dart';
     width: side,
     height: side,
   );
-  return (
-    im.encodeJpg(fit(1200), quality: 85),
-    im.encodeJpg(im.copyResize(sq, width: 240), quality: 80),
-  );
+  return im.encodeJpg(im.copyResize(sq, width: 240), quality: 80);
 }
+
+(Uint8List, Uint8List) _prepare(Uint8List bytes) =>
+    (fullPicture(bytes), thumbPicture(bytes));
 
 /// Asks camera or gallery, offers crop and rotate, and returns the
 /// picture's bytes, or null.
@@ -87,12 +99,12 @@ Future<(String, String)> uploadCarPhoto(
   String carId,
   Uint8List bytes,
 ) async {
-  final (big, small) = await compute(_resize, bytes);
+  final (big, small) = await compute(_prepare, bytes);
   final id = 'p${DateTime.now().millisecondsSinceEpoch}';
   final dir = FirebaseStorage.instance.ref('users/$uid/cars/$carId');
   final meta = SettableMetadata(contentType: 'image/jpeg');
   final a = dir.child('$id.jpg'), b = dir.child('${id}_t.jpg');
-  await a.putData(big, meta).timeout(const Duration(minutes: 2));
+  await a.putData(big, meta).timeout(const Duration(minutes: 5));
   await b.putData(small, meta).timeout(const Duration(minutes: 1));
   return (await a.getDownloadURL(), await b.getDownloadURL());
 }
@@ -129,18 +141,6 @@ class CarThumb extends StatelessWidget {
   }
 }
 
-Uint8List _docPicture(Uint8List bytes) {
-  final src = im.decodeImage(bytes);
-  if (src == null) throw const FormatException('Could not read this picture.');
-  final o = im.bakeOrientation(src);
-  final big = o.width > 2200 || o.height > 2200
-      ? (o.width >= o.height
-            ? im.copyResize(o, width: 2200)
-            : im.copyResize(o, height: 2200))
-      : o;
-  return im.encodeJpg(big, quality: 88);
-}
-
 /// Uploads a paper (PDF as it is, pictures kept sharp enough to read);
 /// returns (file URL, thumbnail URL or '' for a PDF).
 Future<(String, String)> uploadCarDoc(
@@ -163,13 +163,12 @@ Future<(String, String)> _uploadPaper(
   required bool pdf,
 }) async {
   if (!pdf) {
-    final page = await compute(_docPicture, bytes);
-    final (_, thumb) = await compute(_resize, bytes);
+    final (page, thumb) = await compute(_prepare, bytes);
     final id = 'd${DateTime.now().millisecondsSinceEpoch}';
     final dir = FirebaseStorage.instance.ref(path);
     final meta = SettableMetadata(contentType: 'image/jpeg');
     final a = dir.child('$id.jpg'), b = dir.child('${id}_t.jpg');
-    await a.putData(page, meta).timeout(const Duration(minutes: 2));
+    await a.putData(page, meta).timeout(const Duration(minutes: 5));
     await b.putData(thumb, meta).timeout(const Duration(minutes: 1));
     return (await a.getDownloadURL(), await b.getDownloadURL());
   }

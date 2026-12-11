@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import '../format.dart';
 import '../models.dart';
 import '../photo_editor.dart';
+import '../photo_meta.dart';
 import '../photo_viewer.dart';
 import '../photos.dart';
 import '../store.dart';
@@ -66,16 +67,22 @@ Future<void> openCarPhotos(
               icon: const Icon(Icons.info_outline),
               onPressed: () => openPage(c, PhotoPage(car: car, photo: p)),
             ),
-          if (p.edited)
-            PopupMenuButton<String>(
-              onSelected: (_) => undoPhotoEdit(c, st, car, p),
-              itemBuilder: (_) => const [
-                PopupMenuItem(
+          PopupMenuButton<String>(
+            onSelected: (v) => v == 'undo'
+                ? undoPhotoEdit(c, st, car, p)
+                : replaceCarPhoto(c, st, car, p),
+            itemBuilder: (_) => [
+              const PopupMenuItem(
+                value: 'replace',
+                child: Text('Replace with original'),
+              ),
+              if (p.edited)
+                const PopupMenuItem(
                   value: 'undo',
                   child: Text('Undo crop and rotate'),
                 ),
-              ],
-            ),
+            ],
+          ),
         ];
       },
     ),
@@ -134,6 +141,42 @@ Future<void> editCarPhoto(
     });
     st.logChange(car.id, 'Cropped or turned ${_what(p)}', group: 'Photos');
     if (context.mounted) snack(context, 'Photo saved');
+  } catch (e) {
+    if (context.mounted) snack(context, 'Upload failed: $e');
+  }
+}
+
+/// Swaps the stored picture for the original file, picked again from the
+/// camera or gallery, uploaded at full quality (owner 2026-12-11: photos
+/// saved before v0.28.2 were reduced to 1200 px). Everything said about the
+/// photo stays: purpose, caption, notes, links to parts and records. The
+/// taken date stays too; when the photo had none, it is read from the file.
+Future<void> replaceCarPhoto(
+  BuildContext context,
+  Store st,
+  Car car,
+  CarPhoto p,
+) async {
+  final bytes = await pickPhoto(context);
+  if (bytes == null || !context.mounted) return;
+  snack(context, 'Uploading…');
+  try {
+    final taken = p.taken.isEmpty ? captureDate(bytes) : '';
+    final (url, thumb) = await uploadCarPhoto(st.uid, car.id, bytes);
+    st.updatePhoto(car.id, p.id, {
+      'url': url,
+      'thumb': thumb,
+      // The new file is the photo's first upload now: nothing to undo to.
+      'orig': FieldValue.delete(),
+      'origThumb': FieldValue.delete(),
+      if (taken.isNotEmpty) 'taken': taken,
+    });
+    st.logChange(
+      car.id,
+      'Replaced the picture of ${_what(p)}',
+      group: 'Photos',
+    );
+    if (context.mounted) snack(context, 'Photo replaced');
   } catch (e) {
     if (context.mounted) snack(context, 'Upload failed: $e');
   }
