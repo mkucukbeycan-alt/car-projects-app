@@ -182,6 +182,51 @@ Future<void> replaceCarPhoto(
   }
 }
 
+/// Reads the taken date again from the photo's file (owner 2026-12-11).
+/// Photos saved since v0.28.2 keep their camera data; older copies were
+/// shrunk without it, so then the original is picked from the gallery and
+/// only its date is read (the stored picture is not changed). Returns the
+/// date, or null when none was found.
+Future<String?> readTakenDate(BuildContext context, CarPhoto p) async {
+  var d = '';
+  snack(context, 'Reading the photo…');
+  try {
+    d = captureDate(await _download(p.orig.isNotEmpty ? p.orig : p.url));
+  } catch (_) {
+    // In the browser the photo store may not allow reading (CORS): fall
+    // through to picking the original.
+  }
+  if (!context.mounted) return null;
+  ScaffoldMessenger.of(context).hideCurrentSnackBar();
+  if (d.isNotEmpty) {
+    snack(context, 'Taken ${fmtD(d)}');
+    return d;
+  }
+  if (!await confirm(
+    context,
+    'No date in the saved copy',
+    'This photo was saved before the app kept camera data. Pick the same '
+        'photo from your gallery and its date is read from there. The '
+        'saved picture stays as it is (use Replace with original to swap '
+        'it for the full-quality file).',
+    ok: 'Pick the original',
+  )) {
+    return null;
+  }
+  if (!context.mounted) return null;
+  final bytes = await pickPhoto(context, edit: false);
+  if (bytes == null || !context.mounted) return null;
+  d = captureDate(bytes);
+  snack(
+    context,
+    d.isEmpty
+        ? 'That file has no taken date either (screenshots and photos sent '
+              'by messaging apps often have none). Pick the day by hand.'
+        : 'Taken ${fmtD(d)}',
+  );
+  return d.isEmpty ? null : d;
+}
+
 /// Puts the photo back as first uploaded.
 Future<void> undoPhotoEdit(
   BuildContext context,

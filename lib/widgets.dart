@@ -182,6 +182,9 @@ Future<String?> pickHistDate(
   BuildContext context,
   String current, {
   String title = 'When?',
+  // Offered first when given: reads the date from somewhere (a photo's
+  // file); its result is returned as it is (null = nothing found).
+  (String, Future<String?> Function())? auto,
 }) async {
   final today = DateTime.now();
   final t =
@@ -192,6 +195,12 @@ Future<String?> pickHistDate(
     builder: (d) => SimpleDialog(
       title: Text(title),
       children: [
+        if (auto != null)
+          SimpleDialogOption(
+            key: const ValueKey('hist-date-auto'),
+            onPressed: () => Navigator.pop(d, 'auto'),
+            child: Text(auto.$1),
+          ),
         SimpleDialogOption(
           onPressed: () => Navigator.pop(d, 'today'),
           child: Text('Today (${fmtD(t)})'),
@@ -217,6 +226,8 @@ Future<String?> pickHistDate(
   );
   if (pick == null || !context.mounted) return null;
   switch (pick) {
+    case 'auto':
+      return auto!.$2();
     case 'today':
       return t;
     case 'unknown':
