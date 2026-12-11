@@ -123,20 +123,25 @@ void main() {
     expect(find.text('2 selected'), findsOneWidget);
     expect(find.text('Merge'), findsOneWidget);
     expect(find.text('Delete'), findsOneWidget);
-    // One of them has costs: it is the one kept, straight to the confirm.
+    // You pick the job everything merges into; the one with costs is
+    // suggested, and any of them can be picked.
     await t.tap(find.text('Merge'));
     await t.pumpAndSettle();
-    expect(find.text('Merge 1 into “Cila ve Boya Koruma”?'), findsOneWidget);
+    expect(find.text('Merge everything into which job?'), findsOneWidget);
+    expect(find.textContaining('suggested'), findsOneWidget);
+    await t.tap(find.text('Autoglym Super Resin Polish applied').last);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Next'));
+    await t.pumpAndSettle();
+    expect(
+      find.text('Merge 1 into “Autoglym Super Resin Polish applied”?'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Their cost lines move'), findsOneWidget);
     await t.tap(find.text('Cancel'));
     await t.pumpAndSettle();
-    // Two with costs can't be merged together.
     await t.tap(find.text('Tente Koruma'));
     await t.pump();
-    await t.tap(find.text('Merge'));
-    await t.pumpAndSettle();
-    expect(find.text('Can\'t merge these'), findsOneWidget);
-    await t.tap(find.text('OK'));
-    await t.pumpAndSettle();
     // Delete asks first.
     await t.tap(find.text('Delete'));
     await t.pumpAndSettle();

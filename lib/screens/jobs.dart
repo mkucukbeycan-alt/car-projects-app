@@ -15,7 +15,6 @@ import '../job_parts.dart';
 import '../models.dart';
 import '../part_history.dart' show fittedOn, periodStart;
 import '../store.dart';
-import '../sync.dart';
 import '../shelf.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -277,8 +276,8 @@ class _JobsTabState extends State<JobsTab> {
     );
   }
 
-  /// Merge the selected jobs into one you pick. Jobs with costs or parts
-  /// can only be the one kept.
+  /// Merge the selected jobs into the one you pick. Money lines of the
+  /// others move to it; a job with parts can only be the one kept.
   Future<void> _merge(List<Job> sel) async {
     final keep = await pickJobToKeep(context, sel);
     if (keep == null || !mounted) return;
@@ -286,31 +285,51 @@ class _JobsTabState extends State<JobsTab> {
       for (final j in sel)
         if (j.id != keep.id) j,
     ];
+    final withParts = [
+      for (final j in away)
+        if (j.parts.isNotEmpty) j.title,
+    ];
+    if (withParts.isNotEmpty) {
+      snack(
+        context,
+        '${withParts.join(', ')} fitted or took off parts: it can only be '
+        'the job everything merges into.',
+      );
+      return;
+    }
+    final moving = away.where((j) => j.lines.isNotEmpty).length;
+    final excel = away.where(isExcelJob).length;
     if (!await confirm(
       context,
       'Merge ${away.length} into “${keep.title}”?',
-      'Their wording goes into the note of “${keep.title}” and they are '
-          'removed from Work done:\n'
-          '${[for (final j in away) '• ${j.title}'].join('\n')}\n\n'
-          'Costs and lines of “${keep.title}” are not touched.',
+      [
+        [for (final j in away) '• ${j.title}'].join('\n'),
+        'Their wording goes into the note of “${keep.title}” and they are '
+            'removed from Work done.',
+        if (moving > 0)
+          'Their cost lines move to “${keep.title}” (the costs stay in the '
+              'ledger, linked to it).',
+        if (excel > 0)
+          '$excel of them came from your Excel. A later Excel re-import may '
+              'offer them again.',
+      ].join('\n\n'),
       ok: 'Merge',
     )) {
       return;
     }
     if (!mounted) return;
     setState(() => busy = true);
-    final s = await StoreScope.of(context)
-        .mergeJobsInto(car.id, away, keep, why: 'merged by hand');
+    final why = await StoreScope.of(context)
+        .mergeJobsChosen(car.id, away, keep);
     if (!mounted) return;
     setState(() {
       busy = false;
-      if (s != SyncState.failed) picked.clear();
+      if (why.isEmpty) picked.clear();
     });
-    snack(context, switch (s) {
-      SyncState.failed => 'The merge was not saved.',
-      SyncState.pending => 'Merged on this device, syncs when online.',
-      SyncState.confirmed => 'Merged into ${keep.title}.',
-    });
+    snack(
+      context,
+      why.isEmpty ? 'Merged into ${keep.title}.' : 'Not merged: $why',
+    );
   }
 
   /// Delete the selected jobs, after a confirm listing them.
@@ -361,49 +380,58 @@ class _JobsTabState extends State<JobsTab> {
   }
 }
 
-/// Which of [sel] to keep when merging (v0.29.5). Jobs with costs or parts
-/// can't be merged away, so when one of them is selected it must be the
-/// one kept; two or more of them can't be merged together.
+/// Which of [sel] everything merges into (v0.29.5): the owner picks any
+/// of them. A job with costs, parts or Excel source is suggested.
 Future<Job?> pickJobToKeep(BuildContext context, List<Job> sel) {
-  final heavy = [
-    for (final j in sel)
-      if (!isThinJob(j)) j,
-  ];
-  if (heavy.length > 1) {
-    return showDialog<Job>(
-      context: context,
-      builder: (d) => AlertDialog(
-        title: const Text('Can\'t merge these'),
-        content: Text(
-          'Only one job with costs, parts or Excel source can be in a merge '
-          '(it is the one kept). Selected:\n'
-          '${[for (final j in heavy) '• ${j.title}'].join('\n')}\n\n'
-          'Unselect all but one of them, or delete the ones you don\'t need.',
+  final suggested = sel.firstWhere(
+    (j) => !isThinJob(j),
+    orElse: () => sel.first,
+  );
+  var pick = suggested;
+  return showDialog<Job>(
+    context: context,
+    builder: (d) => StatefulBuilder(
+      builder: (d, set) => AlertDialog(
+        title: const Text('Merge everything into which job?'),
+        content: SingleChildScrollView(
+          child: RadioGroup<String>(
+            groupValue: pick.id,
+            onChanged: (v) =>
+                set(() => pick = sel.firstWhere((j) => j.id == v)),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final j in sel)
+                  RadioListTile<String>(
+                    contentPadding: EdgeInsets.zero,
+                    value: j.id,
+                    title: Text(j.title.isEmpty ? '(no title)' : j.title),
+                    subtitle: Text(
+                      [
+                        j.tarih.isEmpty ? 'Date not known' : fmtD(j.tarih),
+                        if (j.lines.isNotEmpty) '${j.lines.length} lines',
+                        if (j.parts.isNotEmpty) 'parts',
+                        if (isExcelJob(j)) 'Excel',
+                        if (identical(j, suggested) && !isThinJob(j))
+                          'suggested',
+                      ].join(' · '),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(d),
-            child: const Text('OK'),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(d, pick),
+            child: const Text('Next'),
           ),
         ],
       ),
-    );
-  }
-  if (heavy.length == 1) return Future.value(heavy.single);
-  return showDialog<Job>(
-    context: context,
-    builder: (d) => SimpleDialog(
-      title: const Text('Keep which job?'),
-      children: [
-        for (final j in sel)
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(d, j),
-            child: Text(
-              '${j.title.isEmpty ? '(no title)' : j.title}'
-              '${j.tarih.isEmpty ? '' : ' · ${fmtD(j.tarih)}'}',
-            ),
-          ),
-      ],
     ),
   );
 }

@@ -1798,6 +1798,64 @@ extension JobParts on Store {
     ];
   }
 
+  /// Merges [away] into [into], the job the owner picked (v0.29.5).
+  /// Money lines of [away] move to [into] first, with their cost shares
+  /// handed over in one checked transaction ([saveJobAllocated] with
+  /// takeFrom), then wording, records and links follow ([mergeJobsInto]).
+  /// A job that fitted or took off parts can only be the one kept. Returns
+  /// '' when merged, otherwise why not.
+  Future<String> mergeJobsChosen(String car, List<Job> away, Job into) async {
+    final others = [
+      for (final j in away)
+        if (j.id != into.id) j,
+    ];
+    final withParts = [
+      for (final j in others)
+        if (j.parts.isNotEmpty) j.title,
+    ];
+    if (withParts.isNotEmpty) {
+      return '${withParts.join(', ')} fitted or took off parts, so it can '
+          'only be the job kept';
+    }
+    var target = into;
+    final heavy = [
+      for (final j in others)
+        if (j.lines.isNotEmpty) j,
+    ];
+    if (heavy.isNotEmpty) {
+      final costs = {
+        for (final c in costsOf(car)) c.id: c,
+        for (final c in garageCostsAsCosts(gcosts)) c.id: c,
+      };
+      double whole(String cid) => (costs[cid]?.tutar ?? 0).toDouble();
+      final lines = [
+        ...((into.data['lines'] as List?) ?? const []),
+        for (final j in heavy) ...((j.data['lines'] as List?) ?? const []),
+      ];
+      final data = {...into.data, 'lines': lines};
+      final r = await saveJobAllocated(
+        car,
+        data,
+        id: into.id,
+        takeFrom: {
+          for (final j in heavy)
+            if (jobShares(j.data, whole) case final m when m.isNotEmpty)
+              j.id: m,
+        },
+      );
+      if (!r.ok) return r.message.isEmpty ? 'not saved' : r.message;
+      target = Job(into.id, data);
+    }
+    final s = await mergeJobsInto(
+      car,
+      others,
+      target,
+      why: 'merged by hand',
+      linesMoved: true,
+    );
+    return s == SyncState.failed ? 'not saved' : '';
+  }
+
   /// Deletes Work done [jobId] of [car]: its part events are reversed and
   /// the shares it carried released, in one transaction (history is never
   /// deleted). Needs a connection when it has parts.

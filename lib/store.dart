@@ -719,16 +719,21 @@ class Store extends ChangeNotifier {
   /// in Work done): each one's wording and whole record go into [into]
   /// ([mergeTwinUpdate], one after the other), links that pointed at them
   /// point at [into], and they are removed. One batch. Jobs with money
-  /// lines or parts are never merged away ([isThinJob]); they are skipped.
+  /// lines or parts are skipped here, unless [linesMoved] says
+  /// [mergeJobsChosen] already moved their money lines to [into].
   Future<SyncState> mergeJobsInto(
     String car,
     List<Job> froms,
     Job into, {
     String why = '',
+    bool linesMoved = false,
   }) {
     final gone = [
       for (final f in froms)
-        if (f.id != into.id && isThinJob(f)) f,
+        if (f.id != into.id &&
+            f.parts.isEmpty &&
+            (linesMoved || f.lines.isEmpty))
+          f,
     ];
     if (gone.isEmpty) return Future.value(SyncState.confirmed);
     final ids = {for (final f in gone) f.id};
