@@ -338,4 +338,117 @@ void main() {
       isEmpty,
     );
   });
+
+  test(
+    'integration v0.29.5: several merged into one, notes kept in order',
+    () async {
+      final db = FakeFirebaseFirestore();
+      final u = db.collection('users').doc('u');
+      final car = u.collection('garage').doc('p');
+      await car.set({'name': '997'});
+      await car.collection('jobs').doc('x46').set({...cila.data});
+      await car.collection('jobs').doc('x42').set({...tente.data});
+      await car.collection('jobs').doc('p1').set({...wax.data, 'note': 'One'});
+      await car.collection('jobs').doc('p3').set({...polish.data, 'km': 95400});
+      await car.collection('wish').doc('w1').set({'title': 'W', 'job': 'p1'});
+      final st = Store('u', db: db)..syncWait = const Duration(seconds: 1);
+      st.start();
+      for (var i = 0; i < 5; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      Job of(String id) => st.jobsOf('p').firstWhere((j) => j.id == id);
+      // x42 has lines: it is skipped, never merged away.
+      await st.mergeJobsInto('p', [of('p1'), of('p3'), of('x42')], of('x46'));
+      final ids = (await car.collection('jobs').get()).docs.map((d) => d.id);
+      expect(ids.toSet(), {'x46', 'x42'});
+      final x = (await car.collection('jobs').doc('x46').get()).data()!;
+      expect(
+        x['note'],
+        'Also recorded as “Final exterior wax application” (ChatGPT record, '
+        '08.09.2026).\nOne\n\nAlso recorded as “Autoglym Super Resin Polish '
+        'applied” (ChatGPT record, 07.09.2026).',
+      );
+      expect(x['km'], 95400);
+      expect(
+        [for (final m in x['mergedFrom'] as List) (m as Map)['id']],
+        ['p1', 'p3'],
+      );
+      expect(x['lines'], cila.data['lines']);
+      expect(
+        (await car.collection('wish').doc('w1').get()).data()!['job'],
+        'x46',
+      );
+    },
+  );
+
+  test(
+    'integration v0.29.5: merge into a job without costs moves the lines',
+    () async {
+      final db = FakeFirebaseFirestore();
+      final u = db.collection('users').doc('u');
+      final car = u.collection('garage').doc('p');
+      await car.set({'name': '997', 'currency': 'EUR'});
+      await car.collection('costs').doc('c1').set({
+        'item': 'Tente koruma malzeme',
+        'tutar': 1706.45,
+        'pb': 'TL',
+        'tarih': '2026-09-07',
+        'type': 'restoration',
+        'src': 'xlsx',
+        'alloc': ['x42'],
+      });
+      await car.collection('jobs').doc('x42').set({
+        'tarih': '2026-09-07',
+        'title': 'Tente Koruma',
+        'type': 'restoration',
+        'src': 'xlsx',
+        'lines': [
+          {
+            'item': 'Tente koruma malzeme',
+            'costIds': ['c1'],
+          },
+        ],
+      });
+      await car.collection('jobs').doc('p2').set({...top.data});
+      final st = Store('u', db: db)..syncWait = const Duration(seconds: 1);
+      st.start();
+      for (var i = 0; i < 5; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      Job of(String id) => st.jobsOf('p').firstWhere((j) => j.id == id);
+      final why = await st.mergeJobsChosen('p', [of('x42')], of('p2'));
+      expect(why, '');
+      final ids = (await car.collection('jobs').get()).docs.map((d) => d.id);
+      expect(ids.toList(), ['p2']);
+      final p2 = (await car.collection('jobs').doc('p2').get()).data()!;
+      expect(p2['title'], top.title);
+      expect((p2['lines'] as List).single['costIds'], ['c1']);
+      expect(p2['note'], 'Also recorded as “Tente Koruma”.');
+      final kept = (p2['mergedFrom'] as List).single as Map;
+      expect(kept['id'], 'x42');
+      expect((kept['lines'] as List), hasLength(1));
+      final c1 = (await car.collection('costs').doc('c1').get()).data()!;
+      expect(c1['alloc'], ['p2']);
+      expect(c1['tutar'], 1706.45);
+    },
+  );
+
+  test(
+    'integration v0.29.5: a job with parts can only be the one kept',
+    () async {
+      final db = FakeFirebaseFirestore();
+      final st = Store('u', db: db);
+      final withParts = Job('j', {
+        'tarih': '2026-09-07',
+        'title': 'Struts',
+        'parts': [
+          {'e': 'e1', 'act': 'fitted', 'item': 'i1'},
+        ],
+      });
+      expect(
+        await st.mergeJobsChosen('p', [withParts], top),
+        contains('can only be the job kept'),
+      );
+    },
+  );
 }

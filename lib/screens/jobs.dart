@@ -48,9 +48,23 @@ double jobTotal(Job j, Car car, List<Cost> costs, Money m) {
   return t;
 }
 
-class JobsTab extends StatelessWidget {
+class JobsTab extends StatefulWidget {
   final Car car;
   const JobsTab({super.key, required this.car});
+  @override
+  State<JobsTab> createState() => _JobsTabState();
+}
+
+class _JobsTabState extends State<JobsTab> {
+  /// Jobs picked for merge or delete (v0.29.5): long-press starts it.
+  final picked = <String>{};
+  bool busy = false;
+
+  Car get car => widget.car;
+
+  void _toggle(Job j) => setState(() {
+    if (!picked.remove(j.id)) picked.add(j.id);
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -74,8 +88,12 @@ class JobsTab extends StatelessWidget {
                 ]))
               j,
         ];
-        final twins = q.isEmpty ? jobTwins(all).length : 0;
-        return ListView(
+        final twins = q.isEmpty && picked.isEmpty ? jobTwins(all).length : 0;
+        final sel = [
+          for (final j in all)
+            if (picked.contains(j.id)) j,
+        ];
+        final list = ListView(
           padding: const EdgeInsets.only(bottom: 96),
           children: [
             if (twins > 0)
@@ -96,11 +114,25 @@ class JobsTab extends StatelessWidget {
                   onTap: () => openPage(context, JobTwinsPage(car: car)),
                 ),
               ),
+            if (picked.isEmpty && jobs.length > 1)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 4, 16, 0),
+                child: Text(
+                  'Long-press a job to select several, then merge or delete.',
+                  style: TextStyle(color: PL.muted, fontSize: 12),
+                ),
+              ),
             for (final j in jobs)
               Card(
                 margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                color: picked.contains(j.id)
+                    ? PL.red.withValues(alpha: .18)
+                    : null,
                 child: InkWell(
-                  onTap: () => openPage(context, JobEditor(car: car, job: j)),
+                  onLongPress: () => _toggle(j),
+                  onTap: picked.isNotEmpty
+                      ? () => _toggle(j)
+                      : () => openPage(context, JobEditor(car: car, job: j)),
                   child: Padding(
                     padding: const EdgeInsets.all(12),
                     child: Column(
@@ -108,6 +140,16 @@ class JobsTab extends StatelessWidget {
                       children: [
                         Row(
                           children: [
+                            if (picked.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: Icon(
+                                  picked.contains(j.id)
+                                      ? Icons.check_box
+                                      : Icons.check_box_outline_blank,
+                                  size: 22,
+                                ),
+                              ),
                             Expanded(
                               child: Text(
                                 j.title.isEmpty ? '(no title)' : j.title,
@@ -196,9 +238,202 @@ class JobsTab extends StatelessWidget {
               ),
           ],
         );
+        if (sel.isEmpty) return list;
+        return Column(
+          children: [
+            Material(
+              color: PL.surface2,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'Cancel',
+                      icon: const Icon(Icons.close),
+                      onPressed: () => setState(picked.clear),
+                    ),
+                    Expanded(child: Text('${sel.length} selected')),
+                    TextButton.icon(
+                      icon: const Icon(Icons.call_merge),
+                      label: const Text('Merge'),
+                      onPressed: busy || sel.length < 2
+                          ? null
+                          : () => _merge(sel),
+                    ),
+                    TextButton.icon(
+                      icon: const Icon(Icons.delete_outline),
+                      label: const Text('Delete'),
+                      onPressed: busy ? null : () => _delete(sel),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(child: list),
+          ],
+        );
       },
     );
   }
+
+  /// Merge the selected jobs into the one you pick. Money lines of the
+  /// others move to it; a job with parts can only be the one kept.
+  Future<void> _merge(List<Job> sel) async {
+    final keep = await pickJobToKeep(context, sel);
+    if (keep == null || !mounted) return;
+    final away = [
+      for (final j in sel)
+        if (j.id != keep.id) j,
+    ];
+    final withParts = [
+      for (final j in away)
+        if (j.parts.isNotEmpty) j.title,
+    ];
+    if (withParts.isNotEmpty) {
+      snack(
+        context,
+        '${withParts.join(', ')} fitted or took off parts: it can only be '
+        'the job everything merges into.',
+      );
+      return;
+    }
+    final moving = away.where((j) => j.lines.isNotEmpty).length;
+    final excel = away.where(isExcelJob).length;
+    if (!await confirm(
+      context,
+      'Merge ${away.length} into “${keep.title}”?',
+      [
+        [for (final j in away) '• ${j.title}'].join('\n'),
+        'Their wording goes into the note of “${keep.title}” and they are '
+            'removed from Work done.',
+        if (moving > 0)
+          'Their cost lines move to “${keep.title}” (the costs stay in the '
+              'ledger, linked to it).',
+        if (excel > 0)
+          '$excel of them came from your Excel. A later Excel re-import may '
+              'offer them again.',
+      ].join('\n\n'),
+      ok: 'Merge',
+    )) {
+      return;
+    }
+    if (!mounted) return;
+    setState(() => busy = true);
+    final why = await StoreScope.of(context)
+        .mergeJobsChosen(car.id, away, keep);
+    if (!mounted) return;
+    setState(() {
+      busy = false;
+      if (why.isEmpty) picked.clear();
+    });
+    snack(
+      context,
+      why.isEmpty ? 'Merged into ${keep.title}.' : 'Not merged: $why',
+    );
+  }
+
+  /// Delete the selected jobs, after a confirm listing them.
+  Future<void> _delete(List<Job> sel) async {
+    final st = StoreScope.of(context);
+    final excel = sel.where(isExcelJob).length;
+    final costs = sel.where((j) => j.lines.isNotEmpty).length;
+    final parts = sel.where((j) => j.parts.isNotEmpty).length;
+    if (!await confirm(
+      context,
+      'Delete ${sel.length} job${sel.length == 1 ? '' : 's'}?',
+      [
+        [for (final j in sel) '• ${j.title}'].join('\n'),
+        if (costs > 0)
+          '$costs of them have cost lines. The costs stay in the ledger; '
+              'only the Work done record goes.',
+        if (parts > 0)
+          '$parts of them fitted or took off parts: those part events are '
+              'reversed.',
+        if (excel > 0)
+          '$excel of them came from your Excel. A later Excel re-import may '
+              'offer them again.',
+        'This cannot be undone.',
+      ].join('\n\n'),
+      ok: 'Delete',
+    )) {
+      return;
+    }
+    if (!mounted) return;
+    setState(() => busy = true);
+    final failed = <String>[];
+    for (final j in sel) {
+      final r = await st.deleteJobChecked(car.id, j.id);
+      if (!r.ok) failed.add('${j.title}: ${r.message}');
+    }
+    if (!mounted) return;
+    setState(() {
+      busy = false;
+      picked.clear();
+    });
+    snack(
+      context,
+      failed.isEmpty
+          ? 'Deleted ${sel.length} job${sel.length == 1 ? '' : 's'}.'
+          : '${sel.length - failed.length} deleted. Not deleted: '
+                '${failed.join('; ')}',
+    );
+  }
+}
+
+/// Which of [sel] everything merges into (v0.29.5): the owner picks any
+/// of them. A job with costs, parts or Excel source is suggested.
+Future<Job?> pickJobToKeep(BuildContext context, List<Job> sel) {
+  final suggested = sel.firstWhere(
+    (j) => !isThinJob(j),
+    orElse: () => sel.first,
+  );
+  var pick = suggested;
+  return showDialog<Job>(
+    context: context,
+    builder: (d) => StatefulBuilder(
+      builder: (d, set) => AlertDialog(
+        title: const Text('Merge everything into which job?'),
+        content: SingleChildScrollView(
+          child: RadioGroup<String>(
+            groupValue: pick.id,
+            onChanged: (v) =>
+                set(() => pick = sel.firstWhere((j) => j.id == v)),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final j in sel)
+                  RadioListTile<String>(
+                    contentPadding: EdgeInsets.zero,
+                    value: j.id,
+                    title: Text(j.title.isEmpty ? '(no title)' : j.title),
+                    subtitle: Text(
+                      [
+                        j.tarih.isEmpty ? 'Date not known' : fmtD(j.tarih),
+                        if (j.lines.isNotEmpty) '${j.lines.length} lines',
+                        if (j.parts.isNotEmpty) 'parts',
+                        if (isExcelJob(j)) 'Excel',
+                        if (identical(j, suggested) && !isThinJob(j))
+                          'suggested',
+                      ].join(' · '),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(d),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(d, pick),
+            child: const Text('Next'),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _LineCtl {

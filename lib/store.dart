@@ -712,39 +712,76 @@ class Store extends ChangeNotifier {
   /// Excel job ([mergeTwinUpdate]), whatever pointed at it (wishlist,
   /// library, maintenance ticks) points at the Excel job, and the pasted
   /// copy is removed. One batch.
-  Future<SyncState> mergeJobTwin(String car, Job pasted, Job excel) {
-    final to = excel.id, from = pasted.id;
+  Future<SyncState> mergeJobTwin(String car, Job pasted, Job excel) =>
+      mergeJobsInto(car, [pasted], excel, why: 'same job twice');
+
+  /// Merges every job of [froms] into [into] (v0.29.5, several selected
+  /// in Work done): each one's wording and whole record go into [into]
+  /// ([mergeTwinUpdate], one after the other), links that pointed at them
+  /// point at [into], and they are removed. One batch. Jobs with money
+  /// lines or parts are skipped here, unless [linesMoved] says
+  /// [mergeJobsChosen] already moved their money lines to [into].
+  Future<SyncState> mergeJobsInto(
+    String car,
+    List<Job> froms,
+    Job into, {
+    String why = '',
+    bool linesMoved = false,
+  }) {
+    final gone = [
+      for (final f in froms)
+        if (f.id != into.id &&
+            f.parts.isEmpty &&
+            (linesMoved || f.lines.isEmpty))
+          f,
+    ];
+    if (gone.isEmpty) return Future.value(SyncState.confirmed);
+    final ids = {for (final f in gone) f.id};
+    final to = into.id;
+    var cur = into;
+    final update = <String, dynamic>{};
+    for (final f in gone) {
+      final u = mergeTwinUpdate(cur, f);
+      update.addAll(u);
+      cur = Job(to, {...cur.data, ...u});
+    }
     final s = _commit([
-      (b) => b.update(jobsRef(car).doc(to), mergeTwinUpdate(excel, pasted)),
+      (b) => b.update(jobsRef(car).doc(to), update),
       for (final w in wishOf(car))
-        if (w.job == from) (b) => b.update(wishRef(car).doc(w.id), {'job': to}),
+        if (ids.contains(w.job))
+          (b) => b.update(wishRef(car).doc(w.id), {'job': to}),
       for (final l in library)
-        if (l.jobs.contains(from) && (l.cars.isEmpty || l.cars.contains(car)))
+        if (l.jobs.any(ids.contains) &&
+            (l.cars.isEmpty || l.cars.contains(car)))
           (b) => b.update(libraryRef.doc(l.id), {
             'jobs': [
               for (final j in l.jobs)
-                if (j != from) j,
+                if (!ids.contains(j)) j,
               if (!l.jobs.contains(to)) to,
             ],
           }),
       for (final m in maintOf(car))
-        if (m.doneMoved.any((x) => x.endsWith('→$from')))
+        if (m.doneMoved.any((x) => ids.any((i) => x.endsWith('→$i'))))
           (b) => b.update(maintRef(car).doc(m.id), {
             'doneMoved': [
               for (final x in m.doneMoved)
-                x.endsWith('→$from')
-                    ? '${x.substring(0, x.length - from.length)}$to'
-                    : x,
+                if (x.lastIndexOf('→') case final k
+                    when k >= 0 && ids.contains(x.substring(k + 1)))
+                  '${x.substring(0, k + 1)}$to'
+                else
+                  x,
             ],
           }),
-      (b) => b.delete(jobsRef(car).doc(from)),
-    ], what: 'Merging ${pasted.title}');
-    logChange(
-      car,
-      'Work done: “${pasted.title}” merged into “${excel.title}” '
-      '(same job twice)',
-      group: 'Jobs',
-    );
+      for (final f in gone) (b) => b.delete(jobsRef(car).doc(f.id)),
+    ], what: 'Merging into ${into.title}');
+    for (final f in gone) {
+      logChange(
+        car,
+        'Work done: “${f.title}” merged into “${into.title}”'
+        '${why.isEmpty ? '' : ' ($why)'}',
+        group: 'Jobs',
+      );
+    }
     return s;
   }
 

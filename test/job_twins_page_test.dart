@@ -101,4 +101,56 @@ void main() {
     );
     expect(find.byTooltip('Merge into another job'), findsNothing);
   });
+
+  testWidgets('v0.29.5: long-press selects, tap adds, Merge and Delete', (
+    t,
+  ) async {
+    await t.pumpWidget(
+      StoreScope(
+        store: store(),
+        child: MaterialApp(
+          home: Scaffold(body: JobsTab(car: car)),
+        ),
+      ),
+    );
+    await t.longPress(find.text('Autoglym Super Resin Polish applied'));
+    await t.pump();
+    expect(find.text('1 selected'), findsOneWidget);
+    // The "listed twice" banner steps aside while selecting.
+    expect(find.text('1 job may be listed twice'), findsNothing);
+    await t.tap(find.text('Cila ve Boya Koruma'));
+    await t.pump();
+    expect(find.text('2 selected'), findsOneWidget);
+    expect(find.text('Merge'), findsOneWidget);
+    expect(find.text('Delete'), findsOneWidget);
+    // You pick the job everything merges into; the one with costs is
+    // suggested, and any of them can be picked.
+    await t.tap(find.text('Merge'));
+    await t.pumpAndSettle();
+    expect(find.text('Merge everything into which job?'), findsOneWidget);
+    expect(find.textContaining('suggested'), findsOneWidget);
+    await t.tap(find.text('Autoglym Super Resin Polish applied').last);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Next'));
+    await t.pumpAndSettle();
+    expect(
+      find.text('Merge 1 into “Autoglym Super Resin Polish applied”?'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Their cost lines move'), findsOneWidget);
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Tente Koruma'));
+    await t.pump();
+    // Delete asks first.
+    await t.tap(find.text('Delete'));
+    await t.pumpAndSettle();
+    expect(find.text('Delete 3 jobs?'), findsOneWidget);
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+    expect(find.text('3 selected'), findsOneWidget);
+    await t.tap(find.byTooltip('Cancel'));
+    await t.pump();
+    expect(find.textContaining('selected'), findsNothing);
+  });
 }
