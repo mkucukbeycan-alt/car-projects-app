@@ -1570,15 +1570,23 @@ class _PhotoPageState extends State<PhotoPage> {
           if (build.isEmpty)
             const Empty('No build sheet items yet to tag this photo with.'),
           ..._physical(st),
-          const SizedBox(height: 16),
-          FilledButton(
+        ],
+      ),
+      // Save stays in reach however long the list of parts is (owner UAT
+      // 2026-12-11: it was at the end of the list, behind the phone's bar).
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: FilledButton(
+            key: const ValueKey('photo-page-save'),
             onPressed: () {
               _save(st);
               Navigator.pop(context);
             },
             child: const Text('Save'),
           ),
-        ],
+        ),
       ),
     );
   }

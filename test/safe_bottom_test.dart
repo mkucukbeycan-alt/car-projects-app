@@ -2,6 +2,7 @@
 // Samsung three-button bar covered Take photo / From gallery).
 import 'package:carprojects/main.dart' show appFrame;
 import 'package:carprojects/models.dart';
+import 'package:carprojects/screens/build_sheet.dart';
 import 'package:carprojects/screens/photos_tab.dart';
 import 'package:carprojects/store.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -90,5 +91,32 @@ void main() {
     );
     // Scaffold leaves room for the keyboard only, not keyboard + bar.
     expect(t.getRect(find.byKey(const ValueKey('body'))).bottom, 800 - 300);
+  });
+
+  testWidgets('photo details: Save is pinned above the phone bar', (t) async {
+    // Owner UAT 2026-12-11: with many parts to tag, Save was at the end of
+    // the list and behind the phone's bar.
+    final st = Store('u', db: _Db());
+    st.carsLoaded = true;
+    final car = Car('c', {'name': '997', 'make': 'Porsche'});
+    st.cars = [car];
+    st.build['c'] = [
+      for (var i = 0; i < 60; i++)
+        BuildItem('b$i', {'unit': 'Engine', 'name': 'Part $i'}),
+    ];
+    final p = CarPhoto('x', {'url': 'https://x/x.jpg', 'role': 'Condition'});
+    await phone(
+      t,
+      StoreScope(
+        store: st,
+        child: PhotoPage(car: car, photo: p),
+      ),
+    );
+    await t.pump();
+    final save = find.byKey(const ValueKey('photo-page-save'));
+    expect(save, findsOneWidget);
+    final r = t.getRect(save);
+    expect(r.top, greaterThan(400)); // at the bottom, no scrolling needed
+    expect(r.bottom, lessThanOrEqualTo(800 - bar));
   });
 }
