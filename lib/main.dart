@@ -31,20 +31,32 @@ class CarProjectsApp extends StatelessWidget {
       themeMode: ThemeMode.dark,
       theme: PL.theme(),
       darkTheme: PL.theme(),
-      // On a wide screen (PC browser) keep pages to a readable width.
-      builder: (context, child) => ColoredBox(
-        color: PL.bg,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1100),
-            child: child,
-          ),
-        ),
-      ),
+      builder: appFrame,
       home: const AuthGate(),
     );
   }
 }
+
+/// Around every page, sheet and dialog. On a wide screen (PC browser) pages
+/// keep to a readable width. On a phone that draws the app behind its own
+/// buttons (Android edge to edge, e.g. Samsung's three-button bar), the
+/// app stops above them, so no button or last line hides behind the
+/// phone's bar (owner UAT 2026-12-10). With the keyboard up the padding is
+/// nil and the keyboard is handled as before.
+Widget appFrame(BuildContext context, Widget? child) => ColoredBox(
+  color: PL.bg,
+  child: SafeArea(
+    top: false,
+    left: false,
+    right: false,
+    child: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1100),
+        child: child,
+      ),
+    ),
+  ),
+);
 
 class AuthGate extends StatelessWidget {
   const AuthGate({super.key});
