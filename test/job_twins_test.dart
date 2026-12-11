@@ -338,4 +338,46 @@ void main() {
       isEmpty,
     );
   });
+
+  test(
+    'integration v0.29.5: several merged into one, notes kept in order',
+    () async {
+      final db = FakeFirebaseFirestore();
+      final u = db.collection('users').doc('u');
+      final car = u.collection('garage').doc('p');
+      await car.set({'name': '997'});
+      await car.collection('jobs').doc('x46').set({...cila.data});
+      await car.collection('jobs').doc('x42').set({...tente.data});
+      await car.collection('jobs').doc('p1').set({...wax.data, 'note': 'One'});
+      await car.collection('jobs').doc('p3').set({...polish.data, 'km': 95400});
+      await car.collection('wish').doc('w1').set({'title': 'W', 'job': 'p1'});
+      final st = Store('u', db: db)..syncWait = const Duration(seconds: 1);
+      st.start();
+      for (var i = 0; i < 5; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      Job of(String id) => st.jobsOf('p').firstWhere((j) => j.id == id);
+      // x42 has lines: it is skipped, never merged away.
+      await st.mergeJobsInto('p', [of('p1'), of('p3'), of('x42')], of('x46'));
+      final ids = (await car.collection('jobs').get()).docs.map((d) => d.id);
+      expect(ids.toSet(), {'x46', 'x42'});
+      final x = (await car.collection('jobs').doc('x46').get()).data()!;
+      expect(
+        x['note'],
+        'Also recorded as “Final exterior wax application” (ChatGPT record, '
+        '08.09.2026).\nOne\n\nAlso recorded as “Autoglym Super Resin Polish '
+        'applied” (ChatGPT record, 07.09.2026).',
+      );
+      expect(x['km'], 95400);
+      expect(
+        [for (final m in x['mergedFrom'] as List) (m as Map)['id']],
+        ['p1', 'p3'],
+      );
+      expect(x['lines'], cila.data['lines']);
+      expect(
+        (await car.collection('wish').doc('w1').get()).data()!['job'],
+        'x46',
+      );
+    },
+  );
 }
