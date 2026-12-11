@@ -1331,7 +1331,12 @@ class _PhotoPageState extends State<PhotoPage> {
   late final items = {...widget.photo.items};
   late final parts = {...widget.photo.parts};
   late final roles = {...widget.photo.roles};
-  late String taken = widget.photo.taken;
+
+  /// The taken date picked on this page, or null when not changed here.
+  /// Unchanged, the stored date is kept: "Replace with original" can read
+  /// a date while this page is open, and Save must not wipe it (owner UAT
+  /// 2026-12-11: the date showed only after a few uploads).
+  String? takenSet;
   late bool leaveOut = widget.photo.leaveOut;
 
   /// Work done records showing this photo (kept on the job, owner
@@ -1362,7 +1367,7 @@ class _PhotoPageState extends State<PhotoPage> {
               e.value != role)
             e.key: e.value,
       },
-      'taken': taken,
+      if (takenSet != null) 'taken': takenSet,
       'partNo': partNo.text.trim(),
       'note': note.text.trim(),
       if (leaveOut != p.leaveOut)
@@ -1503,6 +1508,7 @@ class _PhotoPageState extends State<PhotoPage> {
     final now =
         st.photosOf(widget.car.id).where((x) => x.id == p.id).firstOrNull ?? p;
     final build = st.buildOf(widget.car.id);
+    final taken = takenSet ?? now.taken;
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -1570,7 +1576,7 @@ class _PhotoPageState extends State<PhotoPage> {
                     taken,
                     title: 'When was it taken?',
                   );
-                  if (d != null) setState(() => taken = d);
+                  if (d != null) setState(() => takenSet = d);
                 },
               ),
               Text(
