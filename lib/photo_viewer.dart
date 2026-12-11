@@ -232,6 +232,7 @@ class _ZoomableState extends State<_Zoomable> {
       child: Center(
         child: NetPhoto(
           imageUrl: widget.url,
+          full: true,
           fit: BoxFit.contain,
           placeholder: (_, _) =>
               const Center(child: CircularProgressIndicator()),

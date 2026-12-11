@@ -350,12 +350,21 @@ void main() {
       await _settle(t);
       expect(find.text('Front'), findsOneWidget);
       expect(find.byKey(const ValueKey('photo-crop')), findsOneWidget);
-      expect(find.byType(PopupMenuButton<String>), findsNothing);
+      // Not edited: the menu offers the full-quality original, no undo.
+      await t.tap(find.byType(PopupMenuButton<String>));
+      await _settle(t);
+      expect(find.text('Replace with original'), findsOneWidget);
+      expect(find.text('Undo crop and rotate'), findsNothing);
+      await t.tapAt(const Offset(5, 300));
+      await _settle(t);
       await t.fling(find.byType(PageView), const Offset(-300, 0), 1000);
       await _settle(t);
       expect(find.text('Rear'), findsOneWidget);
-      // Edited before: undo is offered.
-      expect(find.byType(PopupMenuButton<String>), findsOneWidget);
+      // Edited before: undo is offered too.
+      await t.tap(find.byType(PopupMenuButton<String>));
+      await _settle(t);
+      expect(find.text('Replace with original'), findsOneWidget);
+      expect(find.text('Undo crop and rotate'), findsOneWidget);
     });
   });
 }

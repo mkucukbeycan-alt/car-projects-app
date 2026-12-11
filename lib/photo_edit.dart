@@ -73,7 +73,7 @@ Uint8List applyPhotoEdit(
   PhotoEdit e, {
   int shownW = 0,
   int shownH = 0,
-  int quality = 92,
+  int quality = 95, // full size, near lossless (owner 2026-12-11)
 }) {
   final src = im.decodeImage(bytes);
   final exif = src == null ? null : im.ExifData.from(src.exif);

@@ -1451,6 +1451,11 @@ class _PhotoPageState extends State<PhotoPage> {
               onPressed: () => undoPhotoEdit(context, st, widget.car, now),
             ),
           IconButton(
+            tooltip: 'Replace with original (full quality)',
+            icon: const Icon(Icons.high_quality_outlined),
+            onPressed: () => replaceCarPhoto(context, st, widget.car, now),
+          ),
+          IconButton(
             tooltip: 'Delete photo',
             icon: const Icon(Icons.delete_outline),
             onPressed: () async {
