@@ -324,12 +324,19 @@ void main() {
           'url': 'https://x/a.jpg',
           'caption': 'Front',
           'tarih': '2026-12-01',
+          'items': ['part1'],
         }),
         CarPhoto('b', {
           'url': 'https://x/b.jpg',
           'caption': 'Rear',
           'tarih': '2026-12-02',
           'orig': 'https://x/b0.jpg',
+        }),
+      ];
+      st.jobs['c'] = [
+        Job('j', {
+          'title': 'Paint',
+          'photos': ['a'],
         }),
       ];
       await t.pumpWidget(
@@ -350,21 +357,24 @@ void main() {
       await _settle(t);
       expect(find.text('Front'), findsOneWidget);
       expect(find.byKey(const ValueKey('photo-crop')), findsOneWidget);
-      // Not edited: the menu offers the full-quality original, no undo.
-      await t.tap(find.byType(PopupMenuButton<String>));
+      // v0.29.6: no three-dots menu; Delete is right there, Undo only
+      // when the photo was cropped or turned.
+      expect(find.byType(PopupMenuButton<String>), findsNothing);
+      expect(find.byKey(const ValueKey('photo-delete')), findsOneWidget);
+      expect(find.byKey(const ValueKey('photo-undo')), findsNothing);
+      // Delete asks first and says what the photo is linked to.
+      await t.tap(find.byKey(const ValueKey('photo-delete')));
       await _settle(t);
-      expect(find.text('Replace with original'), findsOneWidget);
-      expect(find.text('Undo crop and rotate'), findsNothing);
-      await t.tapAt(const Offset(5, 300));
+      expect(find.text('Delete this photo?'), findsOneWidget);
+      expect(find.textContaining('1 part and 1 Work done job'), findsOneWidget);
+      await t.tap(find.text('Cancel'));
       await _settle(t);
+      expect(find.text('Front'), findsOneWidget);
       await t.fling(find.byType(PageView), const Offset(-300, 0), 1000);
       await _settle(t);
       expect(find.text('Rear'), findsOneWidget);
       // Edited before: undo is offered too.
-      await t.tap(find.byType(PopupMenuButton<String>));
-      await _settle(t);
-      expect(find.text('Replace with original'), findsOneWidget);
-      expect(find.text('Undo crop and rotate'), findsOneWidget);
+      expect(find.byKey(const ValueKey('photo-undo')), findsOneWidget);
     });
   });
 }
