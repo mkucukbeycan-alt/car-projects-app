@@ -1082,6 +1082,7 @@ class CarPhoto {
       partNo = _s(m['partNo']),
       note = _s(m['note']),
       leaveOut = m['leaveOut'] == true,
+      done = m['done'] == true,
       orig = _s(m['orig']),
       origThumb = _s(m['origThumb']);
 
@@ -1093,6 +1094,10 @@ class CarPhoto {
   /// UX-02: the owner chose to keep this photo out of presentation mode
   /// (for example a plate or a face in the picture). Shown everywhere else.
   final bool leaveOut;
+
+  /// The owner marked it sorted without linking it to anything (v0.31.0,
+  /// owner 2026-12-12: 500 photos, which ones are done?).
+  final bool done;
 
   final String system; // one of systems, or '' when not picked
   final List<String> also; // other systems it belongs to

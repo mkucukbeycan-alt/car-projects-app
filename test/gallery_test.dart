@@ -1,9 +1,11 @@
 // A car's photo gallery with hundreds of photos (owner 2026-12-12: 500+
 // Mustang photos): grouped by month and day taken, a handle to drag
-// through months, an Unsorted list, and several photos chosen at once to
-// link to a Work done or a part, date or delete. With SHOTS=1 it also
+// through months, a To sort list (v0.31.0: the default, sorted ones drop
+// out), and several photos chosen at once to link to a Work done or a part,
+// set purpose, system or words, mark Done, date or delete. With SHOTS=1 it also
 // writes screenshots (flutter test --update-goldens test/gallery_test.dart).
 import 'package:carprojects/net_photo.dart';
+import 'package:carprojects/screens/build_sheet.dart' show PhotoTile;
 import 'package:carprojects/screens/photos_tab.dart';
 import 'package:carprojects/store.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
@@ -115,22 +117,111 @@ Future<Map<String, dynamic>> _job(FakeFirebaseFirestore db) async =>
     (await carDoc(db, 'm').collection('jobs').doc('paint').get()).data()!;
 
 void main() {
-  testWidgets('grouped by month and day; Unsorted leaves out linked ones', (
+  testWidgets('opens on To sort; linked ones are Done; All ticks them', (
     t,
   ) async {
     final (_, st) = await _mustang(t);
     await _open(t, st);
-    expect(find.text('OCTOBER 2025 (30)'), findsOneWidget);
-    expect(find.text('Tue 28 Oct · 3'), findsOneWidget);
-    // Two in a Work done, one on a part: 87 not linked to anything.
-    expect(find.text('Unsorted 87'), findsOneWidget);
-    await _shot(t, '1-grouped');
-    await t.tap(find.byKey(const ValueKey('photo-unsorted')));
-    await t.pumpAndSettle();
+    // Two in a Work done, one on a part: 87 still to sort, shown first.
+    expect(find.text('To sort 87'), findsOneWidget);
+    expect(find.text('Done 3'), findsOneWidget);
+    expect(find.text('All 90'), findsOneWidget);
+    expect(find.text('OCTOBER 2025 (27)'), findsOneWidget);
     expect(find.byKey(const ValueKey('photo-tile-ph0')), findsNothing);
     expect(find.byKey(const ValueKey('photo-tile-ph5')), findsNothing);
     expect(find.byKey(const ValueKey('photo-tile-ph2')), findsOneWidget);
-    expect(find.text('OCTOBER 2025 (27)'), findsOneWidget);
+    await _shot(t, '1-to-sort');
+    await t.tap(find.byKey(const ValueKey('photo-view-done')));
+    await t.pumpAndSettle();
+    expect(find.text('OCTOBER 2025 (3)'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('photo-view-all')));
+    await t.pumpAndSettle();
+    expect(find.text('OCTOBER 2025 (30)'), findsOneWidget);
+    expect(find.text('Tue 28 Oct · 3'), findsOneWidget);
+    // Done ones carry a green tick in All.
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('photo-tile-ph0')),
+        matching: find.byIcon(Icons.check_circle),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('photo-tile-ph2')),
+        matching: find.byIcon(Icons.check_circle),
+      ),
+      findsNothing,
+    );
+    await _shot(t, '6-all-ticked');
+  });
+
+  testWidgets('purpose, system and words for many, then Done; undo', (t) async {
+    final (db, st) = await _mustang(t);
+    await _open(t, st);
+    await t.longPress(find.byKey(const ValueKey('photo-tile-ph2')));
+    await t.pumpAndSettle();
+    await t.tap(
+      find.byKey(const ValueKey('photo-day-October 2025-2025-10-26')),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('3 chosen'), findsOneWidget);
+    await _shot(t, '7-choose-bar');
+
+    await t.tap(find.byKey(const ValueKey('photo-pick-role')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('photo-role-Part number')));
+    await _sync(t);
+    // Tags keep the photos chosen and in To sort.
+    expect(find.text('3 chosen'), findsOneWidget);
+
+    await t.tap(find.byKey(const ValueKey('photo-pick-system')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('photo-system-Engine')));
+    await _sync(t);
+
+    await t.tap(find.byKey(const ValueKey('photo-pick-words')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).last, 'V6');
+    await t.tap(find.text('OK'));
+    await _sync(t);
+    // Twice adds it once.
+    await t.tap(find.byKey(const ValueKey('photo-pick-words')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).last, 'v6');
+    await t.tap(find.text('OK'));
+    await _sync(t);
+    for (final id in ['ph2', 'ph3', 'ph4']) {
+      final d = (await t.runAsync(
+        () => carDoc(db, 'm').collection('photos').doc(id).get(),
+      ))!.data()!;
+      expect(d['role'], 'Part number');
+      expect(d['system'], 'Engine');
+      expect(d['note'], 'V6');
+    }
+    expect(find.text('To sort 87'), findsOneWidget);
+
+    await t.tap(find.byKey(const ValueKey('photo-pick-done')));
+    await _sync(t);
+    expect(find.byKey(const ValueKey('photo-pick-bar')), findsNothing);
+    expect(find.text('To sort 84'), findsOneWidget);
+    expect(find.text('Done 6'), findsOneWidget);
+    expect(find.byKey(const ValueKey('photo-tile-ph3')), findsNothing);
+
+    // Search finds them by the words.
+    await t.tap(find.byKey(const ValueKey('photo-view-all')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).first, 'v6');
+    await t.pumpAndSettle();
+    expect(find.byType(PhotoTile), findsNWidgets(3));
+
+    // Back to sort: the button says so when all chosen are marked Done.
+    await t.longPress(find.byKey(const ValueKey('photo-tile-ph3')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('photo-pick-done')), findsNothing);
+    await t.tap(find.byKey(const ValueKey('photo-pick-undone')));
+    await _sync(t);
+    expect(find.text('To sort 85'), findsOneWidget);
   });
 
   testWidgets('choose a day and a photo, link them to Work done', (t) async {
@@ -162,7 +253,7 @@ void main() {
     );
     // Linked: no longer unsorted, choosing ends.
     expect(find.byKey(const ValueKey('photo-pick-bar')), findsNothing);
-    expect(find.text('Unsorted 84'), findsOneWidget);
+    expect(find.text('To sort 84'), findsOneWidget);
     expect(find.byKey(const ValueKey('photo-tile-ph3')), findsNothing);
   });
 
@@ -171,10 +262,15 @@ void main() {
   ) async {
     final (db, st) = await _mustang(t);
     await _open(t, st);
+    await t.tap(find.byKey(const ValueKey('photo-view-all')));
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('photo-pick-start')));
     await t.pumpAndSettle();
     expect(find.text('Tap photos to choose'), findsOneWidget);
     for (final id in ['ph0', 'ph6', 'ph7']) {
+      // The two-row choose bar pushes the grid down: scroll to each.
+      await t.ensureVisible(find.byKey(ValueKey('photo-tile-$id')));
+      await t.pumpAndSettle();
       await t.tap(find.byKey(ValueKey('photo-tile-$id')));
     }
     await t.pumpAndSettle();
@@ -190,7 +286,11 @@ void main() {
     expect(p6!.data()!['items'], ['mtrim']);
 
     // Choose again and date them.
+    await t.drag(find.byType(CustomScrollView), const Offset(0, 3000));
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('photo-pick-start')));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.byKey(const ValueKey('photo-tile-ph7')));
     await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('photo-tile-ph6')));
     await t.tap(find.byKey(const ValueKey('photo-tile-ph7')));
@@ -208,6 +308,8 @@ void main() {
     );
 
     // Delete two, one of them in the Work done: it drops out there too.
+    await t.drag(find.byType(CustomScrollView), const Offset(0, 3000));
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('photo-pick-start')));
     await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('photo-tile-ph0')));
