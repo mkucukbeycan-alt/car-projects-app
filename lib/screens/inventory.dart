@@ -779,7 +779,12 @@ List<Widget> _photosOf(BuildContext context, Store st, Item i) {
 }
 
 /// Picks a build sheet position of [car] (physical parts only).
-Future<BuildItem?> pickBuildPosition(BuildContext context, Store st, Car car) {
+Future<BuildItem?> pickBuildPosition(
+  BuildContext context,
+  Store st,
+  Car car, {
+  String? title,
+}) {
   final list = st.buildOf(car.id).where((b) => b.isPart).toList()
     ..sort(
       (a, b) => '${a.system}${a.unit}${a.name}'.compareTo(
@@ -789,7 +794,7 @@ Future<BuildItem?> pickBuildPosition(BuildContext context, Store st, Car car) {
   return showDialog<BuildItem>(
     context: context,
     builder: (d) => _SearchPick<BuildItem>(
-      title: 'Which position on ${car.title}?',
+      title: title ?? 'Which position on ${car.title}?',
       items: list,
       text: (b) => [b.name, b.unit, b.system, b.number],
       tile: (b) => ListTile(

@@ -2,7 +2,7 @@
 // <img> element, which needs no download permission (CORS) from the bucket;
 // on the phone it is cached on the device.
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:material_ui/material_ui.dart';
 
 import 'photo_viewer.dart';
@@ -29,8 +29,13 @@ class NetPhoto extends StatelessWidget {
     this.full = false,
   });
 
+  /// Tests draw pictures through this instead of the network.
+  @visibleForTesting
+  static Widget Function(String url, BoxFit? fit)? debugBuilder;
+
   @override
   Widget build(BuildContext context) {
+    if (debugBuilder case final b?) return b(imageUrl, fit);
     // Keyed by URL (UAT thumbnail defect): when a list reuses this spot for
     // another photo, a new image element is made instead of the old one
     // being kept. In the browser the old <img> otherwise stayed on screen
