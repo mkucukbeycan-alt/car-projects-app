@@ -67,26 +67,57 @@ Future<void> openCarPhotos(
               icon: const Icon(Icons.info_outline),
               onPressed: () => openPage(c, PhotoPage(car: car, photo: p)),
             ),
-          PopupMenuButton<String>(
-            onSelected: (v) => v == 'undo'
-                ? undoPhotoEdit(c, st, car, p)
-                : replaceCarPhoto(c, st, car, p),
-            itemBuilder: (_) => [
-              const PopupMenuItem(
-                value: 'replace',
-                child: Text('Replace with original'),
-              ),
-              if (p.edited)
-                const PopupMenuItem(
-                  value: 'undo',
-                  child: Text('Undo crop and rotate'),
-                ),
-            ],
+          // Undo sits out in the open when there is something to undo;
+          // the full-quality original is under Details (owner 2026-12-12:
+          // the three-dots menu had no use left).
+          if (p.edited)
+            IconButton(
+              key: const ValueKey('photo-undo'),
+              tooltip: 'Undo crop and rotate',
+              icon: const Icon(Icons.undo),
+              onPressed: () => undoPhotoEdit(c, st, car, p),
+            ),
+          // Delete without opening Details first (owner 2026-12-12).
+          IconButton(
+            key: const ValueKey('photo-delete'),
+            tooltip: 'Delete photo',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () => deleteCarPhoto(c, st, car, p),
           ),
         ];
       },
     ),
   );
+}
+
+/// Asks, then deletes [p]. Says what it is linked to, so a photo that
+/// proves a part or a job is not lost by accident. Returns true when
+/// deleted.
+Future<bool> deleteCarPhoto(
+  BuildContext context,
+  Store st,
+  Car car,
+  CarPhoto p,
+) async {
+  final jobs = st.jobsOf(car.id).where((j) => j.photos.contains(p.id)).length;
+  final parts = p.items.length;
+  final links = [
+    if (parts > 0) parts == 1 ? '1 part' : '$parts parts',
+    if (jobs > 0) jobs == 1 ? '1 Work done job' : '$jobs Work done jobs',
+  ];
+  if (!await confirm(
+    context,
+    'Delete this photo?',
+    links.isEmpty
+        ? 'It is removed from the car for good.'
+        : 'It is linked to ${links.join(' and ')}. It is removed from '
+              'there too, for good.',
+  )) {
+    return false;
+  }
+  st.deleteDoc(st.photosRef(car.id), p.id);
+  st.logChange(car.id, 'Deleted ${_what(p)}', group: 'Photos');
+  return true;
 }
 
 /// The picture's bytes, read from storage. In the browser this needs the

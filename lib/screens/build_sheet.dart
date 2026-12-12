@@ -1537,9 +1537,9 @@ class _PhotoPageState extends State<PhotoPage> {
             tooltip: 'Delete photo',
             icon: const Icon(Icons.delete_outline),
             onPressed: () async {
-              if (await confirm(context, 'Delete this photo?', '')) {
-                st.deleteDoc(st.photosRef(widget.car.id), p.id);
-                if (context.mounted) Navigator.pop(context);
+              if (await deleteCarPhoto(context, st, widget.car, now) &&
+                  context.mounted) {
+                Navigator.pop(context);
               }
             },
           ),
