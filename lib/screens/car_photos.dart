@@ -98,25 +98,40 @@ Future<bool> deleteCarPhoto(
   Store st,
   Car car,
   CarPhoto p,
+) => deleteCarPhotos(context, st, car, [p]);
+
+/// Asks once, then deletes all of [ps] (v0.30.0: several picked in the
+/// gallery). Returns true when deleted.
+Future<bool> deleteCarPhotos(
+  BuildContext context,
+  Store st,
+  Car car,
+  List<CarPhoto> ps,
 ) async {
-  final jobs = st.jobsOf(car.id).where((j) => j.photos.contains(p.id)).length;
-  final parts = p.items.length;
+  if (ps.isEmpty) return false;
+  final ids = {for (final p in ps) p.id};
+  final jobs = st
+      .jobsOf(car.id)
+      .where((j) => j.photos.any(ids.contains))
+      .length;
+  final parts = {for (final p in ps) ...p.items}.length;
   final links = [
     if (parts > 0) parts == 1 ? '1 part' : '$parts parts',
     if (jobs > 0) jobs == 1 ? '1 Work done job' : '$jobs Work done jobs',
   ];
+  final one = ps.length == 1;
   if (!await confirm(
     context,
-    'Delete this photo?',
+    one ? 'Delete this photo?' : 'Delete ${ps.length} photos?',
     links.isEmpty
-        ? 'It is removed from the car for good.'
-        : 'It is linked to ${links.join(' and ')}. It is removed from '
-              'there too, for good.',
+        ? '${one ? 'It is' : 'They are'} removed from the car for good.'
+        : '${one ? 'It is' : 'They are'} linked to ${links.join(' and ')}. '
+              '${one ? 'It is' : 'They are'} removed from there too, for '
+              'good.',
   )) {
     return false;
   }
-  st.deleteDoc(st.photosRef(car.id), p.id);
-  st.logChange(car.id, 'Deleted ${_what(p)}', group: 'Photos');
+  st.deletePhotos(car.id, ids.toList());
   return true;
 }
 

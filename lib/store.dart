@@ -187,6 +187,85 @@ class Store extends ChangeNotifier {
           })
           .catchError(_onError);
 
+  // ---- several photos at once (v0.30.0, owner 2026-12-12: 500+ Mustang
+  // photos). Each is one batch per 400 writes and one change-log line.
+
+  /// Deletes the photos [ids]; Work done records showing them drop them.
+  Future<SyncState> deletePhotos(String car, List<String> ids) {
+    if (ids.isEmpty) return Future.value(SyncState.confirmed);
+    final s = _commit([
+      for (final j in jobsOf(car))
+        if (j.photos.any(ids.contains))
+          (b) => b.update(jobsRef(car).doc(j.id), {
+            'photos': FieldValue.arrayRemove(ids),
+          }),
+      for (final id in ids) (b) => b.delete(photosRef(car).doc(id)),
+    ], what: 'Deleting photos');
+    logChange(
+      car,
+      ids.length == 1 ? 'Deleted a photo' : 'Deleted ${ids.length} photos',
+      group: 'Photos',
+    );
+    return s;
+  }
+
+  /// Links the photos [ids] to Work done record [job].
+  Future<SyncState> linkPhotosToJob(String car, String job, List<String> ids) {
+    if (ids.isEmpty) return Future.value(SyncState.confirmed);
+    final s = _commit([
+      (b) => b.update(jobsRef(car).doc(job), {
+        'photos': FieldValue.arrayUnion(ids),
+      }),
+    ], what: 'Linking photos');
+    final t = jobsOf(car).where((j) => j.id == job).firstOrNull?.title ?? '';
+    logChange(
+      car,
+      '${ids.length == 1 ? 'A photo' : '${ids.length} photos'} linked to '
+      'Work done “$t”',
+      group: 'Photos',
+    );
+    return s;
+  }
+
+  /// Tags the photos [ids] with build sheet part [item].
+  Future<SyncState> linkPhotosToPart(
+    String car,
+    String item,
+    List<String> ids,
+  ) {
+    if (ids.isEmpty) return Future.value(SyncState.confirmed);
+    final s = _commit([
+      for (final id in ids)
+        (b) => b.update(photosRef(car).doc(id), {
+          'items': FieldValue.arrayUnion([item]),
+        }),
+    ], what: 'Linking photos');
+    final n = buildOf(car).where((b) => b.id == item).firstOrNull?.name ?? '';
+    logChange(
+      car,
+      '${ids.length == 1 ? 'A photo' : '${ids.length} photos'} linked to '
+      'part “$n”',
+      group: 'Photos',
+    );
+    return s;
+  }
+
+  /// Sets when the photos [ids] were taken (a day, a month or a year).
+  Future<SyncState> setPhotosTaken(String car, String taken, List<String> ids) {
+    if (ids.isEmpty) return Future.value(SyncState.confirmed);
+    final s = _commit([
+      for (final id in ids)
+        (b) => b.update(photosRef(car).doc(id), {'taken': taken}),
+    ], what: 'Saving photo dates');
+    logChange(
+      car,
+      '${ids.length == 1 ? 'A photo' : '${ids.length} photos'}: taken date '
+      'set',
+      group: 'Photos',
+    );
+    return s;
+  }
+
   void updatePhoto(String car, String id, Map<String, dynamic> fields) =>
       photosRef(car).doc(id).update(fields).catchError(_onError);
 

@@ -9,7 +9,10 @@ import '../systems.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'build_sheet.dart';
+import '../format.dart';
 import 'car_photos.dart';
+import 'inventory.dart' show pickBuildPosition;
+import 'job_photos.dart' show pickJobFor;
 
 /// What a quick photo can be evidence of.
 const quickRoles = [
@@ -195,15 +198,52 @@ class PhotosTab extends StatefulWidget {
   State<PhotosTab> createState() => _PhotosTabState();
 }
 
+/// One day of photos in the gallery. [day] is the stored date ('' when
+/// none), [label] what the header says.
+class _Day {
+  final String day, label;
+  final List<CarPhoto> photos;
+  _Day(this.day, this.label, this.photos);
+}
+
+/// One month of photos, its days newest first.
+class _Month {
+  final String label;
+  final List<_Day> days;
+  _Month(this.label, this.days);
+  Iterable<CarPhoto> get photos => days.expand((d) => d.photos);
+  int get count => days.fold(0, (n, d) => n + d.photos.length);
+}
+
 class _PhotosTabState extends State<PhotosTab> {
-  String role = ''; // '' = all; 'Inbox' = not described yet
+  String role = ''; // '' = all; 'Unsorted' = not linked to anything yet
   String sys = '';
   String q = '';
+
+  /// Choosing several photos (v0.30.0, owner 2026-12-12: 500+ Mustang
+  /// photos): a long press starts it, taps then tick and untick.
+  bool picking = false;
+  final sel = <String>{};
+
+  final scroll = ScrollController();
+  final topKey = GlobalKey();
+
+  /// The fast scroller's handle is being dragged.
+  bool dragging = false;
+
+  static const _monthH = 52.0, _dayH = 34.0, _gap = 6.0, _maxTile = 150.0;
 
   static const _months = [
     'January', 'February', 'March', 'April', 'May', 'June', 'July', //
     'August', 'September', 'October', 'November', 'December',
   ];
+  static const _wd = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+  @override
+  void dispose() {
+    scroll.dispose();
+    super.dispose();
+  }
 
   String _month(String d) {
     if (d.length == 4) return d; // year only
@@ -212,18 +252,199 @@ class _PhotosTabState extends State<PhotosTab> {
     return m < 1 || m > 12 ? d : '${_months[m - 1]} ${d.substring(0, 4)}';
   }
 
+  String _dayLabel(String d) {
+    if (d.length < 10) {
+      return d.length == 7 ? 'Month only, no day' : 'No day';
+    }
+    final t = DateTime.tryParse(d.substring(0, 10));
+    if (t == null) return d;
+    return '${_wd[t.weekday - 1]} ${t.day} ${_months[t.month - 1].substring(0, 3)}';
+  }
+
+  /// Photos not linked to a part or a Work done record yet.
+  static bool unsorted(CarPhoto p, Set<String> inJobs) =>
+      p.items.isEmpty && p.parts.isEmpty && !inJobs.contains(p.id);
+
+  void _pickNone() => setState(() {
+    picking = false;
+    sel.clear();
+  });
+
+  void _toggle(Iterable<CarPhoto> ps) => setState(() {
+    final ids = [for (final p in ps) p.id];
+    if (ids.every(sel.contains)) {
+      sel.removeAll(ids);
+    } else {
+      sel.addAll(ids);
+    }
+    picking = true;
+  });
+
+  String _n(int n) => n == 1 ? '1 photo' : '$n photos';
+
+  Future<void> _linkJob(Store st, List<CarPhoto> ps) async {
+    final car = widget.car;
+    final jobs = st.jobsOf(car.id);
+    if (jobs.isEmpty) {
+      snack(context, 'No Work done records on this car yet.');
+      return;
+    }
+    final id = await pickJobFor(context, jobs);
+    if (id == null || !mounted) return;
+    st.linkPhotosToJob(car.id, id, [for (final p in ps) p.id]);
+    final t = jobs.where((j) => j.id == id).firstOrNull?.title ?? '';
+    snack(context, '${_n(ps.length)} linked to Work done "$t"');
+    _pickNone();
+  }
+
+  Future<void> _linkPart(Store st, List<CarPhoto> ps) async {
+    final car = widget.car;
+    final b = await pickBuildPosition(context, st, car, title: 'Which part?');
+    if (b == null || !mounted) return;
+    st.linkPhotosToPart(car.id, b.id, [for (final p in ps) p.id]);
+    snack(context, '${_n(ps.length)} linked to ${b.name}');
+    _pickNone();
+  }
+
+  Future<void> _setDate(Store st, List<CarPhoto> ps) async {
+    final d = await pickHistDate(
+      context,
+      '',
+      title: 'When were ${ps.length == 1 ? 'it' : 'they'} taken?',
+    );
+    if (d == null || !mounted) return;
+    st.setPhotosTaken(widget.car.id, d, [for (final p in ps) p.id]);
+    snack(
+      context,
+      d.isEmpty ? 'Taken date cleared' : '${_n(ps.length)}: taken ${fmtD(d)}',
+    );
+    _pickNone();
+  }
+
+  Future<void> _delete(Store st, List<CarPhoto> ps) async {
+    if (await deleteCarPhotos(context, st, widget.car, ps) && mounted) {
+      snack(context, '${_n(ps.length)} deleted');
+      _pickNone();
+    }
+  }
+
+  /// The bar shown while choosing: how many, select all, and what to do.
+  Widget _pickBar(Store st, List<CarPhoto> shown, List<CarPhoto> all) {
+    final chosen = [
+      for (final p in all)
+        if (sel.contains(p.id)) p,
+    ];
+    final none = chosen.isEmpty;
+    final allIn = shown.isNotEmpty && shown.every((p) => sel.contains(p.id));
+    Widget act(
+      String key,
+      IconData i,
+      String label,
+      VoidCallback f, {
+      Color? color,
+    }) => Expanded(
+      // Four equal buttons, icon over word, so all fit on a phone.
+      child: TextButton(
+        key: ValueKey(key),
+        style: TextButton.styleFrom(
+          foregroundColor: color ?? PL.text,
+          padding: const EdgeInsets.symmetric(vertical: 6),
+        ),
+        onPressed: none ? null : f,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(i, size: 22),
+            const SizedBox(height: 2),
+            Text(label, style: const TextStyle(fontSize: 12)),
+          ],
+        ),
+      ),
+    );
+    return Material(
+      key: const ValueKey('photo-pick-bar'),
+      color: PL.surface,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              IconButton(
+                tooltip: 'Stop choosing',
+                icon: const Icon(Icons.close),
+                onPressed: _pickNone,
+              ),
+              Expanded(
+                child: Text(
+                  none ? 'Tap photos to choose' : '${chosen.length} chosen',
+                  style: PL.heading(18),
+                ),
+              ),
+              TextButton(
+                key: const ValueKey('photo-pick-all'),
+                onPressed: () => setState(() {
+                  if (allIn) {
+                    sel.removeAll(shown.map((p) => p.id));
+                  } else {
+                    sel.addAll(shown.map((p) => p.id));
+                  }
+                }),
+                child: Text(allIn ? 'Clear all' : 'All ${shown.length}'),
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
+            child: Row(
+              children: [
+                act(
+                  'photo-pick-job',
+                  Icons.handyman_outlined,
+                  'Work done',
+                  () => _linkJob(st, chosen),
+                ),
+                act(
+                  'photo-pick-part',
+                  Icons.settings_outlined,
+                  'Part',
+                  () => _linkPart(st, chosen),
+                ),
+                act(
+                  'photo-pick-date',
+                  Icons.event_outlined,
+                  'Taken date',
+                  () => _setDate(st, chosen),
+                ),
+                act(
+                  'photo-pick-delete',
+                  Icons.delete_outline,
+                  'Delete',
+                  () => _delete(st, chosen),
+                  color: PL.red,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final car = widget.car;
     final st = StoreScope.of(context);
     final parts = {for (final b in st.buildOf(car.id)) b.id: b};
+    final inJobs = {for (final j in st.jobsOf(car.id)) ...j.photos};
     // By when the scene was taken when known, else when it was uploaded.
     final all = [...st.photosOf(car.id)]
       ..sort((a, b) => histSortKey(b.when).compareTo(histSortKey(a.when)));
+    // Chosen photos deleted meanwhile drop out of the choice.
+    sel.retainAll(all.map((p) => p.id));
     final words = q.toLowerCase().split(RegExp(r'\s+'))..remove('');
     final shown = all.where((p) {
-      if (role == 'Inbox' && !p.inInbox) return false;
-      if (role.isNotEmpty && role != 'Inbox' && !p.allRoles.contains(role)) {
+      if (role == 'Unsorted' && !unsorted(p, inJobs)) return false;
+      if (role.isNotEmpty && role != 'Unsorted' && !p.allRoles.contains(role)) {
         return false;
       }
       if (sys.isNotEmpty &&
@@ -245,121 +466,432 @@ class _PhotosTabState extends State<PhotosTab> {
       ].join(' ').toLowerCase();
       return words.every(hay.contains);
     }).toList();
-    final byMonth = <String, List<CarPhoto>>{};
+    // Grouped by month, then by day taken (owner 2026-12-12).
+    final months = <_Month>[];
     for (final p in shown) {
-      byMonth.putIfAbsent(_month(p.when), () => []).add(p);
+      final m = _month(p.when);
+      if (months.isEmpty || months.last.label != m) {
+        months.add(_Month(m, []));
+      }
+      final days = months.last.days;
+      final d = p.when.length >= 10 ? p.when.substring(0, 10) : p.when;
+      if (days.isEmpty || days.last.day != d) {
+        days.add(_Day(d, _dayLabel(d), []));
+      }
+      days.last.photos.add(p);
     }
-    int count(String r) => r == 'Inbox'
-        ? all.where((p) => p.inInbox).length
-        : all.where((p) => p.allRoles.contains(r)).length;
-    Widget chip(String label, bool sel, VoidCallback tap, {IconData? icon}) =>
-        Padding(
-          padding: const EdgeInsets.only(right: 6),
-          child: FilterChip(
-            avatar: icon == null ? null : Icon(icon, size: 16),
-            label: Text(label),
-            selected: sel,
-            onSelected: (_) => tap(),
-          ),
-        );
+    final flat = [for (final m in months) ...m.photos];
+    final nUnsorted = all.where((p) => unsorted(p, inJobs)).length;
+    int count(String r) => all.where((p) => p.allRoles.contains(r)).length;
+    Widget chip(
+      String label,
+      bool sel,
+      VoidCallback tap, {
+      IconData? icon,
+      Key? key,
+    }) => Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: FilterChip(
+        key: key,
+        avatar: icon == null ? null : Icon(icon, size: 16),
+        label: Text(label),
+        selected: sel,
+        onSelected: (_) => tap(),
+      ),
+    );
     Widget box(Widget w) => SliverToBoxAdapter(child: w);
-    return CustomScrollView(
-      slivers: [
-        box(
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-            child: TextField(
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search),
-                hintText: 'Find photos: part, number, caption',
-                isDense: true,
-              ),
-              onChanged: (v) => setState(() => q = v),
-            ),
-          ),
-        ),
-        box(
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-            child: Row(
-              children: [
-                chip('All ${all.length}', role.isEmpty, () {
-                  setState(() => role = '');
-                }),
-                for (final r in [...photoRoles, 'Inbox'])
-                  if (count(r) > 0)
-                    chip(
-                      '${r == 'Inbox' ? 'Not described' : r} ${count(r)}',
-                      role == r,
-                      () => setState(() => role = role == r ? '' : r),
-                    ),
-              ],
-            ),
-          ),
-        ),
-        box(
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-            child: Row(
-              children: [
-                for (final s in systems)
-                  if (all.any((p) => photoSystem(p, parts) == s))
-                    chip(
-                      s,
-                      sys == s,
-                      () => setState(() => sys = sys == s ? '' : s),
-                      icon: systemIcons[s],
-                    ),
-              ],
-            ),
-          ),
-        ),
-        // Thumbnails in a grid, built only as they scroll into view.
-        for (final e in byMonth.entries) ...[
-          box(SectionTitle('${e.key} (${e.value.length})')),
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            sliver: SliverGrid.builder(
-              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 150,
-                mainAxisSpacing: 6,
-                crossAxisSpacing: 6,
-              ),
-              itemCount: e.value.length,
-              itemBuilder: (context, i) => LayoutBuilder(
-                builder: (context, b) => PhotoTile(
-                  e.value[i],
-                  size: b.maxWidth,
-                  // Full screen, to swipe through every photo shown here
-                  // in this order (owner 2026-12-10).
-                  onTap: () {
-                    final flat = [for (final l in byMonth.values) ...l];
-                    openCarPhotos(
-                      context,
-                      car,
-                      flat,
-                      index: flat.indexOf(e.value[i]),
-                    );
-                  },
+    // A tick on a header while choosing: all, some or none of its photos.
+    Widget? tick(Iterable<CarPhoto> ps) {
+      if (!picking) return null;
+      final n = ps.where((p) => sel.contains(p.id)).length;
+      return Icon(
+        n == 0
+            ? Icons.radio_button_unchecked
+            : n == ps.length
+            ? Icons.check_circle
+            : Icons.remove_circle_outline,
+        color: n == 0 ? PL.muted : PL.red,
+      );
+    }
+
+    final top = Column(
+      key: topKey,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: 'Find photos: part, number, caption',
+                    isDense: true,
+                  ),
+                  onChanged: (v) => setState(() => q = v),
                 ),
               ),
+              if (all.isNotEmpty && !picking)
+                IconButton(
+                  key: const ValueKey('photo-pick-start'),
+                  tooltip: 'Choose several photos',
+                  icon: const Icon(Icons.checklist),
+                  onPressed: () => setState(() => picking = true),
+                ),
+            ],
+          ),
+        ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          child: Row(
+            children: [
+              chip('All ${all.length}', role.isEmpty, () {
+                setState(() => role = '');
+              }),
+              if (nUnsorted > 0)
+                chip(
+                  'Unsorted $nUnsorted',
+                  role == 'Unsorted',
+                  () => setState(
+                    () => role = role == 'Unsorted' ? '' : 'Unsorted',
+                  ),
+                  icon: Icons.inbox_outlined,
+                  key: const ValueKey('photo-unsorted'),
+                ),
+              for (final r in photoRoles)
+                if (count(r) > 0)
+                  chip(
+                    '$r ${count(r)}',
+                    role == r,
+                    () => setState(() => role = role == r ? '' : r),
+                  ),
+            ],
+          ),
+        ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+          child: Row(
+            children: [
+              for (final s in systems)
+                if (all.any((p) => photoSystem(p, parts) == s))
+                  chip(
+                    s,
+                    sys == s,
+                    () => setState(() => sys = sys == s ? '' : s),
+                    icon: systemIcons[s],
+                  ),
+            ],
+          ),
+        ),
+        if (role == 'Unsorted')
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+            child: Text(
+              'Photos not linked to a part or a Work done yet. Choose '
+              'several, then link them; they leave this list.',
+              style: TextStyle(color: PL.muted, fontSize: 13),
+            ),
+          ),
+      ],
+    );
+
+    return PopScope(
+      // Back first stops choosing.
+      canPop: !picking,
+      onPopInvokedWithResult: (did, _) {
+        if (!did && picking) _pickNone();
+      },
+      child: Column(
+        children: [
+          if (picking) _pickBar(st, shown, all),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, box0) {
+                final layout = _Layout(box0.maxWidth - 24);
+                return Stack(
+                  children: [
+                    CustomScrollView(
+                      controller: scroll,
+                      slivers: [
+                        box(top),
+                        for (final m in months) ...[
+                          box(
+                            InkWell(
+                              key: ValueKey('photo-month-${m.label}'),
+                              onTap: picking ? () => _toggle(m.photos) : null,
+                              onLongPress: () => _toggle(m.photos),
+                              child: SizedBox(
+                                height: _monthH,
+                                child: SectionTitle(
+                                  '${m.label} (${m.count})',
+                                  trailing: tick(m.photos),
+                                ),
+                              ),
+                            ),
+                          ),
+                          for (final d in m.days) ...[
+                            box(
+                              InkWell(
+                                key: ValueKey('photo-day-${m.label}-${d.day}'),
+                                onTap: picking ? () => _toggle(d.photos) : null,
+                                onLongPress: () => _toggle(d.photos),
+                                child: SizedBox(
+                                  height: _dayH,
+                                  child: Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      16,
+                                      8,
+                                      16,
+                                      4,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            '${d.label} · ${d.photos.length}',
+                                            style: TextStyle(
+                                              color: PL.muted,
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                        if (tick(d.photos) case final t?)
+                                          SizedBox(
+                                            height: 20,
+                                            child: FittedBox(child: t),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            SliverPadding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
+                              // Built only as they scroll into view.
+                              sliver: SliverGrid.builder(
+                                gridDelegate:
+                                    const SliverGridDelegateWithMaxCrossAxisExtent(
+                                      maxCrossAxisExtent: _maxTile,
+                                      mainAxisSpacing: _gap,
+                                      crossAxisSpacing: _gap,
+                                    ),
+                                itemCount: d.photos.length,
+                                itemBuilder: (context, i) {
+                                  final p = d.photos[i];
+                                  return LayoutBuilder(
+                                    builder: (context, b) => PhotoTile(
+                                      p,
+                                      key: ValueKey('photo-tile-${p.id}'),
+                                      size: b.maxWidth,
+                                      selected: picking
+                                          ? sel.contains(p.id)
+                                          : null,
+                                      onLongPress: () => _toggle([p]),
+                                      // Full screen, to swipe through every
+                                      // photo shown here in this order
+                                      // (owner 2026-12-10).
+                                      onTap: picking
+                                          ? () => _toggle([p])
+                                          : () => openCarPhotos(
+                                              context,
+                                              car,
+                                              flat,
+                                              index: flat.indexOf(p),
+                                            ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          ],
+                        ],
+                        if (all.isEmpty)
+                          box(
+                            const Empty(
+                              'No photos yet. Tap "Take photo": pick what it '
+                              'shows and the system, then shoot. Before, '
+                              'progress and after photos build the car\'s '
+                              'story.',
+                            ),
+                          )
+                        else if (shown.isEmpty)
+                          box(const Empty('No photos match.')),
+                        const SliverPadding(
+                          padding: EdgeInsets.only(bottom: 96),
+                        ),
+                      ],
+                    ),
+                    if (shown.length > 40)
+                      _FastScroller(
+                        controller: scroll,
+                        dragging: dragging,
+                        onDrag: (d) => setState(() => dragging = d),
+                        labelAt: (offset) => _labelAt(offset, months, layout),
+                      ),
+                  ],
+                );
+              },
             ),
           ),
         ],
-        if (all.isEmpty)
-          box(
-            const Empty(
-              'No photos yet. Tap "Take photo": pick what it shows and the '
-              'system, then shoot. Before, progress and after photos build '
-              'the car\'s story.',
-            ),
-          )
-        else if (shown.isEmpty)
-          box(const Empty('No photos match.')),
-        const SliverPadding(padding: EdgeInsets.only(bottom: 96)),
-      ],
+      ),
     );
   }
+
+  /// The month on show at scroll [offset], from the fixed header heights
+  /// and the grid's row height.
+  String _labelAt(double offset, List<_Month> months, _Layout l) {
+    final topH =
+        (topKey.currentContext?.findRenderObject() as RenderBox?)
+            ?.size
+            .height ??
+        120;
+    var y = topH;
+    var label = months.isEmpty ? '' : months.first.label;
+    for (final m in months) {
+      if (y > offset + 1) break;
+      label = m.label;
+      y += _monthH;
+      for (final d in m.days) {
+        y += _dayH + l.gridHeight(d.photos.length);
+      }
+    }
+    return label;
+  }
+}
+
+/// The photo grid's geometry for a given width (as the grid delegate
+/// works it out).
+class _Layout {
+  final int cols;
+  final double tile;
+  _Layout._(this.cols, this.tile);
+  factory _Layout(double w) {
+    const g = _PhotosTabState._gap;
+    if (w <= 0) return _Layout._(1, 0);
+    final cols = (w / (_PhotosTabState._maxTile + g)).ceil();
+    return _Layout._(cols, (w - g * (cols - 1)) / cols);
+  }
+
+  double gridHeight(int n) {
+    final rows = (n / cols).ceil();
+    return rows == 0 ? 0 : rows * tile + (rows - 1) * _PhotosTabState._gap;
+  }
+}
+
+/// A handle on the right edge to drag through hundreds of photos at
+/// once; while dragged it shows the month (owner 2026-12-12).
+class _FastScroller extends StatelessWidget {
+  final ScrollController controller;
+  final bool dragging;
+  final ValueChanged<bool> onDrag;
+  final String Function(double offset) labelAt;
+  const _FastScroller({
+    required this.controller,
+    required this.dragging,
+    required this.onDrag,
+    required this.labelAt,
+  });
+
+  static const _h = 52.0;
+
+  @override
+  Widget build(BuildContext context) => Positioned(
+    right: 0,
+    top: 0,
+    // Clear of the Add button at the bottom.
+    bottom: 88,
+    child: LayoutBuilder(
+      builder: (context, b) {
+        final track = b.maxHeight - _h;
+        return AnimatedBuilder(
+          animation: controller,
+          builder: (context, _) {
+            if (!controller.hasClients ||
+                !controller.position.hasContentDimensions) {
+              return const SizedBox(width: 1);
+            }
+            final max = controller.position.maxScrollExtent;
+            // At the top it would cover the search and filters: it shows
+            // once the list is scrolled, or while dragged.
+            if (max <= 0 ||
+                track <= 0 ||
+                (controller.offset < 120 && !dragging)) {
+              return const SizedBox(width: 1);
+            }
+            final at = (controller.offset / max).clamp(0.0, 1.0) * track;
+            void go(double y) {
+              final f = ((y - _h / 2) / track).clamp(0.0, 1.0);
+              controller.jumpTo(f * max);
+            }
+
+            return SizedBox(
+              width: dragging ? 220 : 44,
+              child: Stack(
+                children: [
+                  Positioned(
+                    top: at,
+                    right: 0,
+                    child: Row(
+                      children: [
+                        if (dragging)
+                          Container(
+                            key: const ValueKey('photo-scroll-label'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            margin: const EdgeInsets.only(right: 6),
+                            decoration: BoxDecoration(
+                              color: PL.red,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              labelAt(controller.offset),
+                              style: PL.heading(16),
+                            ),
+                          ),
+                        GestureDetector(
+                          key: const ValueKey('photo-fast-scroll'),
+                          behavior: HitTestBehavior.opaque,
+                          onVerticalDragStart: (d) {
+                            onDrag(true);
+                          },
+                          onVerticalDragUpdate: (d) {
+                            final box =
+                                context.findRenderObject() as RenderBox?;
+                            if (box == null) return;
+                            go(box.globalToLocal(d.globalPosition).dy);
+                          },
+                          onVerticalDragEnd: (_) => onDrag(false),
+                          onVerticalDragCancel: () => onDrag(false),
+                          child: Container(
+                            width: 36,
+                            height: _h,
+                            margin: const EdgeInsets.only(right: 4),
+                            decoration: BoxDecoration(
+                              color: dragging ? PL.red : PL.surface,
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(color: PL.border),
+                            ),
+                            child: const Icon(Icons.unfold_more, size: 22),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    ),
+  );
 }

@@ -133,10 +133,22 @@ class PhotoTile extends StatelessWidget {
   final CarPhoto p;
   final double size;
   final VoidCallback? onTap;
-  const PhotoTile(this.p, {super.key, this.size = 84, this.onTap});
+  final VoidCallback? onLongPress;
+
+  /// null: not choosing; true/false: ticked or not (v0.30.0).
+  final bool? selected;
+  const PhotoTile(
+    this.p, {
+    super.key,
+    this.size = 84,
+    this.onTap,
+    this.onLongPress,
+    this.selected,
+  });
   @override
   Widget build(BuildContext context) => InkWell(
     onTap: onTap,
+    onLongPress: onLongPress,
     child: Stack(
       children: [
         ClipRRect(
@@ -176,6 +188,27 @@ class PhotoTile extends StatelessWidget {
                   color: Colors.white,
                 ),
               ),
+            ),
+          ),
+        if (selected == true)
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Colors.black38,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: PL.red, width: 3),
+              ),
+            ),
+          ),
+        if (selected != null)
+          Positioned(
+            left: 4,
+            top: 4,
+            child: Icon(
+              selected! ? Icons.check_circle : Icons.radio_button_unchecked,
+              size: 22,
+              color: selected! ? PL.red : Colors.white,
+              shadows: const [Shadow(blurRadius: 3)],
             ),
           ),
       ],
