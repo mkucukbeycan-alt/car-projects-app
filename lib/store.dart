@@ -266,6 +266,72 @@ class Store extends ChangeNotifier {
     return s;
   }
 
+  /// Writes [fields] (from each photo) on the photos [ids] at once and
+  /// logs [what] (v0.31.0, owner 2026-12-12: tag 50 photos in one go).
+  Future<SyncState> _photosEach(
+    String car,
+    List<String> ids,
+    Map<String, dynamic> Function(CarPhoto p) fields,
+    String what,
+  ) {
+    final ps = [
+      for (final p in photosOf(car))
+        if (ids.contains(p.id)) p,
+    ];
+    if (ps.isEmpty) return Future.value(SyncState.confirmed);
+    final s = _commit([
+      for (final p in ps) (b) => b.update(photosRef(car).doc(p.id), fields(p)),
+    ], what: 'Saving photos');
+    logChange(
+      car,
+      '${ps.length == 1 ? 'A photo' : '${ps.length} photos'}: $what',
+      group: 'Photos',
+    );
+    return s;
+  }
+
+  /// Sets the purpose of the photos [ids].
+  Future<SyncState> setPhotosRole(String car, String role, List<String> ids) =>
+      _photosEach(car, ids, (_) => {'role': role}, 'purpose $role');
+
+  /// Sets the system of the photos [ids] ('' clears it).
+  Future<SyncState> setPhotosSystem(
+    String car,
+    String system,
+    List<String> ids,
+  ) => _photosEach(
+    car,
+    ids,
+    (p) => {
+      'system': system,
+      'also': [
+        for (final a in p.also)
+          if (a != system) a,
+      ],
+    },
+    system.isEmpty ? 'system cleared' : 'system $system',
+  );
+
+  /// Adds [words] to the notes of the photos [ids], once, so search finds
+  /// them (for example "V6").
+  Future<SyncState> addPhotosWords(String car, String words, List<String> ids) {
+    final w = words.trim();
+    if (w.isEmpty) return Future.value(SyncState.confirmed);
+    return _photosEach(car, ids, (p) {
+      final has = p.note.toLowerCase().contains(w.toLowerCase());
+      return {'note': has ? p.note : (p.note.isEmpty ? w : '${p.note} $w')};
+    }, 'words "$w" added');
+  }
+
+  /// Marks the photos [ids] sorted, or back to sort.
+  Future<SyncState> setPhotosDone(String car, bool done, List<String> ids) =>
+      _photosEach(
+        car,
+        ids,
+        (_) => {'done': done ? true : FieldValue.delete()},
+        done ? 'marked done' : 'back to sort',
+      );
+
   void updatePhoto(String car, String id, Map<String, dynamic> fields) =>
       photosRef(car).doc(id).update(fields).catchError(_onError);
 

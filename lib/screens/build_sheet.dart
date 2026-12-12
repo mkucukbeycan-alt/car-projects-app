@@ -137,6 +137,9 @@ class PhotoTile extends StatelessWidget {
 
   /// null: not choosing; true/false: ticked or not (v0.30.0).
   final bool? selected;
+
+  /// Shows a small green tick: the photo is sorted (v0.31.0).
+  final bool sorted;
   const PhotoTile(
     this.p, {
     super.key,
@@ -144,6 +147,7 @@ class PhotoTile extends StatelessWidget {
     this.onTap,
     this.onLongPress,
     this.selected,
+    this.sorted = false,
   });
   @override
   Widget build(BuildContext context) => InkWell(
@@ -188,6 +192,17 @@ class PhotoTile extends StatelessWidget {
                   color: Colors.white,
                 ),
               ),
+            ),
+          ),
+        if (sorted && selected == null)
+          const Positioned(
+            right: 4,
+            bottom: 4,
+            child: Icon(
+              Icons.check_circle,
+              size: 18,
+              color: PL.green,
+              shadows: [Shadow(blurRadius: 3)],
             ),
           ),
         if (selected == true)
@@ -1371,6 +1386,7 @@ class _PhotoPageState extends State<PhotoPage> {
   /// 2026-12-11: the date showed only after a few uploads).
   String? takenSet;
   late bool leaveOut = widget.photo.leaveOut;
+  late bool done = widget.photo.done;
 
   /// Work done records showing this photo (kept on the job, owner
   /// 2026-12-11: a photo belongs to a part, a work, or both).
@@ -1405,6 +1421,7 @@ class _PhotoPageState extends State<PhotoPage> {
       'note': note.text.trim(),
       if (leaveOut != p.leaveOut)
         'leaveOut': leaveOut ? true : FieldValue.delete(),
+      if (done != p.done) 'done': done ? true : FieldValue.delete(),
     });
     final jobs = _jobsOf(st), before = _jobsBefore ?? const <String>{};
     for (final id in {...jobs, ...before}) {
@@ -1647,6 +1664,17 @@ class _PhotoPageState extends State<PhotoPage> {
               'presentation mode skips it.',
             ),
             onChanged: (v) => setState(() => leaveOut = v),
+          ),
+          SwitchListTile(
+            key: const ValueKey('photo-done'),
+            contentPadding: EdgeInsets.zero,
+            value: done,
+            title: const Text('Done (sorted)'),
+            subtitle: const Text(
+              'Takes it off the gallery\'s To sort list. A photo linked to '
+              'a part or a Work done counts as sorted anyway.',
+            ),
+            onChanged: (v) => setState(() => done = v),
           ),
           ..._workDone(st),
           SectionTitle('Parts in this photo (${items.length})'),

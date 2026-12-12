@@ -216,7 +216,12 @@ class _Month {
 }
 
 class _PhotosTabState extends State<PhotosTab> {
-  String role = ''; // '' = all; 'Unsorted' = not linked to anything yet
+  String role = ''; // purpose filter, '' = any
+
+  /// Which photos: 'todo' (still to sort), 'done' or 'all'. null = To sort
+  /// while any are left, else all (v0.31.0, owner 2026-12-12: with 500
+  /// photos he could not tell which ones he had already done).
+  String? view;
   String sys = '';
   String q = '';
 
@@ -261,9 +266,10 @@ class _PhotosTabState extends State<PhotosTab> {
     return '${_wd[t.weekday - 1]} ${t.day} ${_months[t.month - 1].substring(0, 3)}';
   }
 
-  /// Photos not linked to a part or a Work done record yet.
+  /// Photos still to sort: not linked to a part or a Work done record,
+  /// and not marked Done.
   static bool unsorted(CarPhoto p, Set<String> inJobs) =>
-      p.items.isEmpty && p.parts.isEmpty && !inJobs.contains(p.id);
+      !p.done && p.items.isEmpty && p.parts.isEmpty && !inJobs.contains(p.id);
 
   void _pickNone() => setState(() {
     picking = false;
@@ -321,6 +327,77 @@ class _PhotosTabState extends State<PhotosTab> {
     _pickNone();
   }
 
+  /// Purpose, system and words keep the photos chosen, so several can be
+  /// set before Done or a link.
+  Future<void> _setRole(Store st, List<CarPhoto> ps) async {
+    final r = await showDialog<String>(
+      context: context,
+      builder: (d) => SimpleDialog(
+        title: Text('Purpose of ${_n(ps.length)}'),
+        children: [
+          for (final r in photoRoles)
+            SimpleDialogOption(
+              key: ValueKey('photo-role-$r'),
+              onPressed: () => Navigator.pop(d, r),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text(r),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (r == null || !mounted) return;
+    st.setPhotosRole(widget.car.id, r, [for (final p in ps) p.id]);
+    snack(context, '${_n(ps.length)}: $r');
+  }
+
+  Future<void> _setSystem(Store st, List<CarPhoto> ps) async {
+    final s = await showDialog<String>(
+      context: context,
+      builder: (d) => SimpleDialog(
+        title: Text('System of ${_n(ps.length)}'),
+        children: [
+          for (final s in systems)
+            SimpleDialogOption(
+              key: ValueKey('photo-system-$s'),
+              onPressed: () => Navigator.pop(d, s),
+              child: Row(
+                children: [
+                  Icon(systemIcons[s], size: 20),
+                  const SizedBox(width: 12),
+                  Text(s),
+                ],
+              ),
+            ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(d, ''),
+            child: const Text('No system', style: TextStyle(color: PL.muted)),
+          ),
+        ],
+      ),
+    );
+    if (s == null || !mounted) return;
+    st.setPhotosSystem(widget.car.id, s, [for (final p in ps) p.id]);
+    snack(context, '${_n(ps.length)}: ${s.isEmpty ? 'no system' : s}');
+  }
+
+  Future<void> _addWords(Store st, List<CarPhoto> ps) async {
+    final w = await askText(context, 'Words to add, for example V6 or V8', '');
+    if (w == null || w.trim().isEmpty || !mounted) return;
+    st.addPhotosWords(widget.car.id, w, [for (final p in ps) p.id]);
+    snack(context, '${_n(ps.length)}: "${w.trim()}" added to notes');
+  }
+
+  void _markDone(Store st, List<CarPhoto> ps, bool done) {
+    st.setPhotosDone(widget.car.id, done, [for (final p in ps) p.id]);
+    snack(
+      context,
+      done ? '${_n(ps.length)} done' : '${_n(ps.length)} back to sort',
+    );
+    _pickNone();
+  }
+
   Future<void> _delete(Store st, List<CarPhoto> ps) async {
     if (await deleteCarPhotos(context, st, widget.car, ps) && mounted) {
       snack(context, '${_n(ps.length)} deleted');
@@ -335,6 +412,8 @@ class _PhotosTabState extends State<PhotosTab> {
         if (sel.contains(p.id)) p,
     ];
     final none = chosen.isEmpty;
+    // All chosen were marked Done: the button puts them back to sort.
+    final undo = !none && chosen.every((p) => p.done);
     final allIn = shown.isNotEmpty && shown.every((p) => sel.contains(p.id));
     Widget act(
       String key,
@@ -343,7 +422,7 @@ class _PhotosTabState extends State<PhotosTab> {
       VoidCallback f, {
       Color? color,
     }) => Expanded(
-      // Four equal buttons, icon over word, so all fit on a phone.
+      // Four equal buttons a row, icon over word, so all fit on a phone.
       child: TextButton(
         key: ValueKey(key),
         style: TextButton.styleFrom(
@@ -394,7 +473,7 @@ class _PhotosTabState extends State<PhotosTab> {
             ],
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 0),
             child: Row(
               children: [
                 act(
@@ -410,11 +489,51 @@ class _PhotosTabState extends State<PhotosTab> {
                   () => _linkPart(st, chosen),
                 ),
                 act(
+                  'photo-pick-role',
+                  Icons.label_outline,
+                  'Purpose',
+                  () => _setRole(st, chosen),
+                ),
+                act(
+                  'photo-pick-system',
+                  Icons.category_outlined,
+                  'System',
+                  () => _setSystem(st, chosen),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
+            child: Row(
+              children: [
+                act(
+                  'photo-pick-words',
+                  Icons.sell_outlined,
+                  'Words',
+                  () => _addWords(st, chosen),
+                ),
+                act(
                   'photo-pick-date',
                   Icons.event_outlined,
                   'Taken date',
                   () => _setDate(st, chosen),
                 ),
+                if (undo)
+                  act(
+                    'photo-pick-undone',
+                    Icons.undo,
+                    'To sort',
+                    () => _markDone(st, chosen, false),
+                  )
+                else
+                  act(
+                    'photo-pick-done',
+                    Icons.check_circle_outline,
+                    'Done',
+                    () => _markDone(st, chosen, true),
+                    color: PL.green,
+                  ),
                 act(
                   'photo-pick-delete',
                   Icons.delete_outline,
@@ -441,12 +560,13 @@ class _PhotosTabState extends State<PhotosTab> {
       ..sort((a, b) => histSortKey(b.when).compareTo(histSortKey(a.when)));
     // Chosen photos deleted meanwhile drop out of the choice.
     sel.retainAll(all.map((p) => p.id));
+    final nUnsorted = all.where((p) => unsorted(p, inJobs)).length;
+    final v = view ?? (nUnsorted > 0 ? 'todo' : 'all');
     final words = q.toLowerCase().split(RegExp(r'\s+'))..remove('');
     final shown = all.where((p) {
-      if (role == 'Unsorted' && !unsorted(p, inJobs)) return false;
-      if (role.isNotEmpty && role != 'Unsorted' && !p.allRoles.contains(role)) {
-        return false;
-      }
+      if (v == 'todo' && !unsorted(p, inJobs)) return false;
+      if (v == 'done' && unsorted(p, inJobs)) return false;
+      if (role.isNotEmpty && !p.allRoles.contains(role)) return false;
       if (sys.isNotEmpty &&
           photoSystem(p, parts) != sys &&
           !p.also.contains(sys)) {
@@ -481,7 +601,6 @@ class _PhotosTabState extends State<PhotosTab> {
       days.last.photos.add(p);
     }
     final flat = [for (final m in months) ...m.photos];
-    final nUnsorted = all.where((p) => unsorted(p, inJobs)).length;
     int count(String r) => all.where((p) => p.allRoles.contains(r)).length;
     Widget chip(
       String label,
@@ -541,24 +660,58 @@ class _PhotosTabState extends State<PhotosTab> {
             ],
           ),
         ),
+        // To sort / Done / All across the width, always all three in view.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+          child: SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<String>(
+              showSelectedIcon: false,
+              style: SegmentedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                selectedBackgroundColor: PL.red,
+                selectedForegroundColor: Colors.white,
+              ),
+              segments: [
+                ButtonSegment(
+                  value: 'todo',
+                  label: Text(
+                    'To sort $nUnsorted',
+                    key: const ValueKey('photo-unsorted'),
+                    maxLines: 1,
+                    softWrap: false,
+                  ),
+                ),
+                ButtonSegment(
+                  value: 'done',
+                  label: Text(
+                    'Done ${all.length - nUnsorted}',
+                    key: const ValueKey('photo-view-done'),
+                    maxLines: 1,
+                    softWrap: false,
+                  ),
+                ),
+                ButtonSegment(
+                  value: 'all',
+                  label: Text(
+                    'All ${all.length}',
+                    key: const ValueKey('photo-view-all'),
+                    maxLines: 1,
+                    softWrap: false,
+                  ),
+                ),
+              ],
+              selected: {v},
+              onSelectionChanged: (x) => setState(() => view = x.first),
+            ),
+          ),
+        ),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
           child: Row(
             children: [
-              chip('All ${all.length}', role.isEmpty, () {
-                setState(() => role = '');
-              }),
-              if (nUnsorted > 0)
-                chip(
-                  'Unsorted $nUnsorted',
-                  role == 'Unsorted',
-                  () => setState(
-                    () => role = role == 'Unsorted' ? '' : 'Unsorted',
-                  ),
-                  icon: Icons.inbox_outlined,
-                  key: const ValueKey('photo-unsorted'),
-                ),
               for (final r in photoRoles)
                 if (count(r) > 0)
                   chip(
@@ -585,12 +738,12 @@ class _PhotosTabState extends State<PhotosTab> {
             ],
           ),
         ),
-        if (role == 'Unsorted')
+        if (v == 'todo' && all.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
             child: Text(
-              'Photos not linked to a part or a Work done yet. Choose '
-              'several, then link them; they leave this list.',
+              'Photos not sorted yet. Choose several, then link them to a '
+              'Work done or a part, or tap Done; they leave this list.',
               style: TextStyle(color: PL.muted, fontSize: 13),
             ),
           ),
@@ -692,6 +845,9 @@ class _PhotosTabState extends State<PhotosTab> {
                                       selected: picking
                                           ? sel.contains(p.id)
                                           : null,
+                                      // In All: which ones are done.
+                                      sorted:
+                                          v == 'all' && !unsorted(p, inJobs),
                                       onLongPress: () => _toggle([p]),
                                       // Full screen, to swipe through every
                                       // photo shown here in this order
@@ -721,7 +877,13 @@ class _PhotosTabState extends State<PhotosTab> {
                             ),
                           )
                         else if (shown.isEmpty)
-                          box(const Empty('No photos match.')),
+                          box(
+                            Empty(
+                              v == 'todo' && nUnsorted == 0
+                                  ? 'All photos are sorted.'
+                                  : 'No photos match.',
+                            ),
+                          ),
                         const SliverPadding(
                           padding: EdgeInsets.only(bottom: 96),
                         ),
