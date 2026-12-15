@@ -695,5 +695,21 @@ void main() {
       expect(st.item('dsx')!.slot, '');
       expect(find.byKey(const Key('link-spare')), findsOneWidget);
     });
+
+    testWidgets('part page photo: camera, phone or photos in the app', (
+      t,
+    ) async {
+      await open(t, (s) => PartRecordPage(car: mustang(s), itemId: 'gb'));
+      await t.tap(find.text('Add a photo of this part'));
+      await t.pumpAndSettle();
+      expect(find.text('Take a photo'), findsOneWidget);
+      expect(find.text('Choose from phone gallery'), findsOneWidget);
+      await t.tap(find.byKey(const Key('from-inbox')));
+      await t.pumpAndSettle();
+      expect(
+        find.text('Add photos: Toploader 3-speed gearbox'),
+        findsOneWidget,
+      );
+    });
   });
 }
