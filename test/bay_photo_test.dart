@@ -37,7 +37,7 @@ Store _store({int? paint}) {
       'make': 'Ford',
       'model': 'Mustang II Ghia',
       'year': 1974,
-      'color': 'Black',
+      'color': 'Red',
     }),
   ];
   return st;

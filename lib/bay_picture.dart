@@ -15,7 +15,7 @@ import 'silhouettes.dart';
 /// Car cut-outs that ship with the app: asset name and label.
 const bundledBays = {
   'porsche_997': 'Porsche 997 Cabriolet (cut-out)',
-  'mustang_ii': 'Mustang II Ghia, black (cut-out)',
+  'mustang_ii': 'Mustang II Ghia, red (cut-out)',
 };
 
 /// How a bundled cut-out stands in its bay: its width / height, where its
