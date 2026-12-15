@@ -272,13 +272,18 @@ class ItemGroupTile extends StatelessWidget {
     final st = StoreScope.of(context);
     final i = pieces.first;
     final places = {for (final p in pieces) _where(st, p)};
+    final buys = {
+      for (final p in pieces)
+        if (p.cost.isNotEmpty) '${p.costCar}/${p.cost}',
+    };
     return ListTile(
       title: Text('${groupName(pieces)} × ${pieces.length}'),
       subtitle: Text(
         [
           if (i.partNo.isNotEmpty) i.partNo,
           places.length == 1 ? places.single : '${places.length} places',
-          if (i.cost.isNotEmpty) 'from a purchase',
+          if (buys.length == 1) 'from a purchase',
+          if (buys.length > 1) 'from ${buys.length} purchases',
         ].join(' · '),
       ),
       onTap: () => openPage(context, ItemGroupPage(key0: itemGroupKey(i))),

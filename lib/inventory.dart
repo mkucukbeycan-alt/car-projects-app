@@ -194,13 +194,12 @@ int naturalCompare(String a, String b) {
   return x.length.compareTo(y.length);
 }
 
-/// Identical pieces (v0.24.5, owner 2026-12-08): same purchase, name, part
-/// number and brand. Each piece stays its own record (its own history);
-/// lists only show them as one line with a count. The "#n" Make parts adds
-/// to each piece's name does not split a group (v0.31.1).
+/// Identical pieces (v0.24.5, owner 2026-12-08): same name, part number
+/// and brand. Each piece stays its own record (its own history and its own
+/// purchase share); lists only show them as one line with a count. The "#n"
+/// Make parts adds to each piece's name does not split a group (v0.31.1),
+/// and neither does buying the same part twice (v0.31.2, owner 2026-12-15).
 String itemGroupKey(Item i) => [
-  i.cost.isEmpty ? '' : i.costCar,
-  i.cost,
   pieceBase(i.name).toLowerCase(),
   i.partNo.trim().toLowerCase(),
   i.brand.trim().toLowerCase(),
