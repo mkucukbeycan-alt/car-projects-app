@@ -2895,6 +2895,25 @@ class Store extends ChangeNotifier {
     return s;
   }
 
+  /// Files spare [i] under build line [pos] of [car] without fitting it:
+  /// the line says "a spare driveshaft for the V8", the item stays a spare.
+  Future<SyncState> linkSpare(Item i, String car, BuildItem pos) {
+    final s = _commit([
+      (b) => b.update(buildRef(car).doc(pos.id), {
+        'items': FieldValue.arrayUnion([i.id]),
+      }),
+    ], what: 'Linking ${i.name}');
+    logChange(car, 'Part: ${i.name} linked to ${pos.name}', group: 'Inventory');
+    return s;
+  }
+
+  /// Undoes [linkSpare].
+  Future<SyncState> unlinkSpare(Item i, String car, BuildItem pos) => _commit([
+    (b) => b.update(buildRef(car).doc(pos.id), {
+      'items': FieldValue.arrayRemove([i.id]),
+    }),
+  ], what: 'Unlinking ${i.name}');
+
   /// Takes [i] off: it gets [state] (Removed, In stock, For sale, Sold…),
   /// leaves its position, and goes back to the workshop when [toWorkshop].
   Future<SyncState> unfitItem(
