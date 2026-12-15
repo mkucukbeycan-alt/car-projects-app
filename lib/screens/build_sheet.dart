@@ -703,8 +703,8 @@ class _BuildTile extends StatelessWidget {
                 item.isFact
                     ? Icons.info_outline
                     : isUnitLine(item, st.buildOf(car.id))
-                    ? Icons.settings
-                    : Icons.build_outlined,
+                    ? systemIcons[unitSystem(item)] ?? Icons.settings
+                    : systemIcons[item.system] ?? Icons.build_outlined,
                 color: PL.muted,
               ),
             )

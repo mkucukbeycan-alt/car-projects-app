@@ -470,6 +470,12 @@ void main() {
         await settleDown();
       });
       await t.pumpAndSettle();
+      // The V6's parts are hidden under it until opened.
+      expect(find.text('Timing cover'), findsNothing);
+      expect(find.textContaining('5 on it'), findsOneWidget);
+      await shot(t, '4a-parts-map-closed');
+      await t.tap(find.byKey(const ValueKey('open-v6')));
+      await t.pumpAndSettle();
       expect(find.text('Timing cover'), findsOneWidget);
       // The V6's numbers are shown on it, as facts.
       expect(find.text('Engine identification'), findsOneWidget);
@@ -489,6 +495,8 @@ void main() {
       );
       await tapIn(t, find.text('Transmission'));
       await t.pumpAndSettle();
+      await tapIn(t, find.byKey(const ValueKey('open-gb')));
+      await t.pumpAndSettle();
       await t.scrollUntilVisible(
         find.text('Clutch kit'),
         300,
@@ -497,6 +505,23 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('Clutch kit'), findsOneWidget);
       await shot(t, '5-parts-map-transmission');
+      // Add a part straight onto the gearbox: it opens filled in.
+      await tapIn(t, find.byKey(const ValueKey('add-on-gb')));
+      await t.pumpAndSettle();
+      expect(find.text('New part'), findsOneWidget);
+      await t.enterText(find.byType(TextField).first, 'Speedometer gear');
+      await t.pumpAndSettle();
+      await t.scrollUntilVisible(
+        find.text('Save'),
+        400,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.pumpAndSettle();
+      await t.tap(find.text('Save'));
+      await settle(t);
+      final g = st.buildOf('m').firstWhere((b) => b.name == 'Speedometer gear');
+      expect(g.on, 'gb');
+      expect(g.system, 'Transmission');
     });
 
     testWidgets('V6 page: parts on it and facts about it', (t) async {

@@ -38,6 +38,10 @@ class PartsMapPage extends StatefulWidget {
 class _PartsMapPageState extends State<PartsMapPage> {
   String? open = 'Engine';
 
+  /// Units (engine, gearbox) whose parts are shown; closed by default
+  /// (owner 2026-12-15: group the V8's parts, open to view).
+  final openUnits = <String>{};
+
   @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
@@ -119,6 +123,12 @@ class _PartsMapPageState extends State<PartsMapPage> {
                   count: count(s),
                   open: open == s,
                   onTap: () => setState(() => open = open == s ? null : s),
+                  openUnits: openUnits,
+                  onUnit: (id) => setState(
+                    () => openUnits.contains(id)
+                        ? openUnits.remove(id)
+                        : openUnits.add(id),
+                  ),
                 ),
               Card(
                 margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
@@ -230,7 +240,11 @@ class _SystemCard extends StatelessWidget {
   final int count;
   final bool open;
   final VoidCallback onTap;
+  final Set<String> openUnits;
+  final ValueChanged<String> onUnit;
   const _SystemCard({
+    required this.openUnits,
+    required this.onUnit,
     required this.car,
     required this.system,
     required this.group,
@@ -285,15 +299,51 @@ class _SystemCard extends StatelessWidget {
             ),
           if (open && g != null) ...[
             for (final u in g.units) ...[
-              _line(context, car, u, 0, doubled.contains(u.id), unit: true),
-              for (final x in allLinesOn(u.id, lines))
-                _line(
-                  context,
-                  car,
-                  x,
-                  _depth(x, u.id, lines),
-                  doubled.contains(x.id),
+              _line(
+                context,
+                car,
+                u,
+                0,
+                doubled.contains(u.id),
+                unit: true,
+                onIt: allLinesOn(u.id, lines).length,
+                expanded: openUnits.contains(u.id),
+                onToggle: () => onUnit(u.id),
+              ),
+              if (openUnits.contains(u.id)) ...[
+                for (final x in allLinesOn(u.id, lines))
+                  _line(
+                    context,
+                    car,
+                    x,
+                    _depth(x, u.id, lines),
+                    doubled.contains(x.id),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.only(left: 52),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      key: ValueKey('add-on-${u.id}'),
+                      icon: const Icon(Icons.add, size: 18),
+                      label: Text('Add a part on ${u.name}'),
+                      onPressed: () => openPage(
+                        context,
+                        BuildItemPage(
+                          car: car,
+                          preset: {
+                            'system': unitSystem(u),
+                            'unit': u.unit,
+                            'on': u.id,
+                            'place': u.place,
+                            'fate': u.fate,
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
+              ],
             ],
             if (g.units.isNotEmpty && g.loose.isNotEmpty)
               const Padding(
@@ -308,8 +358,23 @@ class _SystemCard extends StatelessWidget {
               ),
             for (final b in g.loose)
               _line(context, car, b, 0, doubled.contains(b.id)),
-            const SizedBox(height: 8),
           ],
+          if (open)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: ValueKey('add-to-$system'),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: Text('Add a part to $system'),
+                  onPressed: () => openPage(
+                    context,
+                    BuildItemPage(car: car, preset: {'system': system}),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -336,6 +401,9 @@ Widget _line(
   int depth,
   bool doubled, {
   bool unit = false,
+  int onIt = 0,
+  bool expanded = false,
+  VoidCallback? onToggle,
 }) {
   final st = StoreScope.of(context);
   final physical = b.items.where((id) => st.item(id) != null).length;
@@ -346,10 +414,10 @@ Widget _line(
       b.isFact
           ? Icons.info_outline
           : unit
-          ? Icons.settings
+          ? systemIcons[unitSystem(b)] ?? Icons.settings
           : depth > 0
           ? Icons.subdirectory_arrow_right
-          : Icons.build_outlined,
+          : systemIcons[b.system] ?? Icons.build_outlined,
       size: unit ? 22 : 18,
       color: b.isFact ? PL.yellow : (unit ? PL.text : PL.muted),
     ),
@@ -365,17 +433,30 @@ Widget _line(
         if (b.number.isNotEmpty) b.number,
         if (b.isFact) 'fact' else b.where,
         if (physical > 0) '$physical physical part${physical == 1 ? '' : 's'}',
+        if (onIt > 0) '$onIt on it',
         if (doubled) 'counted twice?',
       ].join(' · '),
       style: TextStyle(color: doubled ? PL.orange : PL.muted),
     ),
     onTap: () => openPage(context, PartRecordPage(car: car, itemId: b.id)),
     // Edit straight from the map (owner 2026-12-15: "Where is the pencil").
-    trailing: IconButton(
-      key: ValueKey('edit-${b.id}'),
-      tooltip: 'Edit',
-      icon: const Icon(Icons.edit_outlined, size: 20),
-      onPressed: () => openPage(context, BuildItemPage(car: car, item: b)),
+    trailing: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (onToggle != null)
+          IconButton(
+            key: ValueKey('open-${b.id}'),
+            tooltip: expanded ? 'Hide its parts' : 'Show its parts',
+            icon: Icon(expanded ? Icons.expand_less : Icons.expand_more),
+            onPressed: onToggle,
+          ),
+        IconButton(
+          key: ValueKey('edit-${b.id}'),
+          tooltip: 'Edit',
+          icon: const Icon(Icons.edit_outlined, size: 20),
+          onPressed: () => openPage(context, BuildItemPage(car: car, item: b)),
+        ),
+      ],
     ),
   );
 }
