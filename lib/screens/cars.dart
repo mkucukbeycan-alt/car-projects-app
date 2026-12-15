@@ -34,6 +34,39 @@ class GC {
   static const green = Color(0xFF80C99B);
 }
 
+/// The look shared by every parking bay: floor texture, line paint and
+/// overhead light. Changing it here restyles all bays at once; a second
+/// theme can be added later without touching the bays or the cars.
+class GarageTheme {
+  final String floor;
+
+  /// Floor texture pixels per screen pixel: 1 draws it pixel-sharp on
+  /// every screen, so phones show the same grain as desktops.
+  final double floorScale;
+  final Color floorColor;
+  final Color lines;
+  final Color light;
+  const GarageTheme({
+    required this.floor,
+    required this.floorScale,
+    required this.floorColor,
+    required this.lines,
+    required this.light,
+  });
+
+  /// Dark concrete, yellow lines, warm amber workshop light like the wall
+  /// stations (owner 2026-12-15).
+  static const workshop = GarageTheme(
+    floor: 'assets/garage/floor_dark.jpg',
+    floorScale: 1,
+    floorColor: Color(0xFF2C2B2A),
+    lines: Color(0xFFC9A230),
+    light: Color(0xFFFFC98A),
+  );
+}
+
+const garageTheme = GarageTheme.workshop;
+
 /// The widest the garage is drawn; it sits next to the menu rail.
 const _maxWidth = 1100.0;
 
@@ -314,12 +347,12 @@ class GarageFloor extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: const BoxDecoration(
-      color: Color(0xFF3A3937),
+    decoration: BoxDecoration(
+      color: garageTheme.floorColor,
       image: DecorationImage(
-        image: AssetImage('assets/garage/floor.jpg'),
+        image: AssetImage(garageTheme.floor),
         repeat: ImageRepeat.repeat,
-        scale: 1.4,
+        scale: garageTheme.floorScale * MediaQuery.devicePixelRatioOf(context),
       ),
     ),
     child: Stack(
@@ -387,30 +420,23 @@ class ParkingBay extends StatelessWidget {
         onTap: onTap,
         child: Stack(
           children: [
-            // Overhead light on the bay.
+            // Diffused overhead light: a soft brighter area behind the car.
             Positioned(
               left: 0,
-              width: f * .62,
+              width: f,
               top: 0,
               height: h,
-              child: const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: RadialGradient(
-                    center: Alignment(0, .1),
-                    radius: .5,
-                    colors: [Color(0x14FFF4DC), Color(0x00FFF4DC)],
-                  ),
-                ),
-              ),
+              child: CustomPaint(painter: BayLight(k: k)),
             ),
+            // The painted yellow bay lines, drawn to the same measures as
+            // the car so they stay aligned on every screen.
             Positioned(
               left: 0,
               top: 0,
               width: f,
               height: h,
-              child: Image.asset(
-                'assets/garage/bay_lines.png',
-                fit: BoxFit.fill,
+              child: CustomPaint(
+                painter: BayLines(k: k, dashed: empty),
               ),
             ),
             if (empty)
@@ -425,19 +451,13 @@ class ParkingBay extends StatelessWidget {
                 ),
               ),
             if (!empty) ...[
-              // Shadow under the car.
+              // Long soft shadow under the car body.
               Positioned(
-                left: f * .07,
-                width: f * .48,
-                top: base - 10 * k,
-                height: 20 * k,
-                child: const DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: RadialGradient(
-                      colors: [Color(0xCC000000), Color(0x00000000)],
-                    ),
-                  ),
-                ),
+                left: f * .06,
+                width: f * .50,
+                top: base - 9 * k,
+                height: 17 * k,
+                child: const SoftShadow(Color(0x8C000000)),
               ),
               Positioned(
                 left: f * .05,
@@ -454,7 +474,7 @@ class ParkingBay extends StatelessWidget {
             ),
             if (narrow)
               Padding(
-                padding: EdgeInsets.fromLTRB(10, h * .84, 10, 18),
+                padding: EdgeInsets.fromLTRB(10, h * .84, 10, 6),
                 child: plaque,
               )
             else
@@ -474,6 +494,102 @@ class ParkingBay extends StatelessWidget {
       );
     },
   );
+}
+
+/// The overhead light of one bay in the bay picture's measures: a wide,
+/// faint oval of warm light behind the car slot, fading into the floor.
+class BayLight extends CustomPainter {
+  final double k;
+  const BayLight({required this.k});
+
+  /// A soft oval of [colors] centred at ([x], [y]) in bay units.
+  void _oval(
+    Canvas canvas,
+    double x,
+    double y,
+    double rx,
+    double ry,
+    List<Color> colors, {
+    BlendMode mode = BlendMode.srcOver,
+  }) {
+    canvas.save();
+    canvas.translate(x * k, y * k);
+    canvas.scale(1, ry / rx);
+    final r = rx * k;
+    canvas.drawCircle(
+      Offset.zero,
+      r,
+      Paint()
+        ..blendMode = mode
+        ..shader = RadialGradient(colors: colors)
+            .createShader(Rect.fromCircle(center: Offset.zero, radius: r)),
+    );
+    canvas.restore();
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final warm = garageTheme.light;
+    // Light falling on the concrete behind and under the car brings out
+    // its texture (overlay raises the floor's own contrast).
+    _oval(canvas, 317, 200, 390, 120, [
+      Colors.white.withValues(alpha: .32),
+      Colors.white.withValues(alpha: 0),
+    ], mode: BlendMode.overlay);
+    // Warm glow from a lamp above the bay, like the wall stations.
+    _oval(canvas, 317, 110, 400, 190, [
+      warm.withValues(alpha: .16),
+      warm.withValues(alpha: .07),
+      warm.withValues(alpha: 0),
+    ]);
+  }
+
+  @override
+  bool shouldRepaint(BayLight old) => old.k != k;
+}
+
+/// The yellow lines of one bay in the bay picture's measures (1024 × 318,
+/// scaled by [k]): a slightly widening frame round the car slot (5% to 57%
+/// of the width), the back line behind the car at mid-wheel height, the
+/// front line just below the tyres. The empty bay is dashed.
+class BayLines extends CustomPainter {
+  final double k;
+  final bool dashed;
+  const BayLines({required this.k, this.dashed = false});
+
+  static const backY = 182.0, frontY = 244.0;
+  static const backL = 38.0, backR = 596.0, frontL = 6.0, frontR = 628.0;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // Thin, slightly see-through paint: the concrete shows through a
+    // little, like lines painted on a workshop floor.
+    final paint = Paint()
+      ..color = garageTheme.lines.withValues(alpha: dashed ? .55 : .8)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 5 * k
+      ..strokeJoin = StrokeJoin.miter
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, .6 * k);
+    Offset o(double x, double y) => Offset(x * k, y * k);
+    final path = Path()
+      ..moveTo(o(backL, backY).dx, o(backL, backY).dy)
+      ..lineTo(o(frontL, frontY).dx, o(frontL, frontY).dy)
+      ..lineTo(o(frontR, frontY).dx, o(frontR, frontY).dy)
+      ..lineTo(o(backR, backY).dx, o(backR, backY).dy)
+      ..close();
+    if (!dashed) {
+      canvas.drawPath(path, paint);
+      return;
+    }
+    for (final m in path.computeMetrics()) {
+      for (var d = 0.0; d < m.length; d += 22 * k) {
+        canvas.drawPath(m.extractPath(d, d + 12 * k), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(BayLines old) => old.k != k || old.dashed != dashed;
 }
 
 /// The painted bay number on its dark tag.
@@ -503,7 +619,7 @@ class VehicleDisplay extends StatelessWidget {
   final Car car;
   const VehicleDisplay({super.key, required this.car});
   @override
-  Widget build(BuildContext context) => BayPicture(car);
+  Widget build(BuildContext context) => BayPicture(car, shadows: true);
 }
 
 /// The museum plate beside the car.

@@ -139,14 +139,14 @@ void main() {
     final st = _store();
     expect(bayOf(st.cars[0]), ('asset', 'porsche_997'));
     expect(bayOf(st.cars[1]), ('asset', 'mustang_ii'));
-    // The black Mustang cut-out can't be repainted: red gives the classic.
+    // Photo cut-outs show the car as photographed, whatever paint is set
+    // (owner 2026-12-15); paint only tints the drawn body styles.
     final red = Car('m', {
       'name': 'Mustang II',
       'year': 1974,
       'paint': 0xFFD0262B,
     });
-    expect(bayOf(red), ('body', 'classic'));
-    // The Porsche cut-out can.
+    expect(bayOf(red), ('asset', 'mustang_ii'));
     final p = Car('p', {'make': 'Porsche', 'model': '997', 'paint': 1});
     expect(bayOf(p), ('asset', 'porsche_997'));
     expect(bayOf(Car('x', {'make': 'Fiat', 'model': '124 Spider'})), (
