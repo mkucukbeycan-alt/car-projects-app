@@ -11,7 +11,8 @@ import 'package:material_ui/material_ui.dart';
 import '../build.dart';
 import '../photo_meta.dart';
 import '../format.dart';
-import '../inventory.dart' show groupItems, groupName;
+import '../inventory.dart'
+    show groupCounts, groupItems, groupName, itemGroupKey;
 import '../models.dart';
 import '../net_photo.dart';
 import '../photos.dart';
@@ -1526,31 +1527,97 @@ class _PhotoPageState extends State<PhotoPage> {
     ];
   }
 
-  /// Physical parts (inventory items) of this car or the workshop.
+  /// Groups of identical pieces opened to tick pieces one by one.
+  final openGroups = <String>{};
+
+  /// Physical parts (inventory items) of this car or the workshop. The
+  /// search box above filters this list too, and identical pieces show as
+  /// one line "Name × n" (owner 2026-12-15: no search for physical parts;
+  /// 14" Rim #1..#4 listed one by one).
   List<Widget> _physical(Store st) {
     final mine = st.items
         .where((i) => i.carId == widget.car.id || parts.contains(i.id))
         .toList();
     if (mine.isEmpty) return const [];
+    bool hit(Item i) =>
+        q.isEmpty ||
+        '${i.name} ${i.partNo} ${i.brand} ${i.state}'.toLowerCase().contains(q);
+    final groups = groupItems(mine);
+    final shown = [
+      // Groups with a tagged piece first, then the rest that match.
+      ...groups.where((g) => g.any((i) => parts.contains(i.id))),
+      ...groups.where((g) => !g.any((i) => parts.contains(i.id)) && g.any(hit)),
+    ];
+    Widget piece(Item i, {bool indent = false}) => Column(
+      children: [
+        CheckboxListTile(
+          key: ValueKey('photo-item-${i.id}'),
+          contentPadding: EdgeInsets.only(left: indent ? 32 : 16, right: 16),
+          value: parts.contains(i.id),
+          title: Text(i.name),
+          subtitle: Text(
+            [i.partNo, i.state].where((x) => x.isNotEmpty).join(' · '),
+          ),
+          onChanged: (v) =>
+              setState(() => v == true ? parts.add(i.id) : parts.remove(i.id)),
+        ),
+        if (parts.contains(i.id)) _rolePick(i.id),
+      ],
+    );
     return [
       SectionTitle('Physical parts in this photo (${parts.length})'),
-      for (final i in mine)
-        Column(
-          children: [
-            CheckboxListTile(
-              value: parts.contains(i.id),
-              title: Text(i.name),
-              subtitle: Text(
-                [i.partNo, i.state].where((x) => x.isNotEmpty).join(' · '),
-              ),
-              onChanged: (v) => setState(
-                () => v == true ? parts.add(i.id) : parts.remove(i.id),
-              ),
-            ),
-            if (parts.contains(i.id)) _rolePick(i.id),
-          ],
+      if (shown.isEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Text(
+            'No physical part matches "$q".',
+            style: const TextStyle(color: PL.muted, fontSize: 12),
+          ),
         ),
+      for (final g in shown)
+        if (g.length == 1) piece(g.single) else _pieceGroup(g, piece),
     ];
+  }
+
+  /// One line for identical pieces: its box tags or untags them all, the
+  /// arrow opens the pieces to tick one by one.
+  Widget _pieceGroup(List<Item> g, Widget Function(Item, {bool indent}) piece) {
+    final key = itemGroupKey(g.first);
+    final n = g.where((i) => parts.contains(i.id)).length;
+    final open = openGroups.contains(key);
+    final first = g.first;
+    return Column(
+      children: [
+        ListTile(
+          key: ValueKey('photo-group-$key'),
+          leading: Checkbox(
+            tristate: true,
+            value: n == 0 ? false : (n == g.length ? true : null),
+            onChanged: (_) => setState(() {
+              if (n == g.length) {
+                parts.removeAll(g.map((i) => i.id));
+              } else {
+                parts.addAll(g.map((i) => i.id));
+              }
+            }),
+          ),
+          title: Text('${groupName(g)} × ${g.length}'),
+          subtitle: Text(
+            [
+              first.partNo,
+              groupCounts(g),
+              if (n > 0) '$n in this photo',
+            ].where((x) => x.isNotEmpty).join(' · '),
+          ),
+          trailing: Icon(open ? Icons.expand_less : Icons.expand_more),
+          onTap: () => setState(
+            () => open ? openGroups.remove(key) : openGroups.add(key),
+          ),
+        ),
+        if (open)
+          for (final i in g) piece(i, indent: true),
+      ],
+    );
   }
 
   @override
@@ -1680,15 +1747,17 @@ class _PhotoPageState extends State<PhotoPage> {
             onChanged: (v) => setState(() => done = v),
           ),
           ..._workDone(st),
-          SectionTitle('Parts in this photo (${items.length})'),
+          const SizedBox(height: 12),
           TextField(
+            key: const ValueKey('photo-part-search'),
             decoration: const InputDecoration(
               prefixIcon: Icon(Icons.search),
-              hintText: 'Find a part to tag',
+              hintText: 'Find a part to tag (both lists)',
               isDense: true,
             ),
             onChanged: (v) => setState(() => q = v.toLowerCase()),
           ),
+          SectionTitle('Parts in this photo (${items.length})'),
           for (final b in [
             ...build.where((b) => items.contains(b.id)),
             ...build.where(
