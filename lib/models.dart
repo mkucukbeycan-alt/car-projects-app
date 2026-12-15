@@ -931,9 +931,23 @@ class BuildItem {
   final String removedOn; // removed, YYYY-MM-DD or ''
   final String catRef; // catalogue reference: page, diagram, PET number
   final List<String> items; // physical items fitted here (ADR-1)
+  /// 'fact' for a record about the car that is not a part (an engine
+  /// number, a colour it once had), else '' (owner 2026-12-15).
+  final String kind;
+
+  /// The line this part is fitted on (the V6 engine for its timing
+  /// cover), or ''. It comes off the car with that line.
+  final String on;
+
+  /// The stored system is still the old "Drivetrain": [system] is a guess
+  /// until the owner confirms it.
+  final bool oldSystem;
 
   /// True if it belongs to [sys], as its main system or as an extra one.
   bool inSystem(String sys) => system == sys || also.contains(sys);
+
+  /// A fact about the car or about the line it is [on], not a part.
+  bool get isFact => kind == 'fact';
 
   /// The subcomponent guessed from the detail and name, e.g. "Ignition".
   String get subcomponent => subcomponentOf(system, '$unit $name');
@@ -947,7 +961,7 @@ class BuildItem {
   bool get isAbsent => place == 'Not fitted';
 
   /// A physical part (fitted, off the car, ordered or planned).
-  bool get isPart => !isAbsent;
+  bool get isPart => !isAbsent && !isFact;
 
   /// Installed, Removed, Spare, Ordered or Planned.
   String get installStatus => switch (place) {
@@ -979,10 +993,13 @@ class BuildItem {
        photoRefs = _s(m['photoRefs']),
        src = _s(m['src']),
        ord = (m['ord'] as num?) ?? 0,
-       system = systemName(_s(m['system'])).isNotEmpty
-           ? systemName(_s(m['system']))
+       system = systemName(_s(m['system']), _words(m)).isNotEmpty
+           ? systemName(_s(m['system']), _words(m))
            : systemOf(_s(m['unit']), _s(m['name'])),
-       also = alsoSystems(m['also'], ''),
+       also = alsoSystems(m['also'], '', _words(m)),
+       kind = _s(m['kind']) == 'fact' ? 'fact' : '',
+       on = _s(m['on']),
+       oldSystem = namesDrivetrain(m),
        brand = _s(m['brand']),
        position = _s(m['position']),
        fittedOn = _s(m['fittedOn']),
@@ -1110,8 +1127,12 @@ class CarPhoto {
       tarih = _s(m['tarih']),
       caption = _s(m['caption']),
       items = _l(m['items']),
-      system = systemName(_s(m['system'])),
-      also = alsoSystems(m['also'], systemName(_s(m['system']))),
+      system = systemName(_s(m['system']), _photoWords(m)),
+      also = alsoSystems(
+        m['also'],
+        systemName(_s(m['system']), _photoWords(m)),
+        _photoWords(m),
+      ),
       partNo = _s(m['partNo']),
       note = _s(m['note']),
       leaveOut = m['leaveOut'] == true,
@@ -1178,10 +1199,10 @@ class NoteEntry {
           : 'Settled',
       from = _s(m['from']),
       src = _s(m['src']),
-      system = systemName(_s(m['system'])).isNotEmpty
-          ? systemName(_s(m['system']))
+      system = systemName(_s(m['system']), _noteWords(m)).isNotEmpty
+          ? systemName(_s(m['system']), _noteWords(m))
           : systemOf(_s(m['group']), _s(m['title'])),
-      also = alsoSystems(m['also'], ''),
+      also = alsoSystems(m['also'], '', _noteWords(m)),
       task = m['task'] == true;
 
   final String system; // one of systems: picked, or guessed from group/title
@@ -1521,7 +1542,9 @@ class LibraryItem {
       mime = _s(m['mime']),
       link = _s(m['link']),
       cars = _l(m['cars']),
-      system = _s(m['system']),
+      system = _s(m['system']) == oldDrivetrain
+          ? systemName(oldDrivetrain, '${_s(m['title'])} ${_s(m['note'])}')
+          : _s(m['system']),
       note = _s(m['note']);
 
   bool get isPdf => mime == 'application/pdf';
@@ -1534,3 +1557,11 @@ class LibraryItem {
       if (f is Map) '${f['name'] ?? ''}',
   ];
 }
+
+// The record's own words, to read an old "Drivetrain" as Engine,
+// Transmission or Driveline (lib/systems.dart).
+String _words(Map<String, dynamic> m) => '${_s(m['unit'])} ${_s(m['name'])}';
+String _photoWords(Map<String, dynamic> m) =>
+    '${_s(m['caption'])} ${_s(m['note'])}';
+String _noteWords(Map<String, dynamic> m) =>
+    '${_s(m['group'])} ${_s(m['title'])}';

@@ -1,0 +1,364 @@
+// How a car's parts list is put together (owner 2026-12-15). Three things
+// went wrong on the Mustang II's list:
+// - facts were stored as parts ("Previous exterior colour", "Engine
+//   identification", "Engine markings"): a fact cannot be fitted or taken
+//   off, so it is its own kind of line (BuildItem.kind 'fact'), shown
+//   under Car facts or on the line it describes (the V6's numbers on the
+//   V6), never counted as a part;
+// - the V6's own pieces (timing cover, intake manifold) sat on the car on
+//   their own: a line can now sit on another line (BuildItem.on), and it
+//   comes off the car with it;
+// - "Drivetrain" meant the engine and the gearbox, next to a separate
+//   Engine: split into Engine, Transmission and Driveline (systems.dart).
+// Claude cannot see the owner's records, so nothing here changes them on
+// its own: [tidyProposals] lists what looks wrong, and the owner ticks
+// what to move in the app (screens/tidy_parts_page.dart).
+import 'models.dart';
+import 'systems.dart';
+
+/// Words that make a line a fact about the car, not a part.
+final _factWords = RegExp(
+  r'identification|\bident\b|markings?|stamp(ed|ing)?s?\b|serial|'
+  r'\bvin\b|chassis number|engine number|build date|casting date|'
+  r'date code|data plate|id plate|id tag|colou?r (code|history)|'
+  r'(previous|original|former|old|factory) (exterior |interior )?colou?r|'
+  r'^colou?r\b|paint code|trim code|production|kimlik|şasi no|motor no',
+  caseSensitive: false,
+);
+
+/// Whether [b] reads like a fact (a number or a colour), not a part.
+bool looksLikeFact(BuildItem b) => !b.isFact && _factWords.hasMatch(b.name);
+
+/// Words of a line that is a whole unit other parts are fitted on.
+final _unitWords = RegExp(
+  r'engine|motor|\bv ?[68]\b|\bsbf\b|\b\d{3,4} ?(cc|ci)\b|gearbox|'
+  r'transmission|toploader|şanzıman|rear axle|axle assembly|'
+  r'differential|diferansiyel',
+  caseSensitive: false,
+);
+
+/// Words of a piece, never a whole unit ("Engine mounts", "Engine
+/// identification").
+final _pieceWords = RegExp(
+  r'mount|cover|gasket|seal|\boil\b|bracket|hose|belt|filter|pulley|'
+  r'sensor|bolt|identification|marking|number|stamp|bay|wiring|harness|'
+  r'shield|cable|switch|gauge|light|lamp',
+  caseSensitive: false,
+);
+
+/// Whether [b] is a whole unit (an engine, gearbox, axle) that other
+/// lines can sit on: it already has lines on it, or its name says so.
+bool isUnitLine(BuildItem b, Iterable<BuildItem> all) =>
+    b.isPart &&
+    (all.any((x) => x.on == b.id) ||
+        (b.on.isEmpty &&
+            (RegExp(
+                  r'assembly|komple',
+                  caseSensitive: false,
+                ).hasMatch(b.name) ||
+                _unitWords.hasMatch(b.name)) &&
+            !_pieceWords.hasMatch(b.name)));
+
+/// What is bolted to each kind of unit, by the piece's own name.
+final _boltOn = <String, RegExp>{
+  'Engine': RegExp(
+    r'timing|intake|manifold|carb|distributor|water pump|oil pump|oil pan|'
+    r'\bsump\b|valve cover|rocker|cylinder head|\bheads?\b|alternator|'
+    r'starter|fuel pump|thermostat|pulley|harmonic|balancer|crank|'
+    r'cam ?shaft|piston|header|oil filter|dipstick|\bblock\b|spark plug|'
+    r'plug lead|plug wire|ignition coil|air cleaner|\bpcv\b|\begr\b|choke|'
+    r'throttle body|fan\b|flywheel|flexplate|engine mount|'
+    r'emme manifold|egzoz manifold|triger|karbüratör|distribütör|su pompası',
+    caseSensitive: false,
+  ),
+  'Transmission': RegExp(
+    r'shift|gear ?stick|gear lever|clutch|bellhousing|throwout|'
+    r'release bearing|tail ?shaft housing|speedo(meter)? gear|'
+    r'transmission mount|gearbox mount|vites|debriyaj',
+    caseSensitive: false,
+  ),
+  'Driveline': RegExp(
+    r'differential|\bdiff\b|axle shaft|half ?shaft|pinion|ring gear|'
+    r'axle bearing|diff cover|limited slip|\blsd\b',
+    caseSensitive: false,
+  ),
+};
+
+/// The system a unit line belongs to, by its name first (a "V6 Engine
+/// assembly" filed under Drivetrain is still an engine).
+String unitSystem(BuildItem u) {
+  final n = u.name.toLowerCase();
+  if (RegExp(r'gearbox|transmission|toploader|şanzıman').hasMatch(n)) {
+    return 'Transmission';
+  }
+  if (RegExp(r'axle|differential|diferansiyel').hasMatch(n)) {
+    return 'Driveline';
+  }
+  if (RegExp(r'engine|motor|\bv ?[68]\b|\bsbf\b|\d (cc|ci)\b').hasMatch(n)) {
+    return 'Engine';
+  }
+  return u.system;
+}
+
+/// The unit [b] is most likely a piece of, among [units] in the same
+/// state (fitted pieces go on the fitted engine), or null.
+BuildItem? unitFor(BuildItem b, List<BuildItem> units) {
+  final same = [
+    for (final u in units)
+      if (u.id != b.id && u.place == b.place) u,
+  ];
+  if (same.isEmpty) return null;
+  // Same detail ("Engine: 2.8 V6") is the strongest sign.
+  if (b.unit.isNotEmpty) {
+    final byUnit = [
+      for (final u in same)
+        if (u.unit == b.unit) u,
+    ];
+    if (byUnit.length == 1 && _fits(b, byUnit.single)) return byUnit.single;
+  }
+  final fits = [
+    for (final u in same)
+      if (_fits(b, u)) u,
+  ];
+  return fits.length == 1 ? fits.single : null;
+}
+
+bool _fits(BuildItem b, BuildItem u) =>
+    _boltOn[unitSystem(u)]?.hasMatch(b.name) ?? false;
+
+/// What one proposed move does to one line.
+enum TidyKind { fact, onUnit, refile }
+
+/// One proposed change, for the owner to tick or leave.
+class TidyProposal {
+  final TidyKind kind;
+  final BuildItem line;
+
+  /// For [TidyKind.fact] and [TidyKind.onUnit]: the unit it goes on, or
+  /// null (a fact about the whole car).
+  final BuildItem? unit;
+
+  /// For [TidyKind.refile]: the proposed system.
+  final String system;
+  const TidyProposal(this.kind, this.line, {this.unit, this.system = ''});
+
+  /// "Fact on V6 Engine assembly", "On V6 Engine assembly", "Transmission".
+  String get label => switch (kind) {
+    TidyKind.fact =>
+      unit == null ? 'Becomes a car fact' : 'Becomes a fact on ${unit!.name}',
+    TidyKind.onUnit => 'Goes on ${unit!.name}',
+    TidyKind.refile => 'Was Drivetrain, goes under $system',
+  };
+
+  /// The fields to write for it ([system] may be changed by the owner).
+  Map<String, dynamic> changes({String? system}) => switch (kind) {
+    TidyKind.fact => {
+      'kind': 'fact',
+      'on': unit?.id ?? '',
+      if (unit != null && line.oldSystem) 'system': unitSystem(unit!),
+    },
+    TidyKind.onUnit => {
+      'on': unit!.id,
+      if (line.oldSystem) 'system': system ?? line.system,
+    },
+    TidyKind.refile => {'system': system ?? this.system},
+  };
+}
+
+/// Everything on [lines] (one car's build sheet) that looks out of place:
+/// facts stored as parts, pieces of a unit stored on the car on their own,
+/// and lines still filed under the old "Drivetrain". One proposal per
+/// line, in that order.
+List<TidyProposal> tidyProposals(List<BuildItem> lines) {
+  final units = [
+    for (final b in lines)
+      if (isUnitLine(b, lines) && !looksLikeFact(b)) b,
+  ];
+  final engines = [
+    for (final u in units)
+      if (unitSystem(u) == 'Engine' && u.place == 'Fitted') u,
+  ];
+  final out = <TidyProposal>[];
+  final done = <String>{};
+  for (final b in lines) {
+    if (!looksLikeFact(b)) continue;
+    // "Engine identification" goes on the engine when there is one.
+    final onEngine =
+        RegExp(r'engine|motor', caseSensitive: false).hasMatch(b.name) &&
+        engines.length == 1;
+    out.add(
+      TidyProposal(
+        TidyKind.fact,
+        b,
+        unit: b.on.isNotEmpty
+            ? lines.where((x) => x.id == b.on).firstOrNull
+            : onEngine
+            ? engines.single
+            : null,
+      ),
+    );
+    done.add(b.id);
+  }
+  for (final b in lines) {
+    if (done.contains(b.id) || !b.isPart || b.on.isNotEmpty) continue;
+    if (units.any((u) => u.id == b.id)) continue;
+    final u = unitFor(b, units);
+    if (u == null) continue;
+    out.add(
+      TidyProposal(
+        TidyKind.onUnit,
+        b,
+        unit: u,
+        system: b.oldSystem ? unitSystem(u) : '',
+      ),
+    );
+    done.add(b.id);
+  }
+  for (final b in lines) {
+    if (done.contains(b.id) || !b.oldSystem) continue;
+    out.add(
+      TidyProposal(
+        TidyKind.refile,
+        b,
+        system: units.any((u) => u.id == b.id) ? unitSystem(b) : b.system,
+      ),
+    );
+  }
+  return out;
+}
+
+/// The lines sitting directly on [unitId].
+List<BuildItem> linesOn(String unitId, Iterable<BuildItem> all) => [
+  for (final b in all)
+    if (b.on == unitId && b.id != unitId) b,
+];
+
+/// Every line on [unitId], also lines on those, nearest first. Safe
+/// against a loop in the data.
+List<BuildItem> allLinesOn(String unitId, Iterable<BuildItem> all) {
+  final out = <BuildItem>[];
+  final seen = {unitId};
+  final queue = [unitId];
+  while (queue.isNotEmpty) {
+    final id = queue.removeAt(0);
+    for (final c in linesOn(id, all)) {
+      if (!seen.add(c.id)) continue;
+      out.add(c);
+      queue.add(c.id);
+    }
+  }
+  return out;
+}
+
+/// The fields a part on a unit takes when the unit is saved as [data]:
+/// where the unit is, it is too (the timing cover comes off with the V6).
+/// Facts on it only follow nothing: they describe it wherever it is.
+Map<String, dynamic>? carriedWith(BuildItem piece, Map<String, dynamic> data) {
+  if (piece.isFact) return null;
+  final place = '${data['place'] ?? ''}';
+  final fate = '${data['fate'] ?? ''}';
+  if (place.isEmpty || (piece.place == place && piece.fate == fate)) {
+    return null;
+  }
+  return {
+    'place': place,
+    'fate': fate,
+    if (place == 'Off the car' && '${data['removedOn'] ?? ''}'.isNotEmpty)
+      'removedOn': data['removedOn'],
+    if (place == 'Fitted' && '${data['fittedOn'] ?? ''}'.isNotEmpty)
+      'fittedOn': data['fittedOn'],
+  };
+}
+
+/// Possible double counts on one car's lines: the same part twice in one
+/// system, and one physical part listed on two lines.
+class DoubleCount {
+  final String what; // "Timing cover" or a physical part's id
+  final List<BuildItem> lines;
+  final bool samePhysical;
+  const DoubleCount(this.what, this.lines, {this.samePhysical = false});
+}
+
+String _key(String s) => s
+    .toLowerCase()
+    .replaceAll(RegExp(r'\s*#\d+$'), '')
+    .replaceAll(RegExp(r'[^a-z0-9ğüşöçı]+'), ' ')
+    .trim();
+
+List<DoubleCount> doubleCounts(List<BuildItem> lines) {
+  final out = <DoubleCount>[];
+  final byName = <String, List<BuildItem>>{};
+  for (final b in lines) {
+    if (!b.isPart) continue;
+    // Left and right, or front and rear, are two parts, not one twice.
+    final k =
+        '${b.system}|${_key(b.name)}|${_key(b.position)}|${_key(b.number)}';
+    byName.putIfAbsent(k, () => []).add(b);
+  }
+  for (final g in byName.values) {
+    if (g.length > 1 && g.where((b) => b.place == 'Fitted').length > 1) {
+      out.add(DoubleCount(g.first.name, g));
+    }
+  }
+  final byItem = <String, List<BuildItem>>{};
+  for (final b in lines) {
+    for (final i in b.items) {
+      byItem.putIfAbsent(i, () => []).add(b);
+    }
+  }
+  for (final e in byItem.entries) {
+    if (e.value.length > 1) {
+      out.add(DoubleCount(e.key, e.value, samePhysical: true));
+    }
+  }
+  return out;
+}
+
+/// The systems in map order, each with its unit lines (and what sits on
+/// them) and its loose parts. Facts are left out (they are shown on
+/// their unit or under Car facts).
+class SystemGroup {
+  final String system;
+  final List<BuildItem> units;
+  final List<BuildItem> loose;
+  const SystemGroup(this.system, this.units, this.loose);
+  int count(Iterable<BuildItem> all) =>
+      units.length +
+      loose.length +
+      [for (final u in units) ...allLinesOn(u.id, all)]
+          .where((b) => b.isPart)
+          .length;
+}
+
+List<SystemGroup> groupForMap(List<BuildItem> lines) {
+  final ids = {for (final b in lines) b.id};
+  final top = [
+    for (final b in lines)
+      if (b.isPart && (b.on.isEmpty || !ids.contains(b.on))) b,
+  ];
+  return [
+    for (final s in systems)
+      if (top.where((b) => b.system == s).toList() case final l
+          when l.isNotEmpty)
+        SystemGroup(
+          s,
+          [
+            for (final b in l)
+              if (isUnitLine(b, lines)) b,
+          ],
+          [
+            for (final b in l)
+              if (!isUnitLine(b, lines)) b,
+          ],
+        ),
+  ];
+}
+
+/// The car's facts that sit on no line (colour history, VIN notes).
+List<BuildItem> carFacts(List<BuildItem> lines) {
+  final ids = {for (final b in lines) b.id};
+  return [
+    for (final b in lines)
+      if (b.isFact && (b.on.isEmpty || !ids.contains(b.on))) b,
+  ];
+}

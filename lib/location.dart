@@ -18,7 +18,7 @@ const sides = [
 /// A stored location map {sys, sub, side}, kept only with a known system.
 Map<String, String> locOf(Object? raw) {
   if (raw is! Map) return const {};
-  final sys = systemName('${raw['sys'] ?? ''}');
+  final sys = systemName('${raw['sys'] ?? ''}', '${raw['sub'] ?? ''}');
   if (sys.isEmpty) return const {};
   final sub = '${raw['sub'] ?? ''}';
   final side = '${raw['side'] ?? ''}';
@@ -71,8 +71,8 @@ Map<String, String> locOfPosition({
   required String name,
   String position = '',
 }) {
-  final sys = systemName(system).isNotEmpty
-      ? systemName(system)
+  final sys = systemName(system, '$unit $name').isNotEmpty
+      ? systemName(system, '$unit $name')
       : systemOf(unit, name);
   if (sys.isEmpty || sys == 'General') return const {};
   final sub = subcomponentOf(sys, '$unit $name');

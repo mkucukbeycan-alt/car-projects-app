@@ -2,7 +2,7 @@ import 'package:carprojects/systems.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('groups map to the 8 systems', () {
+  test('groups map to the 8 systems (Drivetrain split 2026-12-15)', () {
     final cases = {
       'Steering wheel': 'Interior',
       'Side markers': 'Electrical',
@@ -14,8 +14,9 @@ void main() {
       'Window motor': 'Electrical',
       'Windscreen': 'Body & exterior',
       'Paint': 'Body & exterior',
-      'Gearbox': 'Drivetrain',
-      'Toploader 3-speed': 'Drivetrain',
+      'Gearbox': 'Transmission',
+      'Toploader 3-speed': 'Transmission',
+      'Rear axle': 'Driveline',
       'Rear main seal (RMS)': 'Engine',
       'Battery': 'Electrical',
       'Insurance': 'General',

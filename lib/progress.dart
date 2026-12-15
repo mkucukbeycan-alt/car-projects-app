@@ -67,7 +67,7 @@ const progressAreas = [
 
 /// Which progress area a system's work counts toward.
 String areaOfSystem(String system) => switch (system) {
-  'Engine' || 'Drivetrain' || 'Chassis' => 'Mechanical',
+  'Engine' || 'Transmission' || 'Driveline' || 'Chassis' => 'Mechanical',
   'Body & exterior' => 'Body & paint',
   'Interior' => 'Interior',
   'Electrical' => 'Electrical',
@@ -140,7 +140,7 @@ const showcaseAreas = ['Exterior', 'Engine bay', 'Interior'];
 /// The showcase area of a system, or '' when it has none.
 String showcaseAreaOf(String system) => switch (system) {
   'Body & exterior' || 'Chassis' => 'Exterior',
-  'Engine' || 'Drivetrain' => 'Engine bay',
+  'Engine' || 'Transmission' => 'Engine bay',
   'Interior' => 'Interior',
   _ => '',
 };

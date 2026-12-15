@@ -1,13 +1,21 @@
-// The 7 main systems of a car. Parts, notes, jobs and photos all use this
+// The 8 main systems of a car. Parts, notes, jobs and photos all use this
 // one short list, so things are easy to find; each has searchable
 // subcomponents. A record has one main system and may also belong to others.
 // The old free-text groups ("Doors", "Cooling", "Engine: 2.8 V6") and the
-// older 8 system names are mapped here.
+// older system names are mapped here.
+//
+// Owner 2026-12-15: "Drivetrain" covered both the engine and the gearbox
+// while a separate Engine existed. It is split: Engine (the block and what
+// is bolted to it), Transmission (gearbox, clutch, shifter) and Driveline
+// (everything after the gearbox). A stored "Drivetrain" is read as one of
+// the three from the record's own words ([systemName] with text); nothing
+// is rewritten until the owner confirms it (lib/tidy_parts.dart).
 import 'package:material_ui/material_ui.dart';
 
 const systems = [
   'Engine',
-  'Drivetrain',
+  'Transmission',
+  'Driveline',
   'Chassis',
   'Electrical',
   'Body & exterior',
@@ -17,7 +25,8 @@ const systems = [
 
 const systemIcons = <String, IconData>{
   'Engine': Icons.settings_outlined,
-  'Drivetrain': Icons.settings_input_component_outlined,
+  'Transmission': Icons.settings_input_component_outlined,
+  'Driveline': Icons.linear_scale,
   'Chassis': Icons.tune,
   'Electrical': Icons.bolt_outlined,
   'Body & exterior': Icons.format_paint_outlined,
@@ -38,7 +47,8 @@ const subcomponents = <String, List<String>>{
     'Mounts',
     'Timing',
   ],
-  'Drivetrain': ['Gearbox', 'Clutch', 'Driveshaft', 'Differential', 'Axles'],
+  'Transmission': ['Gearbox', 'Clutch', 'Shifter'],
+  'Driveline': ['Driveshaft', 'Differential', 'Axles'],
   'Chassis': ['Suspension', 'Steering', 'Brakes', 'Wheels & tyres', 'Frame'],
   'Electrical': [
     'Battery & charging',
@@ -62,7 +72,22 @@ const subcomponents = <String, List<String>>{
   'General': ['Documents', 'Inspection', 'Insurance', 'Purchase', 'History'],
 };
 
-/// The older 8 system names, read as the new 7.
+/// What each system holds, in a line, for the parts map and pickers.
+const systemHints = <String, String>{
+  'Engine': 'The block and everything bolted to it',
+  'Transmission': 'Gearbox, clutch and shifter',
+  'Driveline': 'Driveshaft, rear axle and differential',
+  'Chassis': 'Suspension, steering, brakes, wheels',
+  'Electrical': 'Battery, lights, wiring, gauges',
+  'Body & exterior': 'Paint, panels, glass, trim',
+  'Interior': 'Seats, dashboard, carpets',
+  'General': 'Papers and everything else',
+};
+
+/// The old system that was split in three (owner 2026-12-15).
+const oldDrivetrain = 'Drivetrain';
+
+/// The older system names, read as the current ones.
 const _oldSystems = {
   'Body & paint': 'Body & exterior',
   'Suspension & steering': 'Chassis',
@@ -70,14 +95,57 @@ const _oldSystems = {
   'Papers & general': 'General',
 };
 
-/// A stored system name as one of [systems], or '' if it is none.
-String systemName(String s) => systems.contains(s) ? s : (_oldSystems[s] ?? '');
+/// A stored system name as one of [systems], or '' if it is none. An old
+/// "Drivetrain" is read from [text] (the record's name, detail or
+/// subcomponent) as Engine, Transmission or Driveline.
+String systemName(String s, [String text = '']) => systems.contains(s)
+    ? s
+    : s == oldDrivetrain
+    ? fromDrivetrain(text)
+    : (_oldSystems[s] ?? '');
+
+final _transmission = RegExp(
+  r'gearbox|transmission|\btrans\b|clutch|flywheel|bellhousing|throwout|'
+  r'release bearing|shift|gear ?stick|gear lever|toploader|\bc4\b|'
+  r'tiptronic|torque converter|şanzıman|debriyaj|vites',
+);
+final _driveline = RegExp(
+  r'differential|\bdiff\b|axle|drive ?shaft|propshaft|prop shaft|\bcv\b|'
+  r'u-?joint|universal joint|pinion|ring gear|transfer|half ?shaft|'
+  r'diferansiyel|\baks\b|şaft',
+);
+
+/// Which of the three new systems an old "Drivetrain" record is, from its
+/// own words. Engine words win only when no gearbox or axle words are
+/// there; with no clue at all it is the gearbox side (Transmission).
+String fromDrivetrain(String text) {
+  final s = text.toLowerCase();
+  if (_transmission.hasMatch(s)) return 'Transmission';
+  if (_driveline.hasMatch(s)) return 'Driveline';
+  final g = systemOf('', s);
+  if (g == 'Engine') return 'Engine';
+  return 'Transmission';
+}
 
 /// Stored extra systems, mapped to the current names, without [main].
-List<String> alsoSystems(Object? raw, String main) => {
+/// An extra old "Drivetrain" on an engine record meant the gearbox side.
+List<String> alsoSystems(Object? raw, String main, [String text = '']) => {
   for (final x in (raw is List ? raw : const []))
-    if (systemName('$x') case final n when n.isNotEmpty && n != main) n,
+    if (_also('$x', text) case final n when n.isNotEmpty && n != main) n,
 }.toList();
+
+String _also(String s, String text) => s == oldDrivetrain
+    ? switch (fromDrivetrain(text)) {
+        'Engine' => 'Transmission',
+        final n => n,
+      }
+    : systemName(s, text);
+
+/// Whether a stored record still names the old "Drivetrain" (as its main
+/// system or an extra one), so the owner can confirm where it goes.
+bool namesDrivetrain(Map<String, dynamic> m) =>
+    m['system'] == oldDrivetrain ||
+    (m['also'] is List && (m['also'] as List).contains(oldDrivetrain));
 
 // Checked in order: the first rule that matches wins.
 final _rules = <(String, RegExp)>[
@@ -105,11 +173,19 @@ final _rules = <(String, RegExp)>[
     ),
   ),
   (
-    'Drivetrain',
+    'Transmission',
     RegExp(
-      r'gearbox|transmission|\btrans\b|clutch|flywheel|differential|\bdiff\b|'
-      r'axle|drive ?shaft|propshaft|\bcv\b|transfer|4wd|awd|rwd|toploader|'
-      r'\bc4\b|tiptronic|bellhousing|throwout|şanzıman|debriyaj|diferansiyel',
+      r'gearbox|transmission|\btrans\b|clutch|flywheel|toploader|\bc4\b|'
+      r'tiptronic|bellhousing|throwout|shifter|gear ?stick|gear lever|'
+      r'torque converter|şanzıman|debriyaj|vites',
+    ),
+  ),
+  (
+    'Driveline',
+    RegExp(
+      r'differential|\bdiff\b|axle|drive ?shaft|propshaft|prop shaft|\bcv\b|'
+      r'u-?joint|universal joint|pinion|transfer|4wd|awd|rwd|half ?shaft|'
+      r'diferansiyel',
     ),
   ),
   (
@@ -157,6 +233,7 @@ String systemOf(String group, [String name = '']) {
     for (final x in [...systems, ..._oldSystems.keys]) {
       if (s == x.toLowerCase()) return systemName(x);
     }
+    if (s == 'drivetrain') return fromDrivetrain(t == group ? name : '');
     for (final (sys, re) in _rules) {
       if (re.hasMatch(s)) return sys;
     }
@@ -175,8 +252,9 @@ final _subRules = <(String, RegExp)>[
   ('Mounts', RegExp(r'engine mount|mounts?\b')),
   ('Block & heads', RegExp(r'block|\bheads?\b|piston|crank|\bcam|valve')),
   ('Clutch', RegExp(r'clutch|flywheel|throwout|debriyaj')),
+  ('Shifter', RegExp(r'shift|gear ?stick|gear lever|vites')),
   ('Gearbox', RegExp(r'gearbox|transmission|toploader|\bc4\b|şanzıman')),
-  ('Driveshaft', RegExp(r'drive ?shaft|propshaft|\bcv\b')),
+  ('Driveshaft', RegExp(r'drive ?shaft|propshaft|\bcv\b|u-?joint')),
   ('Differential', RegExp(r'differential|\bdiff\b')),
   ('Brakes', RegExp(r'brake|caliper|rotor|\bdiscs?\b|\bpads?\b|fren')),
   ('Wheels & tyres', RegExp(r'wheel|tyre|tire|\brims?\b|spacer|jant')),

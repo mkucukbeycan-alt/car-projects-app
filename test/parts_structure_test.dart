@@ -1,0 +1,400 @@
+// Parts list structure (owner 2026-12-15). The Mustang II's search showed
+// "Previous exterior colour", "Engine identification" and "Engine
+// markings" as parts, the V6's timing cover and intake manifold on the
+// car on their own, and "Drivetrain" covering both the engine and the
+// gearbox. Facts are now their own kind, pieces sit on their unit and
+// leave with it, Drivetrain is Engine / Transmission / Driveline, and the
+// owner ticks each move on a check page. Screens: SHOTS=1 flutter test
+// test/parts_structure_test.dart --update-goldens.
+
+import 'package:carprojects/models.dart';
+import 'package:carprojects/screens/parts_map.dart';
+import 'package:carprojects/screens/part_record.dart';
+import 'package:carprojects/screens/search.dart';
+import 'package:carprojects/screens/tidy_parts_page.dart';
+import 'package:carprojects/store.dart';
+import 'package:carprojects/systems.dart';
+import 'package:carprojects/tidy_parts.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' show SetOptions;
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'parts_first_test.dart' show loadFonts, shots, tapIn;
+import 'stage3_test.dart' show carDoc, garage, settleDown;
+
+BuildItem bi(String id, Map<String, dynamic> m) => BuildItem(id, m);
+
+/// The Mustang ('m') as in the owner's screenshot, plus the gearbox and
+/// axle side still filed under the old Drivetrain.
+Future<(FakeFirebaseFirestore, Store)> mustangList() async {
+  final (db, st) = await garage();
+  await carDoc(db, 'm').set({
+    'name': "74' Ford Mustang II",
+    'year': 1974,
+  }, SetOptions(merge: true));
+  final b = carDoc(db, 'm').collection('build');
+  const v6 = 'Engine: 2.8 V6';
+  for (final (id, m) in <(String, Map<String, dynamic>)>[
+    ('v6', {'name': 'V6 Engine assembly', 'unit': v6, 'system': 'Engine'}),
+    (
+      'colour',
+      {
+        'name': 'Previous exterior colour',
+        'place': 'Off the car',
+        'system': 'Body & exterior',
+      },
+    ),
+    ('ident', {'name': 'Engine identification', 'unit': v6}),
+    ('marks', {'name': 'Engine markings', 'number': '24 G / E / 4 74'}),
+    ('tc', {'name': 'Timing cover', 'number': '74TM-6059-AA', 'unit': v6}),
+    ('im', {'name': 'Intake manifold', 'number': '75TF-9425-AA'}),
+    ('alt', {'name': 'Alternator', 'system': 'Electrical'}),
+    ('rad', {'name': 'Radiator', 'system': 'Engine'}),
+    ('gb', {'name': 'Toploader 3-speed gearbox', 'system': 'Drivetrain'}),
+    ('clutch', {'name': 'Clutch kit', 'system': 'Drivetrain'}),
+    ('shift', {'name': 'Hurst shifter', 'system': 'Drivetrain'}),
+    ('axle', {'name': 'Rear axle 8"', 'system': 'Drivetrain'}),
+    ('ds', {'name': 'Driveshaft', 'system': 'Drivetrain'}),
+    ('trim2', {'name': 'Door trim', 'unit': 'Body'}),
+  ]) {
+    await b.doc(id).set({'place': 'Fitted', ...m});
+  }
+  await settleDown();
+  return (db, st);
+}
+
+Future<Map<String, dynamic>> line(FakeFirebaseFirestore db, String id) async =>
+    (await carDoc(db, 'm').collection('build').doc(id).get()).data()!;
+
+void main() {
+  group('Drivetrain is split in three', () {
+    test('eight systems; an old Drivetrain reads from its own words', () {
+      expect(systems, contains('Transmission'));
+      expect(systems, contains('Driveline'));
+      expect(systems, isNot(contains('Drivetrain')));
+      expect(systems.length, 8);
+      expect(systemName('Drivetrain', 'Toploader gearbox'), 'Transmission');
+      expect(systemName('Drivetrain', 'Clutch disc'), 'Transmission');
+      expect(systemName('Drivetrain', 'Hurst shifter'), 'Transmission');
+      expect(systemName('Drivetrain', 'Rear axle 8"'), 'Driveline');
+      expect(systemName('Drivetrain', 'Driveshaft'), 'Driveline');
+      expect(systemName('Drivetrain', 'Differential'), 'Driveline');
+      expect(systemName('Drivetrain', 'V6 Engine assembly'), 'Engine');
+      expect(systemName('Drivetrain', 'Timing cover'), 'Engine');
+      expect(systemName('Drivetrain', 'Something'), 'Transmission');
+      expect(systemOf('Gearbox'), 'Transmission');
+      expect(systemOf('Rear axle'), 'Driveline');
+      expect(systemOf('Drivetrain', 'Propshaft'), 'Driveline');
+    });
+
+    test('a stored Drivetrain line is flagged until confirmed', () {
+      final b = bi('x', {'name': 'Clutch kit', 'system': 'Drivetrain'});
+      expect(b.system, 'Transmission');
+      expect(b.oldSystem, isTrue);
+      expect(
+        bi('y', {'name': 'Clutch', 'system': 'Transmission'}).oldSystem,
+        isFalse,
+      );
+      final also = bi('z', {
+        'name': 'Engine mount',
+        'system': 'Engine',
+        'also': ['Drivetrain'],
+      });
+      expect(also.also, ['Transmission']);
+      expect(also.oldSystem, isTrue);
+    });
+  });
+
+  group('facts, units and the check list', () {
+    test('a fact is not a part', () {
+      final f = bi('f', {'name': 'Engine markings', 'kind': 'fact'});
+      expect(f.isFact, isTrue);
+      expect(f.isPart, isFalse);
+      expect(looksLikeFact(bi('a', {'name': 'Engine identification'})), isTrue);
+      expect(
+        looksLikeFact(bi('a', {'name': 'Previous exterior colour'})),
+        isTrue,
+      );
+      expect(looksLikeFact(bi('a', {'name': 'Timing cover'})), isFalse);
+      expect(looksLikeFact(bi('a', {'name': 'Licence plate light'})), isFalse);
+    });
+
+    test('units: engines, gearboxes, axles, not their mounts', () {
+      final l = <BuildItem>[];
+      bool unit(String n) => isUnitLine(bi('u', {'name': n}), l);
+      expect(unit('V6 Engine assembly'), isTrue);
+      expect(unit('SBF 302 V8'), isTrue);
+      expect(unit('Toploader 3-speed gearbox'), isTrue);
+      expect(unit('Rear axle 8"'), isTrue);
+      expect(unit('Engine mounts'), isFalse);
+      expect(unit('Engine identification'), isFalse);
+      expect(unit('Timing cover'), isFalse);
+    });
+
+    test('the Mustang list: what the check page proposes', () async {
+      final (_, st) = await mustangList();
+      final p = {for (final x in tidyProposals(st.buildOf('m'))) x.line.id: x};
+      expect(p['colour']!.kind, TidyKind.fact);
+      expect(p['colour']!.unit, isNull);
+      expect(p['ident']!.kind, TidyKind.fact);
+      expect(p['ident']!.unit!.id, 'v6');
+      expect(p['marks']!.unit!.id, 'v6');
+      for (final id in ['tc', 'im', 'alt']) {
+        expect(p[id]!.kind, TidyKind.onUnit, reason: id);
+        expect(p[id]!.unit!.id, 'v6', reason: id);
+      }
+      expect(p['clutch']!.unit!.id, 'gb');
+      expect(p['shift']!.unit!.id, 'gb');
+      expect(p['clutch']!.changes(), {'on': 'gb', 'system': 'Transmission'});
+      expect(p['gb']!.kind, TidyKind.refile);
+      expect(p['gb']!.system, 'Transmission');
+      expect(p['axle']!.system, 'Driveline');
+      expect(p['ds']!.system, 'Driveline');
+      // Radiator is on the car, not on the engine; the V6 is fine.
+      expect(p.containsKey('rad'), isFalse);
+      expect(p.containsKey('v6'), isFalse);
+      // The second Door trim is flagged, not changed.
+      expect(doubleCounts(st.buildOf('m')).single.lines.length, 2);
+    });
+
+    test('ticked moves are written; nothing else changes', () async {
+      final (db, st) = await mustangList();
+      final before = await line(db, 'rad');
+      final p = tidyProposals(st.buildOf('m'));
+      await st.tidyBuild('m', [
+        for (final x in p)
+          if (x.line.id != 'alt') (x.line, x.changes()),
+      ]);
+      await settleDown();
+      expect((await line(db, 'ident'))['kind'], 'fact');
+      expect((await line(db, 'ident'))['on'], 'v6');
+      expect((await line(db, 'colour'))['kind'], 'fact');
+      expect((await line(db, 'colour'))['on'], '');
+      expect((await line(db, 'tc'))['on'], 'v6');
+      expect((await line(db, 'tc'))['number'], '74TM-6059-AA');
+      expect((await line(db, 'gb'))['system'], 'Transmission');
+      expect((await line(db, 'ds'))['system'], 'Driveline');
+      expect((await line(db, 'alt'))['on'], isNull); // left unticked
+      expect(await line(db, 'rad'), before);
+      final lines = st.buildOf('m');
+      expect(
+        lines.where((b) => b.isPart).map((b) => b.id),
+        isNot(contains('marks')),
+      );
+      expect(tidyProposals(lines).map((x) => x.line.id), ['alt']);
+    });
+
+    test('the V6 comes off: what sits on it comes off too', () async {
+      final (db, st) = await mustangList();
+      await st.tidyBuild('m', [
+        for (final x in tidyProposals(st.buildOf('m'))) (x.line, x.changes()),
+      ]);
+      await settleDown();
+      final v6 = st.buildOf('m').firstWhere((b) => b.id == 'v6');
+      st.saveBuild('m', {
+        'name': v6.name,
+        'unit': v6.unit,
+        'system': v6.system,
+        'place': 'Off the car',
+        'fate': 'Keep as spare',
+        'removedOn': '2026-12-20',
+      }, id: 'v6');
+      await settleDown();
+      for (final id in ['tc', 'im', 'alt']) {
+        final m = await line(db, id);
+        expect(m['place'], 'Off the car', reason: id);
+        expect(m['fate'], 'Keep as spare', reason: id);
+        expect(m['removedOn'], '2026-12-20', reason: id);
+      }
+      // Facts describe it wherever it is; the radiator stays on the car.
+      expect((await line(db, 'ident'))['place'], 'Fitted');
+      expect((await line(db, 'rad'))['place'], 'Fitted');
+      // Deleting the V6 leaves its pieces, straight on the car.
+      st.deleteBuild('m', st.buildOf('m').firstWhere((b) => b.id == 'v6'));
+      await settleDown();
+      expect((await line(db, 'tc'))['on'], '');
+    });
+
+    test('a piece can be put on a unit and taken off it by hand', () async {
+      final (db, st) = await mustangList();
+      final rad = st.buildOf('m').firstWhere((b) => b.id == 'rad');
+      st.setBuildOn('m', rad, 'v6');
+      await settleDown();
+      expect((await line(db, 'rad'))['on'], 'v6');
+      st.setBuildOn('m', st.buildOf('m').firstWhere((b) => b.id == 'rad'), '');
+      await settleDown();
+      expect((await line(db, 'rad'))['on'], '');
+      st.setBuildFact('m', rad, true);
+      await settleDown();
+      expect((await line(db, 'rad'))['kind'], 'fact');
+    });
+
+    test('search: parts by system, pieces say what they are on', () async {
+      final (_, st) = await mustangList();
+      await st.tidyBuild('m', [
+        for (final x in tidyProposals(st.buildOf('m'))) (x.line, x.changes()),
+      ]);
+      await settleDown();
+      final parts = searchGarage(st, '', car: 'm', kind: 'Parts');
+      final names = parts.map((h) => h.title).toList();
+      expect(names, isNot(contains('Previous exterior colour')));
+      expect(names, isNot(contains('Engine markings')));
+      final tc = parts.firstWhere((h) => h.title == 'Timing cover');
+      expect(tc.sub, contains('on V6 Engine assembly'));
+      expect(tc.system, 'Engine');
+      // The alternator is Electrical but sits on the V6: listed with it.
+      expect(parts.firstWhere((h) => h.title == 'Alternator').system, 'Engine');
+      expect(
+        parts.firstWhere((h) => h.title.startsWith('Toploader')).system,
+        'Transmission',
+      );
+      expect(
+        parts.firstWhere((h) => h.title == 'Driveshaft').system,
+        'Driveline',
+      );
+      // The V6 is followed by what sits on it.
+      final i = names.indexOf('V6 Engine assembly');
+      expect(names.sublist(i + 1, i + 4).toSet(), {
+        'Timing cover',
+        'Intake manifold',
+        'Alternator',
+      });
+      final facts = searchGarage(st, '', car: 'm', kind: 'Facts');
+      expect(facts.map((h) => h.title).toSet(), {
+        'Previous exterior colour',
+        'Engine identification',
+        'Engine markings',
+      });
+    });
+  });
+
+  group('screens', () {
+    Future<Store> open(WidgetTester t, Widget Function(Store) page) async {
+      if (shots) await t.runAsync(loadFonts);
+      t.view.physicalSize = const Size(1236, 2700);
+      t.view.devicePixelRatio = 3;
+      addTearDown(t.view.reset);
+      late Store st;
+      await t.runAsync(() async {
+        final (_, s) = await mustangList();
+        st = s;
+      });
+      await t.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.dark(),
+          debugShowCheckedModeBanner: false,
+          builder: (c, child) => StoreScope(store: st, child: child!),
+          home: Builder(
+            builder: (c) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () =>
+                      Navigator.of(c)
+                          .push(MaterialPageRoute(builder: (_) => page(st))),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.tap(find.text('open'));
+      await t.pumpAndSettle();
+      return st;
+    }
+
+    Future<void> shot(WidgetTester t, String name) async {
+      if (!shots) return;
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('shots/parts_structure/$name.png'),
+      );
+    }
+
+    Future<void> settle(WidgetTester t) async {
+      await t.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        await settleDown();
+      });
+      await t.pumpAndSettle();
+    }
+
+    Car mustang(Store st) => st.car('m')!;
+
+    testWidgets('check page: tick, move, the list is tidy', (t) async {
+      final st = await open(t, (s) => TidyPartsPage(car: mustang(s)));
+      expect(find.text('FACTS, NOT PARTS (3)'), findsOneWidget);
+      expect(
+        find.textContaining('Becomes a fact on V6 Engine assembly'),
+        findsNWidgets(2),
+      );
+      await shot(t, '2-check-page');
+      await t.scrollUntilVisible(
+        find.text('FILED UNDER THE OLD DRIVETRAIN (3)'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.pumpAndSettle();
+      await shot(t, '3-check-page-drivetrain');
+      await t.tap(find.text('Move 11 ticked lines'));
+      await settle(t);
+      expect(tidyProposals(st.buildOf('m')), isEmpty);
+    });
+
+    testWidgets('parts map after the check', (t) async {
+      final st = await open(t, (s) => PartsMapPage(car: mustang(s)));
+      await t.runAsync(() async {
+        await st.tidyBuild('m', [
+          for (final x in tidyProposals(st.buildOf('m'))) (x.line, x.changes()),
+        ]);
+        await settleDown();
+      });
+      await t.pumpAndSettle();
+      expect(find.text('Timing cover'), findsOneWidget);
+      // The V6's numbers are shown on it, as facts.
+      expect(find.text('Engine identification'), findsOneWidget);
+      expect(find.text('Previous exterior colour'), findsNothing);
+      await shot(t, '4-parts-map-engine');
+      await t.scrollUntilVisible(
+        find.text('Transmission'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tapIn(t, find.text('Transmission'));
+      await t.pumpAndSettle();
+      await t.scrollUntilVisible(
+        find.text('Clutch kit'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.pumpAndSettle();
+      expect(find.text('Clutch kit'), findsOneWidget);
+      await shot(t, '5-parts-map-transmission');
+    });
+
+    testWidgets('V6 page: parts on it and facts about it', (t) async {
+      final st = await open(t, (s) => SearchPage(car: 'm', kind: 'Parts'));
+      await shot(t, '1-search-before');
+      await t.runAsync(() async {
+        await st.tidyBuild('m', [
+          for (final x in tidyProposals(st.buildOf('m'))) (x.line, x.changes()),
+        ]);
+        await settleDown();
+      });
+      await t.pumpAndSettle();
+      await shot(t, '6-search-after');
+      await t.tap(find.text('V6 Engine assembly'));
+      await t.pumpAndSettle();
+      expect(find.byType(PartRecordPage), findsOneWidget);
+      await t.scrollUntilVisible(
+        find.text('Facts about it (2)'),
+        300,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await t.pumpAndSettle();
+      expect(find.text('On it (3)'), findsOneWidget);
+      await shot(t, '7-v6-page');
+    });
+  });
+}

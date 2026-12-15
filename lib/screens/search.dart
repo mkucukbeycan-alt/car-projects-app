@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import '../format.dart';
 import '../plan.dart' show doneHistory;
 import '../store.dart';
+import '../systems.dart';
+import '../tidy_parts.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'build_sheet.dart';
@@ -18,6 +20,7 @@ import 'jobs.dart';
 import 'library.dart';
 import 'maint.dart' show MaintEditor;
 import 'notebook.dart' show NoteEditor, WishEditor;
+import 'part_record.dart';
 import 'spec.dart' show FactoryVsNowPage;
 import 'inventory.dart' show ItemPage;
 import 'workshop.dart';
@@ -30,6 +33,8 @@ class Hit {
   final String sub;
   final Widget Function() page;
   final String carId; // '' for garage things (spares, shelf)
+  /// Parts: the system they are listed under in the results.
+  final String system;
   const Hit(
     this.kind,
     this.icon,
@@ -37,12 +42,17 @@ class Hit {
     this.sub,
     this.page, [
     this.carId = '',
+    this.system = '',
   ]);
 }
+
+/// Result groups split by system on the page (owner 2026-12-15).
+const _bySystem = {'Parts on the cars', 'Car facts'};
 
 /// What the type filter offers, and which result groups each covers.
 const searchKinds = {
   'Parts': ['Parts on the cars'],
+  'Facts': ['Car facts'],
   'Notes': ['Notes and decisions', 'Changes'],
   'Photos': ['Photos'],
   'Work done': ['Work done'],
@@ -106,7 +116,16 @@ List<Hit> _search(Store st, String q) {
     }
   }
   for (final c in st.cars) {
-    for (final b in st.buildOf(c.id)) {
+    final lines = st.buildOf(c.id);
+    final byId = {for (final b in lines) b.id: b};
+    // Units first, each followed by what sits on it, then the rest.
+    final order = [
+      for (final b in lines)
+        if (isUnitLine(b, lines)) ...[b, ...allLinesOn(b.id, lines)],
+    ];
+    final seen = {for (final b in order) b.id};
+    for (final b in [...order, ...lines.where((b) => !seen.contains(b.id))]) {
+      final unit = byId[b.on];
       if (_has(q, [
         b.name,
         b.unit,
@@ -115,15 +134,28 @@ List<Hit> _search(Store st, String q) {
         b.system,
         b.subcomponent,
         ...b.also,
+        unit?.name ?? '',
       ])) {
         out.add(
           Hit(
-            'Parts on the cars',
-            Icons.fact_check_outlined,
+            b.isFact ? 'Car facts' : 'Parts on the cars',
+            b.isFact
+                ? Icons.info_outline
+                : isUnitLine(b, lines)
+                ? Icons.settings
+                : unit != null
+                ? Icons.subdirectory_arrow_right
+                : Icons.build_outlined,
             b.name,
-            [c.title, b.number, b.where].where((x) => x.isNotEmpty).join(' · '),
-            () => BuildItemPage(car: c, item: b),
+            [
+              c.title,
+              if (unit != null) 'on ${unit.name}',
+              b.number,
+              if (!b.isFact) b.where,
+            ].where((x) => x.isNotEmpty).join(' · '),
+            () => PartRecordPage(car: c, itemId: b.id),
             c.id,
+            unit != null ? unitSystem(unit) : b.system,
           ),
         );
       }
@@ -389,6 +421,30 @@ class SearchPage extends StatefulWidget {
   State<SearchPage> createState() => _SearchPageState();
 }
 
+/// A system's name above its parts in the results.
+class _SystemHead extends StatelessWidget {
+  final String system;
+  final int count;
+  const _SystemHead(this.system, this.count);
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
+    child: Row(
+      children: [
+        Icon(
+          systemIcons[system] ?? Icons.category_outlined,
+          size: 18,
+          color: PL.yellow,
+        ),
+        const SizedBox(width: 8),
+        Text(system, style: const TextStyle(color: PL.yellow, fontSize: 14)),
+        const SizedBox(width: 6),
+        Text('$count', style: const TextStyle(color: PL.muted, fontSize: 13)),
+      ],
+    ),
+  );
+}
+
 class _SearchPageState extends State<SearchPage> {
   final ctl = TextEditingController();
   late String car = widget.car;
@@ -512,23 +568,13 @@ class _SearchPageState extends State<SearchPage> {
                     children: [
                       for (final e in groups.entries) ...[
                         SectionTitle('${e.key} · ${e.value.length}'),
-                        for (final h in e.value.take(40))
-                          ListTile(
-                            leading: Icon(h.icon),
-                            title: Text(
-                              h.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            subtitle: h.sub.isEmpty
-                                ? null
-                                : Text(
-                                    h.sub,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                            onTap: () => openPage(context, h.page()),
-                          ),
+                        if (_bySystem.contains(e.key))
+                          for (final (sys, list) in _systemsOf(e.value)) ...[
+                            _SystemHead(sys, list.length),
+                            for (final h in list.take(40)) _tile(context, h),
+                          ]
+                        else
+                          for (final h in e.value.take(40)) _tile(context, h),
                       ],
                     ],
                   ),
@@ -537,6 +583,30 @@ class _SearchPageState extends State<SearchPage> {
       ),
     );
   }
+
+  /// [hits] by system, in the order of [systems].
+  List<(String, List<Hit>)> _systemsOf(List<Hit> hits) {
+    final g = <String, List<Hit>>{};
+    for (final h in hits) {
+      g.putIfAbsent(h.system, () => []).add(h);
+    }
+    return [
+      for (final s in [
+        ...systems,
+        ...g.keys.where((k) => !systems.contains(k)),
+      ])
+        if (g[s] != null) (s, g[s]!),
+    ];
+  }
+
+  Widget _tile(BuildContext context, Hit h) => ListTile(
+    leading: Icon(h.icon),
+    title: Text(h.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+    subtitle: h.sub.isEmpty
+        ? null
+        : Text(h.sub, maxLines: 1, overflow: TextOverflow.ellipsis),
+    onTap: () => openPage(context, h.page()),
+  );
 
   Widget _chips(
     List<(String, String)> opts,
