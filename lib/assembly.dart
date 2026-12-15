@@ -132,3 +132,13 @@ Map<String, dynamic> carriedEvent({
     e: e,
   );
 }
+
+/// Whether [name] reads like something parts are fitted onto (an engine,
+/// gearbox, axle…). Other parts (a windshield) do not offer "Fit a part
+/// onto it" until something is on them (owner 2026-12-15: noise).
+bool looksLikeAssembly(String name) => RegExp(
+  r'engine|motor|\bv[68]\b|\bv ?8\b|\bsbf\b|\b\d{3,4} ?(cc|ci)\b|gearbox|'
+  r'transmission|şanz|sanz|axle|aks|differential|diferansiyel|\bdiff\b|'
+  r'transfer case|cylinder head|silindir kapa|block|blok',
+  caseSensitive: false,
+).hasMatch(name);

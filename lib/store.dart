@@ -2612,6 +2612,19 @@ class Store extends ChangeNotifier {
   /// Fitted on that car and the position lists it, in one batch.
   /// Moves event [id] of [i] to [date] (a reversal and the event again;
   /// owner 2026-12-15).
+  /// Records when [i], fitted before part history existed, was fitted:
+  /// a 'fitted' event at [date] on its car and position (owner 2026-12-15).
+  Future<SyncState> recordFitDate(Item i, String date) {
+    final s = _commit([
+      (b) => b.update(itemsRef.doc(i.id), {
+        'history': FieldValue.arrayUnion(
+          handEvents(i, act: 'fitted', date: date, car: i.carId, slot: i.slot),
+        ),
+      }),
+    ], what: 'Fitted date of ${i.name}');
+    return s;
+  }
+
   Future<SyncState> redatePartEvent(Item i, String id, String date) {
     final s = _commit([
       (b) => b.update(itemsRef.doc(i.id), {
