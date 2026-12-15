@@ -8,9 +8,11 @@ import '../format.dart';
 import '../models.dart';
 import '../net_photo.dart';
 import '../store.dart';
+import '../systems.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'build_sheet.dart';
+import '../tidy_parts.dart';
 import 'car_photos.dart';
 
 /// Work and changes that name this part: the automatic history, notes and
@@ -61,7 +63,14 @@ class PartRecordPage extends StatelessWidget {
             .firstOrNull ??
         ph.firstOrNull;
     final hist = partHistory(st, car, b);
+    final lines = st.buildOf(car.id);
+    final unit = lines.where((x) => x.id == b.on).firstOrNull;
+    final onIt = linesOn(b.id, lines);
+    final pieces = onIt.where((x) => !x.isFact).toList();
+    final idFacts = onIt.where((x) => x.isFact).toList();
     final facts = <(String, String)>[
+      if (b.isFact) ('Kind', 'A fact, not a part'),
+      if (unit != null) (b.isFact ? 'About' : 'Fitted on', unit.name),
       (
         'System',
         [b.system, if (b.subcomponent.isNotEmpty) b.subcomponent].join(' / '),
@@ -72,8 +81,9 @@ class PartRecordPage extends StatelessWidget {
       if (b.position.isNotEmpty) ('Position', b.position),
       if (b.fittedOn.isNotEmpty) ('Installation date', fmtD(b.fittedOn)),
       if (b.removedOn.isNotEmpty) ('Removal date', fmtD(b.removedOn)),
-      ('Originality', b.originality),
-      ('Installation', b.where == 'Fitted' ? 'Installed' : b.where),
+      if (!b.isFact) ('Originality', b.originality),
+      if (!b.isFact)
+        ('Installation', b.where == 'Fitted' ? 'Installed' : b.where),
       ('Verification', b.confidence),
       if (b.catRef.isNotEmpty) ('Catalogue', b.catRef),
       for (final i in st.items.where((i) => b.items.contains(i.id)))
@@ -106,7 +116,30 @@ class PartRecordPage extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 8),
-        PartBadges(b),
+        if (b.isFact)
+          const Row(
+            children: [
+              Icon(Icons.info_outline, size: 16, color: PL.yellow),
+              SizedBox(width: 4),
+              Text('Fact about the car', style: TextStyle(color: PL.yellow)),
+            ],
+          )
+        else
+          PartBadges(b),
+        if (unit != null) ...[
+          const SizedBox(height: 6),
+          InkWell(
+            onTap: () =>
+                openPage(context, PartRecordPage(car: car, itemId: unit.id)),
+            child: Text(
+              '${b.isFact ? 'About' : 'On'} ${unit.name}',
+              style: const TextStyle(
+                color: PL.yellow,
+                decoration: TextDecoration.underline,
+              ),
+            ),
+          ),
+        ],
       ],
     );
     final picture = ClipRRect(
@@ -161,20 +194,53 @@ class PartRecordPage extends StatelessWidget {
           ),
           PopupMenuButton<String>(
             onSelected: (v) async {
-              if (v == 'replace') await replacePart(context, car, b);
+              if (v == 'on') await pickUnitFor(context, st, car, b);
+              if (v == 'off-unit') st.setBuildOn(car.id, b, '');
+              if (v == 'fact') st.setBuildFact(car.id, b, !b.isFact);
+              if (v == 'replace' && context.mounted) {
+                await replacePart(context, car, b);
+              }
               if (v == 'move' && context.mounted) {
                 await quickPlace(context, car, b);
               }
             },
             itemBuilder: (c) => [
-              if (b.place == 'Fitted')
+              if (b.place == 'Fitted' && !b.isFact)
                 const PopupMenuItem(
                   value: 'replace',
                   child: Text('Replace with a new part'),
                 ),
-              const PopupMenuItem(
-                value: 'move',
-                child: Text('Change installation status'),
+              if (!b.isFact)
+                const PopupMenuItem(
+                  value: 'move',
+                  child: Text('Change installation status'),
+                ),
+              PopupMenuItem(
+                value: 'on',
+                child: Text(
+                  b.isFact
+                      ? 'Say which part it is about…'
+                      : unit == null
+                      ? 'Fit onto an engine or other unit…'
+                      : 'Move to another unit…',
+                ),
+              ),
+              if (unit != null)
+                PopupMenuItem(
+                  value: 'off-unit',
+                  child: Text(
+                    b.isFact
+                        ? 'About the whole car'
+                        : 'Not on ${unit.name} (stays on the car)',
+                  ),
+                ),
+              PopupMenuItem(
+                value: 'fact',
+                child: Text(
+                  b.isFact
+                      ? 'It is a part, not a fact'
+                      : 'It is a fact, not a part',
+                ),
               ),
             ],
           ),
@@ -216,6 +282,35 @@ class PartRecordPage extends StatelessWidget {
                     ],
                   ),
                 ),
+              for (final (title, list) in [
+                ('On it (${pieces.length})', pieces),
+                ('Facts about it (${idFacts.length})', idFacts),
+              ])
+                if (list.isNotEmpty) ...[
+                  const Divider(height: 28),
+                  Text(title, style: const TextStyle(color: PL.muted)),
+                  for (final x in list)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      leading: Icon(
+                        x.isFact ? Icons.info_outline : Icons.build_outlined,
+                        color: PL.muted,
+                      ),
+                      title: Text(x.name),
+                      subtitle: Text(
+                        [
+                          x.number,
+                          if (!x.isFact) x.where,
+                        ].where((t) => t.isNotEmpty).join(' · '),
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => openPage(
+                        context,
+                        PartRecordPage(car: car, itemId: x.id),
+                      ),
+                    ),
+                ],
               if (b.note.isNotEmpty) ...[
                 const Divider(height: 28),
                 const Text('Notes', style: TextStyle(color: PL.muted)),
@@ -378,4 +473,85 @@ class PartRecordPage extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Asks which unit (engine, gearbox, axle) of [car] line [b] sits on, and
+/// puts it there. Units that sit on [b] are not offered.
+Future<void> pickUnitFor(
+  BuildContext context,
+  Store st,
+  Car car,
+  BuildItem b,
+) async {
+  final lines = st.buildOf(car.id);
+  final below = {for (final x in allLinesOn(b.id, lines)) x.id};
+  final units = [
+    for (final u in lines)
+      if (u.id != b.id &&
+          u.id != b.on &&
+          !below.contains(u.id) &&
+          isUnitLine(u, lines))
+        u,
+  ];
+  final others = [
+    for (final u in lines)
+      if (u.isPart &&
+          u.id != b.id &&
+          u.id != b.on &&
+          !below.contains(u.id) &&
+          !units.contains(u))
+        u,
+  ]..sort((x, y) => x.name.compareTo(y.name));
+  final pick = await showModalBottomSheet<BuildItem>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (c) => SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(c).size.height * .8,
+        ),
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            ListTile(
+              title: Text(
+                b.isFact
+                    ? 'Which part is ${b.name} about?'
+                    : 'Which unit is ${b.name} fitted on?',
+                style: PL.heading(18),
+              ),
+              subtitle: b.isFact
+                  ? null
+                  : const Text(
+                      'It comes off the car with that unit and goes back '
+                      'on with it.',
+                    ),
+            ),
+            for (final u in units)
+              ListTile(
+                leading: Icon(systemIcons[unitSystem(u)] ?? Icons.settings),
+                title: Text(u.name),
+                subtitle: Text([unitSystem(u), u.where].join(' · ')),
+                onTap: () => Navigator.pop(c, u),
+              ),
+            if (others.isNotEmpty)
+              ExpansionTile(
+                title: const Text('Another part'),
+                children: [
+                  for (final u in others)
+                    ListTile(
+                      dense: true,
+                      title: Text(u.name),
+                      subtitle: Text(u.system),
+                      onTap: () => Navigator.pop(c, u),
+                    ),
+                ],
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (pick != null) st.setBuildOn(car.id, b, pick.id);
 }

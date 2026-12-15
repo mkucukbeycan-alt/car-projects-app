@@ -18,6 +18,9 @@ import '../net_photo.dart';
 import '../photos.dart';
 import '../store.dart';
 import '../systems.dart';
+import '../tidy_parts.dart';
+import 'parts_map.dart';
+import 'tidy_parts_page.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'notebook.dart' show PasteRecordPage;
@@ -253,7 +256,7 @@ class _BuildTabState extends State<BuildTab> {
   bool _inView(BuildItem b) => switch (view) {
     _View.all => true,
     _View.changed => b.isPart && b.changed,
-    _View.confirmed => b.confidence == 'Confirmed',
+    _View.confirmed => b.isPart && b.confidence == 'Confirmed',
     _View.off => b.isOff,
     _View.absent => b.isAbsent,
   };
@@ -298,7 +301,13 @@ class _BuildTabState extends State<BuildTab> {
     final inbox = st.photosOf(car.id).where((p) => p.inInbox).length;
     int n(bool Function(BuildItem) f) => items.where(f).length;
     final words = q.toLowerCase().split(RegExp(r'\s+'))..remove('');
+    final filtering = q.isNotEmpty || view != _View.all;
+    final ids = {for (final b in items) b.id};
     final shown = items.where((b) {
+      // Facts are listed on their own, below the parts (owner 2026-12-15).
+      if (b.isFact) return false;
+      // A part on a unit shows under it, unless a filter is on.
+      if (!filtering && b.on.isNotEmpty && ids.contains(b.on)) return false;
       if (!_inView(b)) return false;
       final hay =
           '${b.name} ${b.unit} ${b.number} ${b.note} ${b.origin} '
@@ -313,7 +322,8 @@ class _BuildTabState extends State<BuildTab> {
         bySys.putIfAbsent(x, () => []).add(b);
       }
     }
-    final filtering = q.isNotEmpty || view != _View.all;
+    final facts = carFacts(items);
+    final tidy = tidyProposals(items).length + doubleCounts(items).length;
     Widget stat(int v, String label, Color colour, _View me) => Expanded(
       child: Material(
         color: view == me && me != _View.all ? PL.surface2 : PL.surface,
@@ -365,7 +375,7 @@ class _BuildTabState extends State<BuildTab> {
             ),
             const SizedBox(width: 8),
             stat(
-              n((b) => b.confidence == 'Confirmed'),
+              n((b) => b.isPart && b.confidence == 'Confirmed'),
               'Confirmed',
               PL.green,
               _View.confirmed,
@@ -375,6 +385,31 @@ class _BuildTabState extends State<BuildTab> {
             if (n((b) => b.isAbsent) > 0) ...[
               const SizedBox(width: 8),
               stat(n((b) => b.isAbsent), 'Not fitted', PL.muted, _View.absent),
+            ],
+          ],
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+        child: Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.account_tree_outlined, size: 18),
+                label: const Text('Parts map'),
+                onPressed: () => openPage(context, PartsMapPage(car: car)),
+              ),
+            ),
+            if (tidy > 0) ...[
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(foregroundColor: PL.orange),
+                  icon: const Icon(Icons.rule, size: 18),
+                  label: Text('Check $tidy'),
+                  onPressed: () => openPage(context, TidyPartsPage(car: car)),
+                ),
+              ),
             ],
           ],
         ),
@@ -403,6 +438,24 @@ class _BuildTabState extends State<BuildTab> {
         ),
       ),
     ];
+    final factsCard = facts.isEmpty || filtering
+        ? null
+        : Card(
+            margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+            clipBehavior: Clip.antiAlias,
+            child: ExpansionTile(
+              key: const PageStorageKey('sys-facts'),
+              shape: const Border(),
+              leading: const Icon(Icons.info_outline),
+              title: const Text('Car facts'),
+              subtitle: const Text('Numbers and colours, not parts'),
+              trailing: Text(
+                '${facts.length}',
+                style: const TextStyle(color: PL.muted),
+              ),
+              children: [for (final b in facts) _BuildTile(car: car, item: b)],
+            ),
+          );
     final foot = Padding(
       padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
       child: Wrap(
@@ -497,7 +550,21 @@ class _BuildTabState extends State<BuildTab> {
                             for (final b in list)
                               Card(
                                 margin: const EdgeInsets.only(bottom: 8),
-                                child: _BuildTile(car: car, item: b),
+                                child: Column(
+                                  children: [
+                                    _BuildTile(car: car, item: b),
+                                    if (!filtering)
+                                      for (final x in allLinesOn(
+                                        b.id,
+                                        items,
+                                      ).where((x) => !x.isFact))
+                                        _BuildTile(
+                                          car: car,
+                                          item: x,
+                                          indent: true,
+                                        ),
+                                  ],
+                                ),
                               ),
                           ],
                         ),
@@ -505,6 +572,7 @@ class _BuildTabState extends State<BuildTab> {
                     ],
                   ),
                 ),
+              ?factsCard,
               const Divider(height: 28),
               foot,
             ],
@@ -531,10 +599,19 @@ class _BuildTabState extends State<BuildTab> {
                       style: const TextStyle(color: PL.muted),
                     ),
                     children: [
-                      for (final b in list) _BuildTile(car: car, item: b),
+                      for (final b in list) ...[
+                        _BuildTile(car: car, item: b),
+                        if (!filtering)
+                          for (final x in allLinesOn(
+                            b.id,
+                            items,
+                          ).where((x) => !x.isFact))
+                            _BuildTile(car: car, item: x, indent: true),
+                      ],
                     ],
                   ),
                 ),
+            ?factsCard,
             foot,
           ],
         );
@@ -594,16 +671,25 @@ class _SystemRow extends StatelessWidget {
 class _BuildTile extends StatelessWidget {
   final Car car;
   final BuildItem item;
-  const _BuildTile({required this.car, required this.item});
+  final bool indent; // sits on the line above (a piece of the V6)
+  const _BuildTile({
+    required this.car,
+    required this.item,
+    this.indent = false,
+  });
 
   @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final ph = st.photosOfItem(car.id, item.id);
     final best = ph.where((p) => _isId(p)).firstOrNull ?? ph.firstOrNull;
+    final unit = indent
+        ? st.buildOf(car.id).where((x) => x.id == item.on).firstOrNull
+        : null;
     return ListTile(
+      contentPadding: EdgeInsets.only(left: indent ? 40 : 16, right: 16),
       onTap: () => openPage(context, PartRecordPage(car: car, itemId: item.id)),
-      onLongPress: () => quickPlace(context, car, item),
+      onLongPress: item.isFact ? null : () => quickPlace(context, car, item),
       leading: best == null
           ? Container(
               width: 48,
@@ -613,10 +699,17 @@ class _BuildTile extends StatelessWidget {
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: PL.border),
               ),
-              child: const Icon(Icons.settings_outlined, color: PL.muted),
+              child: Icon(
+                item.isFact
+                    ? Icons.info_outline
+                    : isUnitLine(item, st.buildOf(car.id))
+                    ? Icons.settings
+                    : Icons.build_outlined,
+                color: PL.muted,
+              ),
             )
           : PhotoTile(best, size: 48),
-      title: Text(item.name),
+      title: Text(unit == null ? item.name : '${item.name} · on ${unit.name}'),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -629,7 +722,13 @@ class _BuildTile extends StatelessWidget {
               style: const TextStyle(fontSize: 13, color: PL.text),
             ),
           const SizedBox(height: 4),
-          PartBadges(item, photos: ph.length),
+          if (item.isFact)
+            const Text(
+              'Fact',
+              style: TextStyle(fontSize: 12.5, color: PL.yellow),
+            )
+          else
+            PartBadges(item, photos: ph.length),
         ],
       ),
       isThreeLine: true,
@@ -717,6 +816,8 @@ Map<String, dynamic> buildData(BuildItem b) => {
   'removedOn': b.removedOn,
   'catRef': b.catRef,
   'items': b.items,
+  'kind': b.kind,
+  'on': b.on,
 };
 
 /// Long press on a part: move it on or off the car without opening it.
@@ -890,15 +991,16 @@ class _BuildItemPageState extends State<BuildItemPage> {
     'removedOn': removedOn,
     'catRef': catRef.text.trim(),
     // Read fresh: parts may have been fitted while this page was open.
-    'items':
-        StoreScope.of(context)
-            .buildOf(widget.car.id)
-            .where((x) => x.id == id)
-            .firstOrNull
-            ?.items ??
-        b?.items ??
-        const <String>[],
+    'items': _fresh?.items ?? b?.items ?? const <String>[],
+    'kind': _fresh?.kind ?? t?.kind ?? '',
+    'on': _fresh?.on ?? t?.on ?? '',
   };
+
+  BuildItem? get _fresh =>
+      StoreScope.of(context)
+          .buildOf(widget.car.id)
+          .where((x) => x.id == id)
+          .firstOrNull;
 
   /// Saves and returns the id (new items get one on first save). A
   /// replacement's first save writes the old part with it, in one batch.

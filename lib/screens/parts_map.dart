@@ -1,0 +1,373 @@
+// The parts map (owner 2026-12-15): the car, and under each of its eight
+// groups what is filed there. Engines, gearboxes and axles show the parts
+// that sit on them, facts are kept apart, and lines that look wrong or
+// counted twice are flagged, so the list can be checked at a glance.
+import 'package:material_ui/material_ui.dart';
+
+import '../bay_picture.dart';
+import '../models.dart';
+import '../store.dart';
+import '../systems.dart';
+import '../theme.dart';
+import '../tidy_parts.dart';
+import '../widgets.dart';
+import 'part_record.dart';
+import 'tidy_parts_page.dart';
+
+/// Where each group sits on the side view (car facing left), as a
+/// fraction of the picture's width and height.
+const systemSpots = <String, (double, double)>{
+  'Engine': (.20, .50),
+  'Electrical': (.07, .28),
+  'Transmission': (.38, .66),
+  'Driveline': (.70, .70),
+  'Chassis': (.20, .88),
+  'Interior': (.50, .34),
+  'Body & exterior': (.84, .40),
+  'General': (.95, .12),
+};
+
+class PartsMapPage extends StatefulWidget {
+  final Car car;
+  const PartsMapPage({super.key, required this.car});
+  @override
+  State<PartsMapPage> createState() => _PartsMapPageState();
+}
+
+class _PartsMapPageState extends State<PartsMapPage> {
+  String? open = 'Engine';
+
+  @override
+  Widget build(BuildContext context) {
+    final st = StoreScope.of(context);
+    final car = widget.car;
+    final lines = st.buildOf(car.id);
+    final groups = {for (final g in groupForMap(lines)) g.system: g};
+    final facts = carFacts(lines);
+    final checks = tidyProposals(lines).length + doubleCounts(lines).length;
+    final doubled = {
+      for (final d in doubleCounts(lines))
+        for (final b in d.lines) b.id,
+    };
+    int count(String s) => groups[s]?.count(lines) ?? 0;
+    return Scaffold(
+      appBar: AppBar(title: Text('Parts map · ${car.title}')),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 900),
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: 40),
+            children: [
+              AspectRatio(
+                aspectRatio: 2.3,
+                child: LayoutBuilder(
+                  builder: (context, box) => Stack(
+                    children: [
+                      Positioned.fill(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(24, 12, 24, 4),
+                          child: Opacity(opacity: .55, child: BayPicture(car)),
+                        ),
+                      ),
+                      for (final s in systems)
+                        if (systemSpots[s] case (final x, final y))
+                          Positioned(
+                            left: (box.maxWidth * x - 22).clamp(
+                              0,
+                              box.maxWidth - 44,
+                            ),
+                            top: (box.maxHeight * y - 22).clamp(
+                              0,
+                              box.maxHeight - 44,
+                            ),
+                            child: _Spot(
+                              system: s,
+                              count: count(s),
+                              selected: open == s,
+                              onTap: () =>
+                                  setState(() => open = open == s ? null : s),
+                            ),
+                          ),
+                    ],
+                  ),
+                ),
+              ),
+              if (checks > 0)
+                Card(
+                  margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                  child: ListTile(
+                    leading: const Icon(Icons.rule, color: PL.orange),
+                    title: Text(
+                      '$checks line${checks == 1 ? '' : 's'} to check',
+                    ),
+                    subtitle: const Text(
+                      'Facts stored as parts, pieces not on their unit, old '
+                      'Drivetrain lines, possible double counts',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => openPage(context, TidyPartsPage(car: car)),
+                  ),
+                ),
+              for (final s in systems)
+                _SystemCard(
+                  car: car,
+                  system: s,
+                  group: groups[s],
+                  lines: lines,
+                  doubled: doubled,
+                  count: count(s),
+                  open: open == s,
+                  onTap: () => setState(() => open = open == s ? null : s),
+                ),
+              Card(
+                margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+                clipBehavior: Clip.antiAlias,
+                child: ExpansionTile(
+                  shape: const Border(),
+                  leading: const Icon(Icons.info_outline),
+                  title: const Text('Car facts'),
+                  subtitle: const Text('Numbers and colours. Not parts.'),
+                  trailing: Text(
+                    '${facts.length}',
+                    style: const TextStyle(color: PL.muted),
+                  ),
+                  children: [
+                    if (facts.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Text(
+                          'No facts about the whole car yet. Facts about an '
+                          'engine are on its page.',
+                          style: TextStyle(color: PL.muted),
+                        ),
+                      ),
+                    for (final b in facts) _line(context, car, b, 0, false),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A group's marker on the car picture.
+class _Spot extends StatelessWidget {
+  final String system;
+  final int count;
+  final bool selected;
+  final VoidCallback onTap;
+  const _Spot({
+    required this.system,
+    required this.count,
+    required this.selected,
+    required this.onTap,
+  });
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: '$system: $count',
+    child: InkWell(
+      customBorder: const CircleBorder(),
+      onTap: onTap,
+      child: SizedBox(
+        width: 44,
+        height: 44,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: selected ? PL.red : PL.surface2,
+                border: Border.all(
+                  color: count == 0 ? PL.border : PL.yellow,
+                  width: 2,
+                ),
+              ),
+              child: Icon(
+                systemIcons[system],
+                size: 20,
+                color: count == 0 ? PL.muted : PL.text,
+              ),
+            ),
+            Positioned(
+              right: -2,
+              top: -4,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(
+                  color: count == 0 ? PL.surface2 : PL.yellow,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Text(
+                  '$count',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: count == 0 ? PL.muted : Colors.black,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _SystemCard extends StatelessWidget {
+  final Car car;
+  final String system;
+  final SystemGroup? group;
+  final List<BuildItem> lines;
+  final Set<String> doubled;
+  final int count;
+  final bool open;
+  final VoidCallback onTap;
+  const _SystemCard({
+    required this.car,
+    required this.system,
+    required this.group,
+    required this.lines,
+    required this.doubled,
+    required this.count,
+    required this.open,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final g = group;
+    return Card(
+      margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: open ? PL.red : Colors.transparent),
+      ),
+      child: Column(
+        children: [
+          ListTile(
+            onTap: onTap,
+            leading: Icon(
+              systemIcons[system],
+              color: count == 0 ? PL.muted : PL.yellow,
+            ),
+            title: Text(
+              system,
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: count == 0 ? PL.muted : PL.text,
+              ),
+            ),
+            subtitle: Text(systemHints[system] ?? ''),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('$count', style: const TextStyle(color: PL.muted)),
+                Icon(open ? Icons.expand_less : Icons.expand_more),
+              ],
+            ),
+          ),
+          if (open && g == null)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 14),
+              child: Text(
+                'Nothing filed here yet.',
+                style: TextStyle(color: PL.muted),
+              ),
+            ),
+          if (open && g != null) ...[
+            for (final u in g.units) ...[
+              _line(context, car, u, 0, doubled.contains(u.id), unit: true),
+              for (final x in allLinesOn(u.id, lines))
+                _line(
+                  context,
+                  car,
+                  x,
+                  _depth(x, u.id, lines),
+                  doubled.contains(x.id),
+                ),
+            ],
+            if (g.units.isNotEmpty && g.loose.isNotEmpty)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 10, 16, 0),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'On the car itself',
+                    style: TextStyle(color: PL.muted, fontSize: 13),
+                  ),
+                ),
+              ),
+            for (final b in g.loose)
+              _line(context, car, b, 0, doubled.contains(b.id)),
+            const SizedBox(height: 8),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// How many lines down from [top] [b] sits (1 = straight on it).
+  static int _depth(BuildItem b, String top, List<BuildItem> all) {
+    final byId = {for (final x in all) x.id: x};
+    var d = 1;
+    var on = b.on;
+    while (on != top && byId[on] != null && d < 6) {
+      on = byId[on]!.on;
+      d++;
+    }
+    return d;
+  }
+}
+
+/// One line of the map: a unit, a piece on it (indented), or a fact.
+Widget _line(
+  BuildContext context,
+  Car car,
+  BuildItem b,
+  int depth,
+  bool doubled, {
+  bool unit = false,
+}) {
+  final st = StoreScope.of(context);
+  final physical = b.items.where((id) => st.item(id) != null).length;
+  return ListTile(
+    dense: true,
+    contentPadding: EdgeInsets.only(left: 16.0 + depth * 24, right: 12),
+    leading: Icon(
+      b.isFact
+          ? Icons.info_outline
+          : unit
+          ? Icons.settings
+          : depth > 0
+          ? Icons.subdirectory_arrow_right
+          : Icons.build_outlined,
+      size: unit ? 22 : 18,
+      color: b.isFact ? PL.yellow : (unit ? PL.text : PL.muted),
+    ),
+    title: Text(
+      b.name,
+      style: TextStyle(
+        fontWeight: unit ? FontWeight.w700 : FontWeight.w400,
+        color: b.isFact ? PL.yellow : null,
+      ),
+    ),
+    subtitle: Text(
+      [
+        if (b.number.isNotEmpty) b.number,
+        if (b.isFact) 'fact' else b.where,
+        if (physical > 0) '$physical physical part${physical == 1 ? '' : 's'}',
+        if (doubled) 'counted twice?',
+      ].join(' · '),
+      style: TextStyle(color: doubled ? PL.orange : PL.muted),
+    ),
+    onTap: () => openPage(context, PartRecordPage(car: car, itemId: b.id)),
+  );
+}

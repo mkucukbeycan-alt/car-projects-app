@@ -49,6 +49,7 @@ import 'job_parts.dart';
 import 'part_history.dart';
 import 'assembly.dart';
 import 'location.dart' show locOfPosition;
+import 'tidy_parts.dart';
 import 'integrity.dart'
     show
         DocCopyPlan,
@@ -699,12 +700,107 @@ class Store extends ChangeNotifier {
     return null;
   }
 
-  /// Saves a build sheet item and logs what changed.
+  /// Saves a build sheet item and logs what changed. Parts sitting on it
+  /// (the timing cover on the V6) go where it goes, in the same batch.
   String saveBuild(String car, Map<String, dynamic> data, {String? id}) {
     final t = buildChange(_buildItem(car, id), data);
-    final nid = saveDoc(buildRef(car), data, id: id);
-    if (t != null) logChange(car, t, group: '${data['unit'] ?? ''}');
+    final carry = id == null
+        ? const <(BuildItem, Map<String, dynamic>)>[]
+        : _carried(car, id, data);
+    final String nid;
+    if (carry.isEmpty) {
+      nid = saveDoc(buildRef(car), data, id: id);
+    } else {
+      nid = id!;
+      _commit([
+        (b) => b.set(buildRef(car).doc(id), clean(data)),
+        for (final (x, m) in carry)
+          (b) => b.set(buildRef(car).doc(x.id), m, SetOptions(merge: true)),
+      ], what: 'Saving ${data['name'] ?? ''}');
+    }
+    if (t != null) {
+      logChange(
+        car,
+        carry.isEmpty
+            ? t
+            : '$t (with ${carry.length} part${carry.length == 1 ? '' : 's'} '
+                  'on it)',
+        group: '${data['unit'] ?? ''}',
+      );
+    }
     return nid;
+  }
+
+  /// The parts on [id] (and on those) that move when it is saved as
+  /// [data], with the fields they take.
+  List<(BuildItem, Map<String, dynamic>)> _carried(
+    String car,
+    String id,
+    Map<String, dynamic> data,
+  ) => [
+    for (final x in allLinesOn(id, buildOf(car)))
+      if (carriedWith(x, data) case final m?) (x, m),
+  ];
+
+  /// Puts line [b] on unit [unitId] ('' = straight on the car again). It
+  /// takes the unit's place. Logged.
+  void setBuildOn(String car, BuildItem b, String unitId) {
+    final u = _buildItem(car, unitId);
+    final m = <String, dynamic>{
+      'on': unitId,
+      if (u != null) ...?carriedWith(b, {'place': u.place, 'fate': u.fate}),
+    };
+    _commit([
+      (x) => x.set(buildRef(car).doc(b.id), m, SetOptions(merge: true)),
+    ], what: 'Moving ${b.name}');
+    final from = _buildItem(car, b.on);
+    logChange(
+      car,
+      u != null
+          ? '${b.name} is now on ${u.name}'
+          : '${b.name} is no longer on ${from?.name ?? 'another part'}',
+      group: b.unit,
+    );
+  }
+
+  /// Makes line [b] a fact (not a part) or a part again. Logged.
+  void setBuildFact(String car, BuildItem b, bool fact) {
+    _commit([
+      (x) => x.set(buildRef(car).doc(b.id), {
+        'kind': fact ? 'fact' : '',
+      }, SetOptions(merge: true)),
+    ], what: 'Saving ${b.name}');
+    logChange(
+      car,
+      fact
+          ? '${b.name} is now a fact, not a part'
+          : '${b.name} is a part again',
+      group: b.unit,
+    );
+  }
+
+  /// Writes the moves the owner ticked on the tidy page, in one batch,
+  /// with one change-log line. Only the named fields change.
+  Future<SyncState> tidyBuild(
+    String car,
+    List<(BuildItem, Map<String, dynamic>)> moves,
+  ) async {
+    if (moves.isEmpty) return SyncState.confirmed;
+    final s = await _commit([
+      for (final (x, m) in moves)
+        (b) => b.set(buildRef(car).doc(x.id), m, SetOptions(merge: true)),
+    ], what: 'Tidying the parts list');
+    if (s != SyncState.failed) {
+      logChange(
+        car,
+        'Parts list tidied: ${moves.length} line'
+        '${moves.length == 1 ? '' : 's'} moved '
+        '(${moves.map((e) => e.$1.name).take(6).join(', ')}'
+        '${moves.length > 6 ? '…' : ''})',
+        group: 'Parts',
+      );
+    }
+    return s;
   }
 
   /// Audit ARC-02: the old part goes off the car and the new one is fitted
@@ -720,6 +816,9 @@ class Store extends ChangeNotifier {
     _commit([
       (b) => b.set(buildRef(car).doc(old.id), clean(oldData)),
       (b) => b.set(ref, clean(newData)),
+      // What sits on the old one comes off with it.
+      for (final (x, m) in _carried(car, old.id, oldData))
+        (b) => b.set(buildRef(car).doc(x.id), m, SetOptions(merge: true)),
     ], what: 'Replacing ${old.name}').then((s) {
       if (s == SyncState.failed) return;
       final fate = '${oldData['fate'] ?? ''}';
@@ -736,6 +835,16 @@ class Store extends ChangeNotifier {
   }
 
   void deleteBuild(String car, BuildItem b) {
+    // What sat on it stays, straight on the car.
+    final on = linesOn(b.id, buildOf(car));
+    if (on.isNotEmpty) {
+      _commit([
+        for (final x in on)
+          (w) => w.set(buildRef(car).doc(x.id), {
+            'on': '',
+          }, SetOptions(merge: true)),
+      ], what: 'Deleting ${b.name}');
+    }
     deleteDoc(buildRef(car), b.id);
     logChange(car, 'Removed ${b.name} from the build sheet', group: b.unit);
   }

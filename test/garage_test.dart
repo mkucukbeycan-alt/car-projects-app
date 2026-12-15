@@ -325,7 +325,7 @@ void main() {
   });
 
   test('old systems and photo purposes read as the new ones', () {
-    expect(systems.length, 7);
+    expect(systems.length, 8);
     expect(systemName('Brakes & wheels'), 'Chassis');
     expect(systemName('Body & paint'), 'Body & exterior');
     expect(systemName('Papers & general'), 'General');

@@ -4,6 +4,8 @@
 import 'package:garage_money/garage_money.dart' show todayStr;
 import 'package:material_ui/material_ui.dart';
 
+import '../tidy_parts.dart';
+import 'parts_map.dart';
 import '../format.dart';
 import '../assembly.dart';
 import '../inventory.dart';
@@ -217,8 +219,28 @@ class _CarPartsViewState extends State<CarPartsView> {
         if (i.carId == car.id || i.costCar == car.id || x.costCar == car.id)
           (i, x),
     ];
+    final checks =
+        tidyProposals(st.buildOf(car.id)).length +
+        doubleCounts(st.buildOf(car.id)).length;
     return Column(
       children: [
+        Card(
+          margin: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+          child: ListTile(
+            dense: true,
+            leading: const Icon(Icons.account_tree_outlined),
+            title: const Text('Parts map'),
+            subtitle: Text(
+              checks == 0
+                  ? 'What is filed under each group of the car'
+                  : 'What is filed where · $checks line'
+                        '${checks == 1 ? '' : 's'} to check',
+              style: TextStyle(color: checks == 0 ? PL.muted : PL.orange),
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => openPage(context, PartsMapPage(car: car)),
+          ),
+        ),
         if (twins.isNotEmpty)
           Card(
             margin: const EdgeInsets.fromLTRB(12, 10, 12, 0),
