@@ -304,6 +304,39 @@ void main() {
     });
   });
 
+  test('starter motor is no unit; relays stay off the engine', () async {
+    final (db, st) = await mustangList();
+    final b = carDoc(db, 'm').collection('build');
+    for (final (id, m) in <(String, Map<String, dynamic>)>[
+      ('sm', {'name': 'Starter motor', 'system': 'Electrical'}),
+      ('plugs', {'name': 'Spark plugs', 'number': '2238'}),
+      ('r1', {'name': 'Starter relay', 'number': '7311'}),
+      ('r2', {'name': 'Starter relay', 'number': 'B6AZ-11450-A'}),
+    ]) {
+      await b.doc(id).set({'place': 'Fitted', 'system': 'Electrical', ...m});
+    }
+    await settleDown();
+    final lines = st.buildOf('m');
+    expect(isUnitLine(lines.firstWhere((x) => x.id == 'sm'), lines), isFalse);
+    final p = {for (final x in tidyProposals(lines)) x.line.id: x};
+    expect(p['plugs']!.unit!.id, 'v6');
+    expect(p['sm']!.unit!.id, 'v6'); // the starter bolts to the engine
+    expect(p.containsKey('r1'), isFalse);
+    expect(p.containsKey('r2'), isFalse);
+    final d = doubleCounts(lines).where((d) => d.what == 'Starter relay');
+    // One fitted gearbox per car: a second fitted gearbox line is flagged.
+    await b.doc('case').set({
+      'name': 'Transmission casing',
+      'number': 'RF-D5ZR-7006-BA',
+      'place': 'Fitted',
+      'system': 'Transmission',
+    });
+    await settleDown();
+    final g = doubleCounts(st.buildOf('m')).where((d) => d.sameUnit);
+    expect(g.single.lines.map((x) => x.id).toSet(), {'gb', 'case'});
+    expect(d.single.lines.map((x) => x.id).toSet(), {'r1', 'r2'});
+  });
+
   group('one engine on two lines (V8 assembly and block)', () {
     test('flagged as one unit twice; its pieces wait for the merge', () async {
       final (_, st) = await withV8();
@@ -441,6 +474,13 @@ void main() {
       expect(find.text('Engine identification'), findsOneWidget);
       expect(find.text('Previous exterior colour'), findsNothing);
       await shot(t, '4-parts-map-engine');
+      // Each line has its own pencil.
+      await t.tap(find.byKey(const ValueKey('edit-tc')));
+      await t.pumpAndSettle();
+      expect(find.text('Timing cover'), findsWidgets);
+      expect(find.text('Casting / part numbers'), findsOneWidget);
+      await t.pageBack();
+      await t.pumpAndSettle();
       await t.scrollUntilVisible(
         find.text('Transmission'),
         200,

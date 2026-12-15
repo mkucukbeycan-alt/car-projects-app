@@ -156,7 +156,7 @@ class _TidyPartsPageState extends State<TidyPartsPage> {
                             ? 'One physical part on ${d.lines.length} lines '
                                   '(${st.item(d.what)?.name ?? 'part'})'
                             : '${d.what} is on the list ${d.lines.length} '
-                                  'times as fitted',
+                                  'times (${d.lines.first.where})',
                         style: const TextStyle(color: PL.orange),
                       ),
                     ),
