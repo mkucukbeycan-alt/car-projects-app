@@ -210,8 +210,28 @@ class _CarPartsViewState extends State<CarPartsView> {
       'Spares (${spare.length})',
       'Shelf ($shelf)',
     ];
+    // Recorded both as a part and on the shelf, for this car: shown on
+    // every tab (owner 2026-12-15 could not find it in Garage › Parts).
+    final twins = [
+      for (final (i, x) in partShelfTwins(st.items, st.shelf))
+        if (i.carId == car.id || i.costCar == car.id || x.costCar == car.id)
+          (i, x),
+    ];
     return Column(
       children: [
+        if (twins.isNotEmpty)
+          Card(
+            margin: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+            child: ListTile(
+              leading: const Icon(Icons.copy_all, color: PL.orange),
+              title: Text(
+                'Recorded twice: as a part and on the shelf '
+                '(${twins.length})',
+              ),
+              subtitle: const Text('Tap to keep one of each pair'),
+              onTap: () => openPage(context, const PartShelfTwinsPage()),
+            ),
+          ),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
