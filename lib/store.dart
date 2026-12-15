@@ -47,6 +47,7 @@ import 'inventory.dart';
 import 'shelf.dart';
 import 'job_parts.dart';
 import 'part_history.dart';
+import 'assembly.dart';
 import 'location.dart' show locOfPosition;
 import 'integrity.dart'
     show
@@ -2630,6 +2631,8 @@ class Store extends ChangeNotifier {
         'carId': car,
         'state': 'Fitted',
         'slot': slot?.id ?? '',
+        // Straight onto the car: off any assembly it was on.
+        if (i.on.isNotEmpty) 'on': FieldValue.delete(),
         if (loc.isNotEmpty) 'loc': loc,
         // Stage 3: by hand, dated today, appended (R5).
         'history': FieldValue.arrayUnion(
@@ -2650,6 +2653,8 @@ class Store extends ChangeNotifier {
         (b) => b.update(buildRef(car).doc(slot.id), {
           'items': FieldValue.arrayUnion([i.id]),
         }),
+      // An engine or gearbox brings the parts fitted on it.
+      ..._carryOps(i, state: 'Fitted', car: car, fittedToCar: true),
     ], what: 'Fitting ${i.name}');
     logChange(
       car,
@@ -2671,6 +2676,7 @@ class Store extends ChangeNotifier {
       (b) => b.update(itemsRef.doc(i.id), {
         'state': state,
         'slot': '',
+        if (i.on.isNotEmpty) 'on': FieldValue.delete(),
         if (toWorkshop) 'carId': '',
         if (history && i.fitted)
           'history': FieldValue.arrayUnion(
@@ -2687,6 +2693,10 @@ class Store extends ChangeNotifier {
         (b) => b.update(buildRef(i.carId).doc(i.slot), {
           'items': FieldValue.arrayRemove([i.id]),
         }),
+      // The parts on it leave with it (an engine taken out keeps its
+      // alternator); a page edit carries them itself (history false).
+      if (history)
+        ..._carryOps(i, state: state, car: toWorkshop ? '' : i.carId),
     ], what: 'Moving ${i.name}');
     if (i.carId.isNotEmpty) {
       logChange(
@@ -2694,6 +2704,118 @@ class Store extends ChangeNotifier {
         'Part: ${i.name} → $state${toWorkshop ? ', back to the workshop' : ''}',
         group: 'Inventory',
       );
+    }
+    return s;
+  }
+
+  /// The writes that carry every part fitted on assembly [a] along when
+  /// [a] ends in [state] on [car] ('' = the workshop): each stays fitted
+  /// on it, or, when [a] is sold, scrapped or lost, goes the same way
+  /// (lib/assembly.dart). Each gets a dated 'carried' event.
+  List<void Function(WriteBatch)> _carryOps(
+    Item a, {
+    required String state,
+    required String car,
+    bool fittedToCar = false,
+    String? date,
+  }) {
+    final day = date ?? todayStr();
+    final note = carriedNote(
+      a.name,
+      state,
+      carName: this.car(car)?.title ?? '',
+      fittedToCar: fittedToCar,
+    );
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    return [
+      for (final (k, (x, onId)) in allPartsOn(a.id, items).indexed)
+        (b) {
+          final ev = carriedEvent(
+            id: 'c$stamp$k',
+            date: day,
+            state: state,
+            car: car,
+            onId: onId,
+            note: note,
+          );
+          final s = carriedState(state, car, onId);
+          b.update(itemsRef.doc(x.id), {
+            'state': s.state,
+            'carId': s.car,
+            'slot': '',
+            'on': s.on,
+            'history': FieldValue.arrayUnion([
+              if (x.history.isEmpty) baselineOf(x, today: day),
+              {...ev, 'by': 'hand'},
+            ]),
+          });
+        },
+    ];
+  }
+
+  /// Carries the parts on [a] along after its state or car was changed on
+  /// its page (lib/assembly.dart). Nothing to do when none are on it.
+  Future<SyncState> carryPartsOn(
+    Item a, {
+    required String state,
+    required String car,
+  }) {
+    final ops = _carryOps(
+      a,
+      state: state,
+      car: car,
+      fittedToCar: state == 'Fitted' && car.isNotEmpty,
+    );
+    if (ops.isEmpty) return Future.value(SyncState.confirmed);
+    return _commit(ops, what: 'Parts on ${a.name}');
+  }
+
+  /// Fits [part] onto [assembly] (owner 2026-12-15: the alternator onto
+  /// the SBF 302 V8 in stock): Fitted, on the assembly, with its car; off
+  /// any build sheet position; a dated event. Parts on [part] follow it.
+  Future<SyncState> fitItemOn(Item part, Item assembly) {
+    final why = whyNotFitOn(part, assembly, items);
+    if (why.isNotEmpty) {
+      _onError(SyncError('Fitting ${part.name}', why));
+      return Future.value(SyncState.failed);
+    }
+    final car = assembly.carId;
+    final s = _commit([
+      (b) => b.update(itemsRef.doc(part.id), {
+        'carId': car,
+        'state': 'Fitted',
+        'slot': '',
+        'on': assembly.id,
+        'history': FieldValue.arrayUnion(
+          handEvents(
+            part,
+            act: 'fitted',
+            date: todayStr(),
+            car: car,
+            on: assembly.id,
+          ),
+        ),
+      }),
+      if (part.slot.isNotEmpty && part.carId.isNotEmpty)
+        (b) => b.update(buildRef(part.carId).doc(part.slot), {
+          'items': FieldValue.arrayRemove([part.id]),
+        }),
+      if (car != part.carId)
+        ..._carryOps(
+          part,
+          state: 'Fitted',
+          car: car,
+          fittedToCar: onCarNow(assembly, {for (final i in items) i.id: i}),
+        ),
+    ], what: 'Fitting ${part.name} on ${assembly.name}');
+    for (final c in {car, part.carId}) {
+      if (c.isNotEmpty) {
+        logChange(
+          c,
+          'Part: ${part.name} fitted on ${assembly.name}',
+          group: 'Inventory',
+        );
+      }
     }
     return s;
   }
@@ -2712,6 +2834,8 @@ class Store extends ChangeNotifier {
             handEvents(i, act: 'state', date: date, state: i.state, car: ''),
           ),
         }),
+      for (final i in list)
+        ..._carryOps(i, state: i.state, car: '', date: date),
     ], what: 'Moving spare parts to the workshop');
     for (final car in {for (final i in list) i.carId}) {
       if (car.isEmpty) continue;
@@ -2751,6 +2875,7 @@ class Store extends ChangeNotifier {
           ),
         }),
       );
+      writes.addAll(_carryOps(i, state: 'Sold', car: car.id, date: date));
     }
     final purchases = {for (final c in costsOf(car.id)) c.id: c};
     var moved = 0;
@@ -2793,6 +2918,7 @@ class Store extends ChangeNotifier {
           ),
         }),
       );
+      writes.addAll(_carryOps(i, state: i.state, car: '', date: date));
     }
     final st = _commit(writes, what: 'Spare parts of ${car.title}');
     logChange(

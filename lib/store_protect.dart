@@ -1401,11 +1401,23 @@ extension JobParts on Store {
     var n = 0;
     String evId(String e) => '$jobId:$e:$stamp${n++}';
 
+    // Parts carried along with an assembly by an entry being reversed
+    // (lib/assembly.dart): every other item with an event of that entry.
+    final carriedBy = <String, List<String>>{
+      for (final p in diff.reverse)
+        p.e: [
+          for (final i in items)
+            if (i.id != p.item &&
+                i.history.any((x) => x['job'] == jobId && x['e'] == p.e))
+              i.id,
+        ],
+    };
     // Reads: every item named, and every build record touched.
     final itemData = <String, Map<String, dynamic>?>{};
     for (final id in {
       for (final p in [...diff.reverse, ...diff.apply, ...after])
         if (p.item.isNotEmpty) p.item,
+      for (final l in carriedBy.values) ...l,
     }) {
       itemData[id] = (await t.get(itemsRef.doc(id))).data();
     }
@@ -1422,12 +1434,71 @@ extension JobParts on Store {
     final created = <String, Map<String, dynamic>>{};
     final buildSet = <String, Map<String, dynamic>>{}; // 'car/slot' -> fields
 
+    // The parts on assembly [root] (an engine, a gearbox) go with it:
+    // fitted to the car with it, or off the car with it, unless the entry
+    // names another fate for a part ([own], removal only). Owner
+    // 2026-12-15.
+    final byId = {for (final i in items) i.id: i};
+    Future<void> carry(
+      String root,
+      JobPart p, {
+      required String state,
+      required String toCar,
+      required bool fittedToCar,
+      Map<String, String> own = const {},
+    }) async {
+      final name = '${itemData[root]?['name'] ?? byId[root]?.name ?? ''}';
+      final outcome = <String, (String, String)>{root: (state, toCar)};
+      for (final (x, onId) in allPartsOn(root, items)) {
+        if (!itemData.containsKey(x.id)) {
+          itemData[x.id] = (await t.get(itemsRef.doc(x.id))).data();
+        }
+        if (itemData[x.id] == null) continue;
+        final fate = onId == root ? own[x.id] : null;
+        if (fate != null) {
+          final st = stateOfFate(fate);
+          outcome[x.id] = (st, st == 'Removed' ? car : '');
+          (add[x.id] ??= []).add(
+            partEvent(
+              id: evId(p.e),
+              act: 'removed',
+              date: date,
+              car: car,
+              job: jobId,
+              e: p.e,
+              state: st,
+            ),
+          );
+          continue;
+        }
+        final (pst, pcar) = outcome[onId] ?? (state, toCar);
+        outcome[x.id] = (pst, pcar);
+        (add[x.id] ??= []).add(
+          carriedEvent(
+            id: evId(p.e),
+            date: date,
+            state: pst,
+            car: pcar,
+            onId: onId,
+            note: carriedNote(
+              name,
+              pst,
+              carName: this.car(pcar)?.title ?? '',
+              fittedToCar: fittedToCar,
+            ),
+            job: jobId,
+            e: p.e,
+          ),
+        );
+      }
+    }
+
     // 1. Reversals of entries changed or taken out.
     for (final p in diff.reverse) {
-      if (p.item.isNotEmpty) {
-        final d = itemData[p.item];
+      for (final id in [if (p.item.isNotEmpty) p.item, ...?carriedBy[p.e]]) {
+        final d = itemData[id];
         if (d != null) {
-          final h = Item(p.item, d).history;
+          final h = Item(id, d).history;
           final cancelled = {
             for (final x in h)
               if (x['act'] == 'reversed') '${x['corrects']}',
@@ -1437,7 +1508,7 @@ extension JobParts on Store {
                 x['e'] == p.e &&
                 x['act'] != 'reversed' &&
                 !cancelled.contains('${x['id']}')) {
-              (add[p.item] ??= []).add(
+              (add[id] ??= []).add(
                 partEvent(
                   id: evId(p.e),
                   act: 'reversed',
@@ -1522,7 +1593,7 @@ extension JobParts on Store {
         final h = [...i.history, ...?add[p.item]];
         final cur = currentState(h).state;
         final latest = effectiveEvents(h).lastOrNull?.date ?? i.createdAt;
-        final where = cur ?? PartState(i.state, i.carId, i.slot);
+        final where = cur ?? PartState(i.state, i.carId, i.slot, i.on);
         final later =
             periodStart(date).compareTo(periodStart(latest)) >= 0 ||
             latest.isEmpty;
@@ -1539,6 +1610,14 @@ extension JobParts on Store {
           w.problems.add('${i.name} is ${where.state.toLowerCase()}');
           continue;
         }
+        if (later && where.state == 'Fitted' && where.on.isNotEmpty) {
+          w.problems.add(
+            '${i.name} is fitted on '
+            '${byId[where.on]?.name ?? 'another part'} now; take it off '
+            'that first',
+          );
+          continue;
+        }
         (add[p.item] ??= []).add(
           partEvent(
             id: evId(p.e),
@@ -1550,6 +1629,16 @@ extension JobParts on Store {
             e: p.e,
           ),
         );
+        // Fitted only when this is its latest event (not back-dated).
+        if (later) {
+          await carry(
+            p.item,
+            p,
+            state: 'Fitted',
+            toCar: car,
+            fittedToCar: true,
+          );
+        }
         applied[p.e] = p;
         continue;
       }
@@ -1608,6 +1697,16 @@ extension JobParts on Store {
             state: state,
           ),
         );
+        if (!created.containsKey(item)) {
+          await carry(
+            item,
+            p,
+            state: state,
+            toCar: state == 'Removed' ? car : '',
+            fittedToCar: false,
+            own: p.parts,
+          );
+        }
       }
       // The position is empty now unless this Work done fits something
       // there: its build record goes off the car, the old values kept.
@@ -1726,6 +1825,7 @@ extension JobParts on Store {
             'Part: ${i.name} ${switch (e['act']) {
               'fitted' => 'fitted',
               'removed' => 'taken off (${e['state']})',
+              'carried' => '${e['note']}',
               _ => 'event undone',
             }} in $title',
           );
@@ -1772,6 +1872,9 @@ extension JobParts on Store {
   /// a connection. Returns why it was kept ('' list = deleted).
   Future<List<String>> deleteItemChecked(Item i) async {
     final why = <String>[
+      if (partsOn(i.id, items).isNotEmpty)
+        '${partsOn(i.id, items).length} part(s) are fitted on it; take '
+            'them off first',
       for (final c in cars) ...[
         if (buildOf(c.id).any((b) => b.items.contains(i.id)))
           'a build sheet position of ${c.name} holds it',

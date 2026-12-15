@@ -505,8 +505,19 @@ class JobPart {
   /// Where the part goes or came from (lib/location.dart), optional.
   final Map<String, String> loc;
 
+  /// Removed only, for an assembly (engine, gearbox): what happens to a
+  /// part fitted on it, by item id, a key of [removedFates]. A part not
+  /// named here leaves with the assembly (owner 2026-12-15).
+  final Map<String, String> parts;
+
   JobPart(Map<String, dynamic> m)
     : e = _s(m['e']),
+      parts = {
+        if (m['with'] is Map)
+          for (final x in (m['with'] as Map).entries)
+            if (removedFates.containsKey('${x.value}'))
+              '${x.key}': '${x.value}',
+      },
       loc = locOf(m['loc']),
       act = _s(m['act']) == 'removed' ? 'removed' : 'fitted',
       item = _s(m['item']),
@@ -528,13 +539,21 @@ class JobPart {
     if (note.isNotEmpty) 'note': note,
     if (was.isNotEmpty) 'was': was,
     if (loc.isNotEmpty) 'loc': loc,
+    if (!fitted && parts.isNotEmpty) 'with': parts,
   };
 
   /// Same technical content (a change of any of these is a reversal plus
   /// a new event).
   bool sameAs(JobPart o) =>
-      act == o.act && item == o.item && slot == o.slot && fate == o.fate;
+      act == o.act &&
+      item == o.item &&
+      slot == o.slot &&
+      fate == o.fate &&
+      _sameMap(parts, o.parts);
 }
+
+bool _sameMap(Map<String, String> a, Map<String, String> b) =>
+    a.length == b.length && a.entries.every((x) => b[x.key] == x.value);
 
 const shelfKinds = [
   'Tool',
@@ -715,8 +734,16 @@ class Item {
   /// Stored only when true.
   final bool unsure;
 
+  /// The part this one is fitted onto ('' = none): an engine, gearbox or
+  /// axle is an assembly that other parts are fitted onto (owner
+  /// 2026-12-15: the alternator on the SBF 302 V8 in stock). While set,
+  /// [carId] follows the assembly's and the part is not a spare. Read
+  /// through lib/assembly.dart.
+  final String on;
+
   Item(this.id, Map<String, dynamic> m)
     : name = _s(m['name']),
+      on = _s(m['on']),
       unsure = m['unsure'] == true,
       loc = locOf(m['loc']),
       xfer = m['xfer'] is Map
@@ -764,6 +791,7 @@ class Item {
     if (xfer.isNotEmpty) 'xfer': xfer,
     if (loc.isNotEmpty) 'loc': loc,
     if (unsure) 'unsure': true,
+    if (on.isNotEmpty) 'on': on,
   };
 }
 
