@@ -39,6 +39,9 @@ class GC {
 /// theme can be added later without touching the bays or the cars.
 class GarageTheme {
   final String floor;
+
+  /// Floor texture pixels per screen pixel: 1 draws it pixel-sharp on
+  /// every screen, so phones show the same grain as desktops.
   final double floorScale;
   final Color floorColor;
   final Color lines;
@@ -54,7 +57,7 @@ class GarageTheme {
   /// Dark concrete, yellow lines, warm workshop light (owner 2026-12-15).
   static const workshop = GarageTheme(
     floor: 'assets/garage/floor_dark.jpg',
-    floorScale: 1.2,
+    floorScale: 1,
     floorColor: Color(0xFF2C2B2A),
     lines: Color(0xFFC9A230),
     light: Color(0xFFFFF0D2),
@@ -348,7 +351,7 @@ class GarageFloor extends StatelessWidget {
       image: DecorationImage(
         image: AssetImage(garageTheme.floor),
         repeat: ImageRepeat.repeat,
-        scale: garageTheme.floorScale,
+        scale: garageTheme.floorScale * MediaQuery.devicePixelRatioOf(context),
       ),
     ),
     child: Stack(
