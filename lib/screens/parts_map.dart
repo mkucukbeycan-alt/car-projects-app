@@ -11,6 +11,7 @@ import '../systems.dart';
 import '../theme.dart';
 import '../tidy_parts.dart';
 import '../widgets.dart';
+import 'build_sheet.dart' show BuildItemPage;
 import 'part_record.dart';
 import 'tidy_parts_page.dart';
 
@@ -369,5 +370,12 @@ Widget _line(
       style: TextStyle(color: doubled ? PL.orange : PL.muted),
     ),
     onTap: () => openPage(context, PartRecordPage(car: car, itemId: b.id)),
+    // Edit straight from the map (owner 2026-12-15: "Where is the pencil").
+    trailing: IconButton(
+      key: ValueKey('edit-${b.id}'),
+      tooltip: 'Edit',
+      icon: const Icon(Icons.edit_outlined, size: 20),
+      onPressed: () => openPage(context, BuildItemPage(car: car, item: b)),
+    ),
   );
 }

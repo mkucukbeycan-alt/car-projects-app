@@ -316,6 +316,13 @@ String _alnum(String s) => s.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
 /// (E0AE D3 ?? and E0AE-D3C), or the same core name.
 bool sameUnit(BuildItem a, BuildItem b) {
   if (unitSystem(a) != unitSystem(b) || a.place != b.place) return false;
+  // A car has one engine and one gearbox: two fitted are one recorded
+  // twice ("Gearbox assembly" and "Transmission casing", owner
+  // 2026-12-15). Not the driveline: an axle and its differential are two.
+  if (a.place == 'Fitted' &&
+      (unitSystem(a) == 'Engine' || unitSystem(a) == 'Transmission')) {
+    return true;
+  }
   final na = _alnum(a.number), nb = _alnum(b.number);
   if (na.length >= 4 && nb.length >= 4) {
     final n = na.length < nb.length ? na.length : nb.length;
