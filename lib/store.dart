@@ -491,9 +491,7 @@ class Store extends ChangeNotifier {
     _subs.add(
       itemsRef.snapshots().listen((q) {
         items = q.docs.map((d) => Item(d.id, d.data())).toList()
-          ..sort(
-            (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
-          );
+          ..sort((a, b) => naturalCompare(a.name, b.name));
         notifyListeners();
       }, onError: _onError),
     );

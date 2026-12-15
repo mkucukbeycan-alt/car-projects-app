@@ -169,13 +169,39 @@ List<SparePart> sparesNotCopied(
   ];
 }
 
+/// A piece's name without the number Make parts gives it:
+/// "Door panel clips #40" → "Door panel clips".
+String pieceBase(String name) =>
+    name.replaceFirst(RegExp(r'\s*#\d+\s*$'), '').trim();
+
+/// The name a group of identical pieces is shown under: one piece keeps
+/// its own name, several show the shared name without "#n".
+String groupName(List<Item> pieces) =>
+    pieces.length == 1 ? pieces.single.name : pieceBase(pieces.first.name);
+
+/// Text order with numbers by value: "#5" before "#40", "#49" before "#50".
+int naturalCompare(String a, String b) {
+  final re = RegExp(r'\d+|\D+');
+  final x = re.allMatches(a.toLowerCase()).map((m) => m[0]!).toList();
+  final y = re.allMatches(b.toLowerCase()).map((m) => m[0]!).toList();
+  for (var k = 0; k < x.length && k < y.length; k++) {
+    final n = int.tryParse(x[k]), m = int.tryParse(y[k]);
+    final c = n != null && m != null
+        ? (n != m ? n.compareTo(m) : x[k].length.compareTo(y[k].length))
+        : x[k].compareTo(y[k]);
+    if (c != 0) return c;
+  }
+  return x.length.compareTo(y.length);
+}
+
 /// Identical pieces (v0.24.5, owner 2026-12-08): same purchase, name, part
 /// number and brand. Each piece stays its own record (its own history);
-/// lists only show them as one line with a count.
+/// lists only show them as one line with a count. The "#n" Make parts adds
+/// to each piece's name does not split a group (v0.31.1).
 String itemGroupKey(Item i) => [
   i.cost.isEmpty ? '' : i.costCar,
   i.cost,
-  i.name.trim().toLowerCase(),
+  pieceBase(i.name).toLowerCase(),
   i.partNo.trim().toLowerCase(),
   i.brand.trim().toLowerCase(),
 ].join('|');
@@ -186,7 +212,11 @@ List<List<Item>> groupItems(Iterable<Item> items) {
   for (final i in items) {
     out.putIfAbsent(itemGroupKey(i), () => []).add(i);
   }
-  return out.values.toList();
+  // Pieces in number order, so "take one" takes the lowest number first.
+  return [
+    for (final g in out.values)
+      g..sort((a, b) => naturalCompare(a.name, b.name)),
+  ];
 }
 
 /// "9 in stock · 1 fitted": pieces of a group by state, in state order.

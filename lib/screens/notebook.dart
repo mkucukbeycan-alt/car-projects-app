@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../edit.dart' show carryOver;
 import '../format.dart';
 import '../hdate.dart';
-import '../inventory.dart' show groupItems, groupCounts;
+import '../inventory.dart' show groupItems, groupCounts, groupName;
 import '../readiness.dart';
 import '../models.dart';
 import '../packages.dart';
@@ -1072,7 +1072,7 @@ class _WishEditorState extends State<WishEditor> {
               SimpleDialogOption(
                 onPressed: () => Navigator.pop(d, g),
                 child: Text(
-                  '${g.first.name}${g.length > 1 ? ' × ${g.length}' : ''}'
+                  '${groupName(g)}${g.length > 1 ? ' × ${g.length}' : ''}'
                   '${g.first.partNo.isEmpty ? '' : ' · ${g.first.partNo}'}'
                   ' · ${groupCounts(g)}',
                 ),

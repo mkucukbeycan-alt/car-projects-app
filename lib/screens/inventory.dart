@@ -273,7 +273,7 @@ class ItemGroupTile extends StatelessWidget {
     final i = pieces.first;
     final places = {for (final p in pieces) _where(st, p)};
     return ListTile(
-      title: Text('${i.name} × ${pieces.length}'),
+      title: Text('${groupName(pieces)} × ${pieces.length}'),
       subtitle: Text(
         [
           if (i.partNo.isNotEmpty) i.partNo,
@@ -310,7 +310,7 @@ class ItemGroupPage extends StatelessWidget {
         if (i.inStock) i,
     ];
     return Scaffold(
-      appBar: AppBar(title: Text('${first.name} × ${pieces.length}')),
+      appBar: AppBar(title: Text('${groupName(pieces)} × ${pieces.length}')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -838,7 +838,11 @@ Future<Object?> pickPartOff(
       addLabel: (q) => 'Add “$q” (an old part with no record)',
       tile: (o) => ListTile(
         dense: true,
-        title: Text('${o.item!.name}${o.count > 1 ? ' × ${o.count}' : ''}'),
+        title: Text(
+          o.count > 1
+              ? '${pieceBase(o.item!.name)} × ${o.count}'
+              : o.item!.name,
+        ),
         subtitle: Text(
           [
             if (locText(o.item!.loc) case final l when l.isNotEmpty)
@@ -924,7 +928,7 @@ Future<Object?> pickPartGroupOrName(
       addLabel: (q) => 'Add “$q” (a new part, no purchase)',
       tile: (g) => ListTile(
         dense: true,
-        title: Text('${g.first.name}${g.length > 1 ? ' × ${g.length}' : ''}'),
+        title: Text('${groupName(g)}${g.length > 1 ? ' × ${g.length}' : ''}'),
         subtitle: Text(
           [
             g.first.partNo,
