@@ -112,7 +112,15 @@ void main() {
     );
     await t.tap(find.text('open'));
     await t.pumpAndSettle();
-    await t.tap(find.byTooltip('Same part recorded twice? Merge'));
+    await t.ensureVisible(find.text('Recorded twice? Merge…'));
+    await t.pumpAndSettle();
+    if (shots) {
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('shots/merge/0-part-page.png'),
+      );
+    }
+    await t.tap(find.text('Recorded twice? Merge…'));
     await t.pumpAndSettle();
     await t.tap(find.text(bat));
     await t.pumpAndSettle();

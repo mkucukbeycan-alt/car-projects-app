@@ -527,18 +527,6 @@ class _ItemPageState extends State<ItemPage> {
             ),
           if (i != null)
             IconButton(
-              tooltip: 'Same part recorded twice? Merge',
-              icon: const Icon(Icons.merge),
-              onPressed: () => mergeItemDialog(context, st, i),
-            ),
-          if (i != null)
-            IconButton(
-              tooltip: 'Split into pieces',
-              icon: const Icon(Icons.call_split),
-              onPressed: () => splitItemDialog(context, st, i),
-            ),
-          if (i != null)
-            IconButton(
               tooltip: 'Delete',
               icon: const Icon(Icons.delete_outline),
               onPressed: () async {
@@ -613,6 +601,24 @@ class _ItemPageState extends State<ItemPage> {
           ),
           tf(note, 'Note', lines: 3),
           if (i != null) ...[
+            // In words, not only icons in the top bar (owner 2026-12-15
+            // could not find the merge icon).
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.merge),
+                  label: const Text('Recorded twice? Merge…'),
+                  onPressed: () => mergeItemDialog(context, st, i),
+                ),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.call_split),
+                  label: const Text('Split into pieces…'),
+                  onPressed: () => splitItemDialog(context, st, i),
+                ),
+              ],
+            ),
             const SectionTitle('Fitted'),
             // Fitted with or without a build sheet position (parts first,
             // v0.26.0: most fits have only a location). Owner 2026-12-15.
