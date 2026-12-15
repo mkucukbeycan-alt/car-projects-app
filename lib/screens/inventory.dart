@@ -72,7 +72,7 @@ class InventoryTab extends StatelessWidget {
             i.note,
             carName,
             // "under the hood": search by location words too.
-            locText(i.loc),
+            locText(st.locOfItem(i)),
           ])) {
             continue;
           }
@@ -210,7 +210,7 @@ class _CarPartsViewState extends State<CarPartsView> {
                           i.brand,
                           i.location,
                           i.note,
-                          locText(i.loc),
+                          locText(st.locOfItem(i)),
                         ]))
                           i,
                     ];
@@ -421,7 +421,11 @@ class _ItemPageState extends State<ItemPage> {
   late final note = TextEditingController(text: x?.note);
   late String state = x?.state ?? 'In stock';
   late String carId = x?.carId ?? widget.carId;
-  late Map<String, String> loc = x?.loc ?? const {};
+  // Lazy: first read in build. A fitted part with no location of its own
+  // starts from its build sheet position's (owner 2026-12-15).
+  late Map<String, String> loc = x == null
+      ? const {}
+      : StoreScope.of(context).locOfItem(x!);
   late bool unsure = x?.unsure ?? false;
 
   @override
@@ -457,10 +461,16 @@ class _ItemPageState extends State<ItemPage> {
           ...i.history,
           ...handEvents(
             i,
-            act: 'state',
+            // Setting Fitted by hand is a fitting, leaving it a taking off,
+            // so the history and "fitted on" read the same as Fit/Take off.
+            act: state == 'Fitted'
+                ? 'fitted'
+                : i.fitted
+                ? 'removed'
+                : 'state',
             date: todayStr(),
-            state: state,
-            car: carId,
+            state: state == 'Fitted' ? '' : state,
+            car: state == 'Fitted' || !i.fitted ? carId : i.carId,
           ),
         ],
     }, id: i?.id);
@@ -589,12 +599,25 @@ class _ItemPageState extends State<ItemPage> {
           tf(note, 'Note', lines: 3),
           if (i != null) ...[
             const SectionTitle('Fitted'),
-            if (slot != null)
+            // Fitted with or without a build sheet position (parts first,
+            // v0.26.0: most fits have only a location). Owner 2026-12-15.
+            if (i.fitted)
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.build_circle_outlined),
-                title: Text('${st.car(i.carId)?.title}: ${slot.name}'),
-                subtitle: Text(slot.unit),
+                title: Text(
+                  [
+                    st.car(i.carId)?.title ?? 'A car',
+                    if (slot != null) slot.name,
+                  ].join(': '),
+                ),
+                subtitle: Text(
+                  [
+                    if (locText(st.locOfItem(i)) case final l when l.isNotEmpty)
+                      l,
+                    if (fittedOn(i).isNotEmpty) 'fitted ${fmtD(fittedOn(i))}',
+                  ].join(' · '),
+                ),
                 trailing: TextButton(
                   onPressed: () async {
                     await st.unfitItem(i);
@@ -602,6 +625,11 @@ class _ItemPageState extends State<ItemPage> {
                   },
                   child: const Text('Take off'),
                 ),
+              )
+            else if (state == 'Fitted')
+              const Text(
+                'Save to record it as fitted today.',
+                style: TextStyle(color: PL.muted),
               )
             else
               Align(
@@ -843,7 +871,7 @@ Future<Object?> pickPartOff(
         o.item!.name,
         o.item!.partNo,
         o.item!.brand,
-        locText(o.item!.loc),
+        locText(st.locOfItem(o.item!)),
         o.pos?.name ?? '',
       ],
       addLabel: (q) => 'Add “$q” (an old part with no record)',
@@ -856,7 +884,7 @@ Future<Object?> pickPartOff(
         ),
         subtitle: Text(
           [
-            if (locText(o.item!.loc) case final l when l.isNotEmpty)
+            if (locText(st.locOfItem(o.item!)) case final l when l.isNotEmpty)
               l
             else if (o.pos != null)
               o.pos!.name,

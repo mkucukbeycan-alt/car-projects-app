@@ -44,3 +44,42 @@ Map<String, String> guessLoc(String name) {
   final sub = subcomponentOf(sys, name);
   return {'sys': sys, if (sub.isNotEmpty) 'sub': sub};
 }
+
+/// A side read from words ("Front tyres" → Front, "LH rear lamp" → Rear
+/// left), '' when none.
+String sideOf(String text) {
+  final t = text.toLowerCase();
+  final front = RegExp(r'\bfront\b|\bön\b').hasMatch(t);
+  final rear = RegExp(r'\brear\b|\barka\b').hasMatch(t);
+  final left = RegExp(r'\bleft\b|\blh\b|\bsol\b').hasMatch(t);
+  final right = RegExp(r'\bright\b|\brh\b|\bsağ\b').hasMatch(t);
+  final fr = front == rear ? '' : (front ? 'Front' : 'Rear');
+  final lr = left == right ? '' : (left ? 'left' : 'right');
+  if (fr.isEmpty) {
+    return lr.isEmpty ? '' : '${lr[0].toUpperCase()}${lr.substring(1)}';
+  }
+  return lr.isEmpty ? fr : '$fr $lr';
+}
+
+/// The location of a build sheet position (system, unit, name, position):
+/// what a part fitted there without a location of its own is shown and
+/// searched under (owner 2026-12-15: front tyres fitted as "Front tyres"
+/// had no location, rear tyres had one).
+Map<String, String> locOfPosition({
+  required String system,
+  required String unit,
+  required String name,
+  String position = '',
+}) {
+  final sys = systemName(system).isNotEmpty
+      ? systemName(system)
+      : systemOf(unit, name);
+  if (sys.isEmpty || sys == 'General') return const {};
+  final sub = subcomponentOf(sys, '$unit $name');
+  final side = sides.contains(position) ? position : sideOf('$position $name');
+  return {
+    'sys': sys,
+    if (sub.isNotEmpty) 'sub': sub,
+    if (side.isNotEmpty) 'side': side,
+  };
+}

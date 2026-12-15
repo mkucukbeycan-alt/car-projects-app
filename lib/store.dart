@@ -47,6 +47,7 @@ import 'inventory.dart';
 import 'shelf.dart';
 import 'job_parts.dart';
 import 'part_history.dart';
+import 'location.dart' show locOfPosition;
 import 'integrity.dart'
     show
         DocCopyPlan,
@@ -2338,6 +2339,21 @@ class Store extends ChangeNotifier {
 
   Item? item(String id) => items.where((i) => i.id == id).firstOrNull;
 
+  /// Where [i] sits: its own location, or, fitted in a build sheet position
+  /// without one, that position's (owner 2026-12-15).
+  Map<String, String> locOfItem(Item i) {
+    if (i.loc.isNotEmpty || !i.fitted || i.slot.isEmpty) return i.loc;
+    final b = buildOf(i.carId).where((x) => x.id == i.slot).firstOrNull;
+    return b == null
+        ? i.loc
+        : locOfPosition(
+            system: b.system,
+            unit: b.unit,
+            name: b.name,
+            position: b.position,
+          );
+  }
+
   /// Items for [car] (its spares and what is fitted to it).
   List<Item> itemsOf(String car) => items.where((i) => i.carId == car).toList();
 
@@ -2486,6 +2502,15 @@ class Store extends ChangeNotifier {
     Map<String, String> loc = const {},
   }) {
     final old = i.slot.isEmpty ? null : i.slot;
+    // A position gives a part with no location its location.
+    if (loc.isEmpty && i.loc.isEmpty && slot != null) {
+      loc = locOfPosition(
+        system: slot.system,
+        unit: slot.unit,
+        name: slot.name,
+        position: slot.position,
+      );
+    }
     final s = _commit([
       (b) => b.update(itemsRef.doc(i.id), {
         'carId': car,
