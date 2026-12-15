@@ -5,6 +5,7 @@
 import 'package:garage_money/garage_money.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../assembly.dart' show partsOn;
 import '../allocation.dart';
 import '../calc.dart';
 import '../duplicates.dart';
@@ -664,24 +665,94 @@ class _JobEditorState extends State<JobEditor> {
           ),
           title: Text(_partTitle(st, p)),
           subtitle: p.fitted
-              ? Text(_partMoney(st, p))
-              : Wrap(
-                  spacing: 6,
+              ? Text(
+                  [
+                    _partMoney(st, p),
+                    if (partsOn(p.item, st.items) case final on
+                        when p.item.isNotEmpty && on.isNotEmpty)
+                      'with ${on.length} part(s) on it: '
+                          '${on.map((x) => x.name).join(', ')}',
+                  ].where((x) => x.isNotEmpty).join('\n'),
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (final f in removedFates.entries)
-                      ChoiceChip(
-                        label: Text(f.value),
-                        selected: (p.fate.isEmpty ? 'spare' : p.fate) == f.key,
-                        onSelected: (_) => setState(
-                          () => parts[k] = {...parts[k], 'fate': f.key},
-                        ),
-                      ),
+                    Wrap(
+                      spacing: 6,
+                      children: [
+                        for (final f in removedFates.entries)
+                          ChoiceChip(
+                            label: Text(f.value),
+                            selected:
+                                (p.fate.isEmpty ? 'spare' : p.fate) == f.key,
+                            onSelected: (_) => setState(
+                              () => parts[k] = {...parts[k], 'fate': f.key},
+                            ),
+                          ),
+                      ],
+                    ),
+                    ..._partsOnRemoved(st, k, p),
                   ],
                 ),
           trailing: IconButton(
             tooltip: 'Remove from this record',
             icon: const Icon(Icons.close),
             onPressed: () => setState(() => parts = [...parts]..removeAt(k)),
+          ),
+        ),
+    ];
+  }
+
+  /// A part taken off that has parts on it (an engine with its
+  /// alternator, owner 2026-12-15): each leaves with it, unless marked
+  /// kept, spare, sold or thrown away here on its own.
+  List<Widget> _partsOnRemoved(Store st, int k, JobPart p) {
+    if (p.item.isEmpty) return const [];
+    final on = partsOn(p.item, st.items);
+    if (on.isEmpty) return const [];
+    final name = st.item(p.item)?.name ?? 'it';
+    return [
+      Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Text(
+          'Parts on $name (${on.length}): they leave with it unless you '
+          'pick otherwise',
+          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
+        ),
+      ),
+      for (final x in on)
+        Padding(
+          key: ValueKey('on-${x.id}'),
+          padding: const EdgeInsets.only(top: 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(x.name, style: const TextStyle(fontSize: 12)),
+              Wrap(
+                spacing: 6,
+                children: [
+                  for (final f in {
+                    '': 'Stays on $name',
+                    ...removedFates,
+                  }.entries)
+                    ChoiceChip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text(f.value),
+                      selected: (p.parts[x.id] ?? '') == f.key,
+                      onSelected: (_) => setState(() {
+                        final w = {...p.parts};
+                        if (f.key.isEmpty) {
+                          w.remove(x.id);
+                        } else {
+                          w[x.id] = f.key;
+                        }
+                        parts[k] = {...parts[k], 'with': w}
+                          ..removeWhere((key, v) => key == 'with' && w.isEmpty);
+                      }),
+                    ),
+                ],
+              ),
+            ],
           ),
         ),
     ];

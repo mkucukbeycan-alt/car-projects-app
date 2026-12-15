@@ -5,6 +5,7 @@ import 'package:garage_money/garage_money.dart' show todayStr;
 import 'package:material_ui/material_ui.dart';
 
 import '../format.dart';
+import '../assembly.dart';
 import '../inventory.dart';
 import '../models.dart';
 import '../part_history.dart';
@@ -22,6 +23,14 @@ String _where(Store st, Item i) {
   final car = st.car(i.carId)?.title ?? 'Workshop';
   // Parts first: the location from the fixed list, else the old position.
   final l = locText(i.loc);
+  // On an engine or gearbox (lib/assembly.dart): that first.
+  if (i.fitted && i.on.isNotEmpty) {
+    final a = st.item(i.on);
+    return [
+      'On ${a?.name ?? 'a part no longer recorded'}',
+      if (a != null && !a.fitted) '${a.state.toLowerCase()} · $car' else car,
+    ].join(' · ');
+  }
   if (i.fitted) {
     final slot = i.slot.isEmpty
         ? null
@@ -169,9 +178,11 @@ class _CarPartsViewState extends State<CarPartsView> {
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final car = widget.car;
+    final byId = {for (final i in st.items) i.id: i};
+    // On the car: an alternator on an engine still in stock is not.
     final on = [
       for (final i in st.items)
-        if (i.carId == car.id && i.fitted) i,
+        if (i.carId == car.id && onCarNow(i, byId)) i,
     ];
     final spare = [
       for (final i in st.items)
@@ -461,8 +472,13 @@ class _ItemPageState extends State<ItemPage> {
       'carId': carId,
       'loc': loc.isEmpty ? null : loc,
       'unsure': unsure ? true : null,
-      // Leaving "Fitted" or changing car frees its position.
+      // Leaving "Fitted" or changing car frees its position, and takes it
+      // off the engine or gearbox it was on.
       if (i != null && (state != 'Fitted' || carId != i.carId)) 'slot': '',
+      if (i != null &&
+          i.on.isNotEmpty &&
+          (state != 'Fitted' || carId != i.carId))
+        'on': '',
       if (i == null) 'createdAt': todayStr(),
       // Stage 3: a state set by hand is an event too (R5, appended).
       if (i != null && (state != i.state || carId != i.carId))
@@ -488,6 +504,11 @@ class _ItemPageState extends State<ItemPage> {
         i.slot.isNotEmpty &&
         (state != 'Fitted' || carId != i.carId)) {
       st.unfitItem(i, state: state, toWorkshop: carId.isEmpty, history: false);
+    }
+    // The parts on it go where it goes (an engine sold with its
+    // alternator, moved to another car with it).
+    if (i != null && (state != i.state || carId != i.carId)) {
+      st.carryPartsOn(i, state: state, car: carId);
     }
     Navigator.pop(context);
   }
@@ -614,9 +635,42 @@ class _ItemPageState extends State<ItemPage> {
           tf(note, 'Note', lines: 3),
           if (i != null) ...[
             const SectionTitle('Fitted'),
+            // On an engine, gearbox or axle (owner 2026-12-15).
+            if (i.fitted && i.on.isNotEmpty)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.precision_manufacturing_outlined),
+                title: Text(
+                  'On ${st.item(i.on)?.name ?? 'a part no longer recorded'}',
+                ),
+                subtitle: Text(
+                  [
+                    switch (st.item(i.on)) {
+                      final a?
+                          when onCarNow(a, {
+                            for (final x in st.items) x.id: x,
+                          }) =>
+                        'on ${st.car(a.carId)?.title ?? 'a car'}',
+                      final a? =>
+                        '${a.state.toLowerCase()}, '
+                            '${st.car(a.carId)?.title ?? 'the workshop'}: '
+                            'not a spare, not on the car',
+                      null => '',
+                    },
+                    if (fittedOn(i).isNotEmpty) 'fitted ${fmtD(fittedOn(i))}',
+                  ].where((s) => s.isNotEmpty).join(' · '),
+                ),
+                trailing: TextButton(
+                  onPressed: () async {
+                    await st.unfitItem(i, state: 'In stock');
+                    if (context.mounted) Navigator.pop(context);
+                  },
+                  child: const Text('Take off'),
+                ),
+              )
             // Fitted with or without a build sheet position (parts first,
             // v0.26.0: most fits have only a location). Owner 2026-12-15.
-            if (i.fitted)
+            else if (i.fitted)
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.build_circle_outlined),
@@ -647,27 +701,45 @@ class _ItemPageState extends State<ItemPage> {
                 style: TextStyle(color: PL.muted),
               )
             else
-              Align(
-                alignment: Alignment.centerLeft,
-                child: OutlinedButton.icon(
-                  icon: const Icon(Icons.build_circle_outlined),
-                  label: const Text('Fit to a car…'),
-                  onPressed: () async {
-                    final car = await pickCar(context, st);
-                    if (car == null || !context.mounted) return;
-                    var loc = i.loc;
-                    if (loc.isEmpty) {
-                      final l = await pickLocation(context, name: i.name);
-                      if (l == null || !context.mounted) return;
-                      loc = l;
-                    }
-                    final s = await st.fitItem(i, car.id, null, loc: loc);
-                    if (context.mounted && s != SyncState.failed) {
-                      Navigator.pop(context);
-                    }
-                  },
-                ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.build_circle_outlined),
+                    label: const Text('Fit to a car…'),
+                    onPressed: () async {
+                      final car = await pickCar(context, st);
+                      if (car == null || !context.mounted) return;
+                      var loc = i.loc;
+                      if (loc.isEmpty) {
+                        final l = await pickLocation(context, name: i.name);
+                        if (l == null || !context.mounted) return;
+                        loc = l;
+                      }
+                      final s = await st.fitItem(i, car.id, null, loc: loc);
+                      if (context.mounted && s != SyncState.failed) {
+                        Navigator.pop(context);
+                      }
+                    },
+                  ),
+                  if (!goneStates.contains(i.state))
+                    OutlinedButton.icon(
+                      key: const ValueKey('fit-onto-part'),
+                      icon: const Icon(Icons.precision_manufacturing_outlined),
+                      label: const Text('Fit onto an engine or other part…'),
+                      onPressed: () async {
+                        final a = await pickAssembly(context, st, i);
+                        if (a == null || !context.mounted) return;
+                        final s = await st.fitItemOn(i, a);
+                        if (context.mounted && s != SyncState.failed) {
+                          Navigator.pop(context);
+                        }
+                      },
+                    ),
+                ],
               ),
+            ..._partsOnIt(context, st, i),
             ..._photosOf(context, st, i),
             const SectionTitle('Purchase'),
             if (buy != null)
@@ -739,6 +811,115 @@ class _ItemPageState extends State<ItemPage> {
   }
 }
 
+/// The parts fitted on [a] (an engine, gearbox or axle; owner
+/// 2026-12-15), and a way to fit another one onto it.
+List<Widget> _partsOnIt(BuildContext context, Store st, Item a) {
+  final on = partsOn(a.id, st.items)
+    ..sort((x, y) => naturalCompare(x.name, y.name));
+  return [
+    SectionTitle(on.isEmpty ? 'Parts on it' : 'Parts on it (${on.length})'),
+    if (on.isNotEmpty)
+      Text(
+        onCarNow(a, {for (final x in st.items) x.id: x})
+            ? 'They are on the car with it, and come off with it.'
+            : 'Not spares: they go onto the car with it, in one step.',
+        style: const TextStyle(color: PL.muted, fontSize: 12),
+      ),
+    for (final g in groupItems(on))
+      if (g.length == 1) ItemTile(g.single) else ItemGroupTile(g),
+    if (!goneStates.contains(a.state))
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          key: const ValueKey('fit-part-onto-this'),
+          icon: const Icon(Icons.add),
+          label: Text(
+            on.isEmpty
+                ? 'Fit a part onto it (for an engine, gearbox, axle…)'
+                : 'Fit another part onto it',
+          ),
+          onPressed: () async {
+            final stock = [
+              for (final x in st.items)
+                if ((x.inStock || x.state == 'Ordered') &&
+                    whyNotFitOn(x, a, st.items).isEmpty)
+                  x,
+            ];
+            final got = await pickPartGroupOrName(context, st, stock);
+            if (got == null || !context.mounted) return;
+            final Item part;
+            if (got is AddNew) {
+              final data = {
+                'name': got.name,
+                'carId': a.carId,
+                'state': 'In stock',
+                'src': 'assembly',
+                'createdAt': todayStr(),
+              };
+              final r = await st.saveItemChecked(data);
+              if (!context.mounted || !linkSaved(context, r)) return;
+              part = Item(r.id, data);
+            } else {
+              part = (got as List<Item>).first;
+            }
+            await st.fitItemOn(part, a);
+          },
+        ),
+      ),
+  ];
+}
+
+/// Picks the part [part] is fitted onto (an engine, gearbox, axle…), or
+/// adds it by name, in the workshop for [part]'s car, when it has no
+/// record yet. Parts that already carry others come first.
+Future<Item?> pickAssembly(BuildContext context, Store st, Item part) async {
+  final carrying = {for (final i in st.items) i.on};
+  final list =
+      [
+        for (final i in st.items)
+          if (whyNotFitOn(part, i, st.items).isEmpty) i,
+      ]..sort((a, b) {
+        final c = (carrying.contains(a.id) ? 0 : 1).compareTo(
+          carrying.contains(b.id) ? 0 : 1,
+        );
+        return c != 0 ? c : naturalCompare(a.name, b.name);
+      });
+  final got = await showDialog<Object>(
+    context: context,
+    builder: (d) => _SearchPick<Item>(
+      title: 'Fitted onto which part?',
+      items: list,
+      text: (i) => [i.name, i.partNo, i.brand],
+      addLabel: (q) => 'Add “$q” (e.g. an engine, no purchase)',
+      tile: (i) => ListTile(
+        dense: true,
+        title: Text(i.name),
+        subtitle: Text(
+          [
+            i.state,
+            st.car(i.carId)?.title ?? 'Workshop',
+            if (partsOn(i.id, st.items).isNotEmpty)
+              '${partsOn(i.id, st.items).length} part(s) on it',
+          ].join(' · '),
+        ),
+        onTap: () => Navigator.pop(d, i),
+      ),
+    ),
+  );
+  if (got is Item) return got;
+  if (got is! AddNew || !context.mounted) return null;
+  final data = {
+    'name': got.name,
+    'carId': part.carId,
+    'state': 'In stock',
+    'src': 'assembly',
+    'createdAt': todayStr(),
+  };
+  final r = await st.saveItemChecked(data);
+  if (!context.mounted || !linkSaved(context, r)) return null;
+  return Item(r.id, data);
+}
+
 /// The Work done record [id] by title, on any car.
 String _jobName(Store st, String id) {
   for (final c in st.cars) {
@@ -764,7 +945,14 @@ List<Widget> _historyOf(Store st, Item i) {
   String slotName(String c, String s) =>
       st.buildOf(c).where((b) => b.id == s).firstOrNull?.name ?? '';
   String jobTitle(String c, String j) =>
-      st.jobsOf(c).where((x) => x.id == j).firstOrNull?.title ?? '';
+      st.jobsOf(c).where((x) => x.id == j).firstOrNull?.title ??
+      // Carried off with an engine to the workshop: the job is on a car.
+      [
+        for (final k in st.cars)
+          for (final x in st.jobsOf(k.id))
+            if (x.id == j) x.title,
+      ].firstOrNull ??
+      '';
   return [
     const SectionTitle('History'),
     if (cur.uncertain)
@@ -782,11 +970,18 @@ List<Widget> _historyOf(Store st, Item i) {
           leading: Icon(switch (e.act) {
             'fitted' => Icons.build_circle_outlined,
             'removed' => Icons.output,
+            'carried' => Icons.precision_manufacturing_outlined,
             'baseline' => Icons.flag_outlined,
             _ => Icons.edit_note,
           }, size: 20),
           title: Text(
-            eventLine(e, carName, slotName),
+            eventLine(
+              e,
+              carName,
+              slotName,
+              itemName: (id) =>
+                  st.item(id)?.name ?? 'a part no longer recorded',
+            ),
             style: live.contains(e.id)
                 ? null
                 : const TextStyle(
@@ -955,9 +1150,13 @@ List<TakeOff> takeOffChoices(
     }
     if (here.isEmpty) empty.add(TakeOff(b, null));
   }
+  final byId = {for (final i in st.items) i.id: i};
   final loose = [
     for (final i in st.itemsOf(car.id))
-      if (i.fitted && !placed.contains(i.id) && !exclude.contains(i.id)) i,
+      if (onCarNow(i, byId) &&
+          !placed.contains(i.id) &&
+          !exclude.contains(i.id))
+        i,
   ];
   for (final g in groupItems(loose)) {
     parts.add(TakeOff(null, g.first, g.length));
