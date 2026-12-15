@@ -20,7 +20,7 @@ import '../systems.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'notebook.dart' show PasteRecordPage;
-import 'inventory.dart' show ItemTile;
+import 'inventory.dart' show ItemTile, askWhen;
 import 'part_record.dart';
 import 'car_photos.dart';
 import 'job_photos.dart' show pickJobFor;
@@ -1261,7 +1261,10 @@ List<Widget> _fitted(BuildContext context, Store st, Car car, String id) {
               ],
             ),
           );
-          if (i != null) await st.fitItem(i, car.id, pos);
+          if (i == null || !context.mounted) return;
+          final w = await askWhen(context, st, i, 'When was it fitted?');
+          if (w == null || !context.mounted) return;
+          await st.fitItem(i, car.id, pos, date: w);
         },
       ),
     ),

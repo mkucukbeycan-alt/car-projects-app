@@ -385,7 +385,14 @@ class ItemGroupPage extends StatelessWidget {
                           if (l == null || !context.mounted) return;
                           loc = l;
                         }
-                        await st.fitItem(i, car.id, null, loc: loc);
+                        final w = await askWhen(
+                          context,
+                          st,
+                          i,
+                          'When was it fitted?',
+                        );
+                        if (w == null || !context.mounted) return;
+                        await st.fitItem(i, car.id, null, loc: loc, date: w);
                       },
               ),
               OutlinedButton.icon(
@@ -475,6 +482,19 @@ class _ItemPageState extends State<ItemPage> {
   Future<void> _save(Store st) async {
     if (name.text.trim().isEmpty) return snack(context, 'Name the part.');
     final i = x == null ? null : st.item(x!.id) ?? x;
+    // Fitted or taken off by the state chips: when? (owner 2026-12-15:
+    // "today" was wrong for parts fitted long ago.)
+    var when = todayStr();
+    if (i != null && (state == 'Fitted') != i.fitted) {
+      final w = await askWhen(
+        context,
+        st,
+        i,
+        state == 'Fitted' ? 'When was it fitted?' : 'When was it taken off?',
+      );
+      if (w == null || !mounted) return;
+      when = w;
+    }
     final r = await st.saveItemChecked({
       ...?i?.toMap(),
       'name': name.text.trim(),
@@ -507,7 +527,7 @@ class _ItemPageState extends State<ItemPage> {
                 : i.fitted
                 ? 'removed'
                 : 'state',
-            date: todayStr(),
+            date: when,
             state: state == 'Fitted' ? '' : state,
             car: state == 'Fitted' || !i.fitted ? carId : i.carId,
           ),
@@ -689,7 +709,14 @@ class _ItemPageState extends State<ItemPage> {
                 ),
                 trailing: TextButton(
                   onPressed: () async {
-                    await st.unfitItem(i, state: 'In stock');
+                    final w = await askWhen(
+                      context,
+                      st,
+                      i,
+                      'When was it taken off?',
+                    );
+                    if (w == null || !context.mounted) return;
+                    await st.unfitItem(i, state: 'In stock', date: w);
                     if (context.mounted) Navigator.pop(context);
                   },
                   child: const Text('Take off'),
@@ -716,7 +743,14 @@ class _ItemPageState extends State<ItemPage> {
                 ),
                 trailing: TextButton(
                   onPressed: () async {
-                    await st.unfitItem(i);
+                    final w = await askWhen(
+                      context,
+                      st,
+                      i,
+                      'When was it taken off?',
+                    );
+                    if (w == null || !context.mounted) return;
+                    await st.unfitItem(i, date: w);
                     if (context.mounted) Navigator.pop(context);
                   },
                   child: const Text('Take off'),
@@ -724,7 +758,7 @@ class _ItemPageState extends State<ItemPage> {
               )
             else if (state == 'Fitted')
               const Text(
-                'Save to record it as fitted today.',
+                'Save to record it as fitted; you will be asked when.',
                 style: TextStyle(color: PL.muted),
               )
             else
@@ -744,7 +778,20 @@ class _ItemPageState extends State<ItemPage> {
                         if (l == null || !context.mounted) return;
                         loc = l;
                       }
-                      final s = await st.fitItem(i, car.id, null, loc: loc);
+                      final w = await askWhen(
+                        context,
+                        st,
+                        i,
+                        'When was it fitted?',
+                      );
+                      if (w == null || !context.mounted) return;
+                      final s = await st.fitItem(
+                        i,
+                        car.id,
+                        null,
+                        loc: loc,
+                        date: w,
+                      );
                       if (context.mounted && s != SyncState.failed) {
                         Navigator.pop(context);
                       }
@@ -758,13 +805,43 @@ class _ItemPageState extends State<ItemPage> {
                       onPressed: () async {
                         final a = await pickAssembly(context, st, i);
                         if (a == null || !context.mounted) return;
-                        final s = await st.fitItemOn(i, a);
+                        final w = await askWhen(
+                          context,
+                          st,
+                          i,
+                          'When was it fitted?',
+                        );
+                        if (w == null || !context.mounted) return;
+                        final s = await st.fitItemOn(i, a, date: w);
                         if (context.mounted && s != SyncState.failed) {
                           Navigator.pop(context);
                         }
                       },
                     ),
                 ],
+              ),
+            if (i.fitted && lastFitId(i).isNotEmpty)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  icon: const Icon(Icons.edit_calendar_outlined),
+                  label: Text(
+                    fittedOn(i).isEmpty
+                        ? 'Fitted date not known: set it…'
+                        : 'Change fitted date (${fmtD(fittedOn(i))})…',
+                  ),
+                  onPressed: () async {
+                    final w = await askWhen(
+                      context,
+                      st,
+                      i,
+                      'When was it fitted?',
+                      current: fittedOn(i),
+                    );
+                    if (w == null || !context.mounted) return;
+                    await st.redatePartEvent(i, lastFitId(i), w);
+                  },
+                ),
               ),
             ..._partsOnIt(context, st, i),
             ..._photosOf(context, st, i),
@@ -889,7 +966,9 @@ List<Widget> _partsOnIt(BuildContext context, Store st, Item a) {
             } else {
               part = (got as List<Item>).first;
             }
-            await st.fitItemOn(part, a);
+            final w = await askWhen(context, st, part, 'When was it fitted?');
+            if (w == null || !context.mounted) return;
+            await st.fitItemOn(part, a, date: w);
           },
         ),
       ),
@@ -1977,4 +2056,26 @@ class PartShelfTwinsPage extends StatelessWidget {
       ),
     );
   }
+}
+
+/// When a part was fitted or taken off, asked every time (owner
+/// 2026-12-15: "fitted today" was wrong for parts fitted long ago). The
+/// purchase date is offered first when there is one. Null = cancelled;
+/// '' = not known.
+Future<String?> askWhen(
+  BuildContext context,
+  Store st,
+  Item i,
+  String title, {
+  String current = '',
+}) {
+  final buy = purchaseOf(st, i);
+  return pickHistDate(
+    context,
+    current,
+    title: title,
+    auto: buy == null || buy.tarih.isEmpty
+        ? null
+        : ('The purchase date (${fmtD(buy.tarih)})', () async => buy.tarih),
+  );
 }
