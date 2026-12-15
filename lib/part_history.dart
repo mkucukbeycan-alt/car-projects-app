@@ -191,7 +191,7 @@ String eventLine(
     'fitted' => 'Fitted',
     'removed' => 'Taken off → ${x.state}',
     'state' => 'Set to ${x.state}',
-    'split' => x.note,
+    'split' || 'merged' => x.note,
     _ => x.act,
   };
   return [what, if (where.isNotEmpty) where].join(' · ');
@@ -315,4 +315,49 @@ List<String> splitNames(String name, int n) {
   final base = name.replaceAll(pair, '').trim();
   if (n == 2 && pair.hasMatch(name)) return ['$base LH', '$base RH'];
   return [for (var k = 1; k <= n; k++) '$base #$k'];
+}
+
+/// The stored fields of [keep] after [gone] is merged into it (one part
+/// recorded twice, owner 2026-12-15): [keep]'s own values win, [gone]
+/// fills what [keep] lacks (part number, brand, location, purchase, the
+/// Work done carrying its share); both histories and notes are kept, with
+/// a dated "merged" event.
+Map<String, dynamic> mergedItem(Item keep, Item gone, {required String date}) {
+  final takeBuy = keep.cost.isEmpty && gone.cost.isNotEmpty;
+  final note = [
+    if (keep.note.isNotEmpty) keep.note,
+    if (gone.note.isNotEmpty && gone.note != keep.note) gone.note,
+  ].join('\n');
+  return {
+    ...keep.toMap(),
+    if (keep.partNo.isEmpty) 'partNo': gone.partNo,
+    if (keep.brand.isEmpty) 'brand': gone.brand,
+    if (keep.location.isEmpty) 'location': gone.location,
+    if (keep.loc.isEmpty && gone.loc.isNotEmpty) 'loc': gone.loc,
+    if (takeBuy) ...{
+      'costCar': gone.costCar,
+      'cost': gone.cost,
+      'unitCost': gone.unitCost,
+      'pb': gone.pb,
+      if (gone.xfer.isNotEmpty) 'xfer': gone.xfer,
+    },
+    if (keep.alloc.isEmpty && gone.alloc.isNotEmpty) 'alloc': gone.alloc,
+    'note': note,
+    'history': [
+      if (keep.history.isEmpty)
+        baselineOf(keep, today: date)
+      else
+        ...keep.history,
+      for (final h in gone.history)
+        {...h, 'id': 'm${h['id'] ?? ''}', 'from': gone.id},
+      partEvent(
+        id: 'm${DateTime.now().microsecondsSinceEpoch}',
+        act: 'merged',
+        date: date,
+        car: keep.carId,
+        state: keep.state,
+        note: 'Merged with ${gone.name} (the same part recorded twice)',
+      ),
+    ],
+  };
 }

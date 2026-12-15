@@ -124,17 +124,26 @@ class InventoryTab extends StatelessWidget {
             if (old.isNotEmpty) ...[
               SectionTitle('Old spare parts list (${old.length})'),
               for (final p in old)
-                ListTile(
-                  dense: true,
-                  title: Text(p.name),
-                  subtitle: Text(
-                    [
-                      p.status,
-                      st.car(p.carId)?.title ?? 'Garage',
-                      if (p.place.isNotEmpty) p.place,
-                    ].join(' · '),
+                if (chip.isEmpty &&
+                    matchesQuery(q, [
+                      p.name,
+                      p.partNo,
+                      p.place,
+                      p.note,
+                      st.car(p.carId)?.title ?? '',
+                    ]))
+                  ListTile(
+                    onTap: () => openPage(context, const SpareCopyPage()),
+                    dense: true,
+                    title: Text(p.name),
+                    subtitle: Text(
+                      [
+                        p.status,
+                        st.car(p.carId)?.title ?? 'Garage',
+                        if (p.place.isNotEmpty) p.place,
+                      ].join(' · '),
+                    ),
                   ),
-                ),
             ],
           ],
         );
@@ -515,6 +524,12 @@ class _ItemPageState extends State<ItemPage> {
                 await st.moveItemToShelf(i, kind: shelfKindOf(i.name));
                 if (context.mounted) Navigator.pop(context);
               },
+            ),
+          if (i != null)
+            IconButton(
+              tooltip: 'Same part recorded twice? Merge',
+              icon: const Icon(Icons.merge),
+              onPressed: () => mergeItemDialog(context, st, i),
             ),
           if (i != null)
             IconButton(
@@ -1356,10 +1371,48 @@ class _SpareCopyPageState extends State<SpareCopyPage> {
             style: TextStyle(color: PL.muted),
           ),
           const SizedBox(height: 12),
+          const SizedBox(height: 8),
+          const Text(
+            'Already recorded one by hand? Tap "Already there" and pick it: '
+            'that entry is then done and is not copied.',
+            style: TextStyle(color: PL.muted),
+          ),
           for (final p in list)
             ListTile(
               dense: true,
               contentPadding: EdgeInsets.zero,
+              trailing: TextButton(
+                onPressed: () async {
+                  final i = await showDialog<Item>(
+                    context: context,
+                    builder: (d) => _SearchPick<Item>(
+                      title: 'Which part is “${p.name}”?',
+                      items: [...st.items],
+                      text: (i) => [
+                        i.name,
+                        i.partNo,
+                        i.brand,
+                        st.car(i.carId)?.title ?? '',
+                      ],
+                      tile: (i) => ListTile(
+                        dense: true,
+                        title: Text(i.name),
+                        subtitle: Text(
+                          [
+                            if (i.partNo.isNotEmpty) i.partNo,
+                            i.state,
+                            st.car(i.carId)?.title ?? 'Workshop',
+                          ].join(' · '),
+                        ),
+                        onTap: () => Navigator.pop(d, i),
+                      ),
+                    ),
+                  );
+                  if (i == null || !context.mounted) return;
+                  await st.matchSpare(p, i);
+                },
+                child: const Text('Already there'),
+              ),
               title: Text(p.name),
               subtitle: Text(() {
                 final m = spareToItem(p, today);
@@ -1494,5 +1547,120 @@ Future<void> splitItemDialog(BuildContext context, Store st, Item i) async {
   }
   if (names == null || !context.mounted) return;
   final r = await st.splitItem(i, names);
+  if (context.mounted && linkSaved(context, r)) Navigator.pop(context);
+}
+
+/// One part recorded twice (owner 2026-12-15: the Porsche battery as "Akü"
+/// and "Battery"): pick the other record, choose which one stays, confirm.
+Future<void> mergeItemDialog(BuildContext context, Store st, Item i) async {
+  final word = pieceBase(i.name).split(' ').first;
+  final other = await showDialog<Item>(
+    context: context,
+    builder: (d) => _SearchPick<Item>(
+      title: 'Which record is the same part as “${i.name}”?',
+      initial: word,
+      items: [
+        for (final x in st.items)
+          if (x.id != i.id) x,
+      ],
+      text: (x) => [x.name, x.partNo, x.brand, st.car(x.carId)?.title ?? ''],
+      tile: (x) => ListTile(
+        dense: true,
+        title: Text(x.name),
+        subtitle: Text(
+          [
+            x.state,
+            st.car(x.carId)?.title ?? 'Workshop',
+            if (x.cost.isNotEmpty) 'from a purchase',
+          ].join(' · '),
+        ),
+        onTap: () => Navigator.pop(d, x),
+      ),
+    ),
+  );
+  if (other == null || !context.mounted) return;
+  // The fitted one, else the one with a purchase, else this one, stays.
+  var keep = other.fitted && !i.fitted
+      ? other
+      : (i.cost.isEmpty && other.cost.isNotEmpty && !i.fitted ? other : i);
+  String about(Item x) {
+    final buy = purchaseOf(st, x);
+    final photos = [
+      for (final c in st.cars)
+        for (final p in st.photosOf(c.id))
+          if (p.parts.contains(x.id)) p,
+    ].length;
+    return [
+      '${x.state} · ${st.car(x.carId)?.title ?? 'Workshop'}',
+      buy == null
+          ? 'no purchase'
+          : 'purchase: ${buy.item}, ${fmtD(buy.tarih)}, ${amt(buy.tutar, buy.pb)}',
+      '$photos photo(s) · ${x.history.length} history event(s)',
+    ].join('\n');
+  }
+
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (d) => StatefulBuilder(
+      builder: (d, set) {
+        final gone = keep.id == i.id ? other : i;
+        final b1 = purchaseOf(st, keep), b2 = purchaseOf(st, gone);
+        final twoBuys = b1 != null && b2 != null && b1.id != b2.id;
+        return AlertDialog(
+          title: const Text('Merge: one part recorded twice'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Keep which one?'),
+                for (final x in [i, other])
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      keep.id == x.id
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_unchecked,
+                    ),
+                    title: Text(x.name),
+                    subtitle: Text(about(x)),
+                    onTap: () => set(() => keep = x),
+                  ),
+                const SizedBox(height: 8),
+                Text(
+                  '“${gone.name}” is deleted. Its photos, history, Work done, '
+                  'build sheet and planned work links move to “${keep.name}”. '
+                  'This cannot be undone.',
+                ),
+                if (twoBuys) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'They come from two purchases (${b1.item} and ${b2.item}). '
+                    'The part keeps the first one; no purchase is changed. If '
+                    'you paid once, one of these costs is a duplicate: delete '
+                    'it in Costs.',
+                    style: const TextStyle(color: PL.orange),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(d, false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(d, true),
+              child: const Text('Merge'),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+  if (ok != true || !context.mounted) return;
+  final gone = keep.id == i.id ? other : i;
+  final r = await st.mergeItems(keep, gone);
   if (context.mounted && linkSaved(context, r)) Navigator.pop(context);
 }

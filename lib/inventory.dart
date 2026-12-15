@@ -165,7 +165,8 @@ List<SparePart> sparesNotCopied(
   final have = {for (final i in items) i.id};
   return [
     for (final p in parts)
-      if (!have.contains(p.id)) p,
+      // Matched by hand to a part the owner already recorded: done.
+      if (!have.contains(p.id) && !have.contains(p.copiedTo)) p,
   ];
 }
 
