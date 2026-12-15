@@ -69,6 +69,9 @@ Future<void> _garage(
       final img = e.widget as Image;
       await precacheImage(img.image, e);
     }
+    // The floor is a decoration image, not an Image widget.
+    final ctx = t.element(find.byType(GarageFloor));
+    await precacheImage(AssetImage(garageTheme.floor), ctx);
   });
   await t.pumpAndSettle();
   if (scroll > 0) {

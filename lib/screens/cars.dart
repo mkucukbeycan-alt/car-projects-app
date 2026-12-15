@@ -54,13 +54,14 @@ class GarageTheme {
     required this.light,
   });
 
-  /// Dark concrete, yellow lines, warm workshop light (owner 2026-12-15).
+  /// Dark concrete, yellow lines, warm amber workshop light like the wall
+  /// stations (owner 2026-12-15).
   static const workshop = GarageTheme(
     floor: 'assets/garage/floor_dark.jpg',
     floorScale: 1,
     floorColor: Color(0xFF2C2B2A),
     lines: Color(0xFFC9A230),
-    light: Color(0xFFFFF0D2),
+    light: Color(0xFFFFC98A),
   );
 }
 
@@ -501,27 +502,46 @@ class BayLight extends CustomPainter {
   final double k;
   const BayLight({required this.k});
 
-  @override
-  void paint(Canvas canvas, Size size) {
-    final centre = Offset(317 * k, 150 * k);
-    final rx = 380 * k, ry = 150 * k;
+  /// A soft oval of [colors] centred at ([x], [y]) in bay units.
+  void _oval(
+    Canvas canvas,
+    double x,
+    double y,
+    double rx,
+    double ry,
+    List<Color> colors, {
+    BlendMode mode = BlendMode.srcOver,
+  }) {
     canvas.save();
-    canvas.translate(centre.dx, centre.dy);
+    canvas.translate(x * k, y * k);
     canvas.scale(1, ry / rx);
+    final r = rx * k;
     canvas.drawCircle(
       Offset.zero,
-      rx,
+      r,
       Paint()
-        ..shader = RadialGradient(
-          colors: [
-            garageTheme.light.withValues(alpha: .14),
-            garageTheme.light.withValues(alpha: .06),
-            garageTheme.light.withValues(alpha: 0),
-          ],
-          stops: const [0, .55, 1],
-        ).createShader(Rect.fromCircle(center: Offset.zero, radius: rx)),
+        ..blendMode = mode
+        ..shader = RadialGradient(colors: colors)
+            .createShader(Rect.fromCircle(center: Offset.zero, radius: r)),
     );
     canvas.restore();
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final warm = garageTheme.light;
+    // Light falling on the concrete behind and under the car brings out
+    // its texture (overlay raises the floor's own contrast).
+    _oval(canvas, 317, 200, 390, 120, [
+      Colors.white.withValues(alpha: .32),
+      Colors.white.withValues(alpha: 0),
+    ], mode: BlendMode.overlay);
+    // Warm glow from a lamp above the bay, like the wall stations.
+    _oval(canvas, 317, 110, 400, 190, [
+      warm.withValues(alpha: .16),
+      warm.withValues(alpha: .07),
+      warm.withValues(alpha: 0),
+    ]);
   }
 
   @override
