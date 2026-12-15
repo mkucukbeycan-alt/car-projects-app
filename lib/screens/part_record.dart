@@ -197,6 +197,9 @@ class PartRecordPage extends StatelessWidget {
               if (v == 'on') await pickUnitFor(context, st, car, b);
               if (v == 'off-unit') st.setBuildOn(car.id, b, '');
               if (v == 'fact') st.setBuildFact(car.id, b, !b.isFact);
+              if (v == 'merge' && context.mounted) {
+                await pickMergeInto(context, st, car, b);
+              }
               if (v == 'replace' && context.mounted) {
                 await replacePart(context, car, b);
               }
@@ -234,6 +237,10 @@ class PartRecordPage extends StatelessWidget {
                         : 'Not on ${unit.name} (stays on the car)',
                   ),
                 ),
+              const PopupMenuItem(
+                value: 'merge',
+                child: Text('Same part as another line: merge…'),
+              ),
               PopupMenuItem(
                 value: 'fact',
                 child: Text(
@@ -554,4 +561,89 @@ Future<void> pickUnitFor(
     ),
   );
   if (pick != null) st.setBuildOn(car.id, b, pick.id);
+}
+
+/// Asks before merging [gone] into [keep] (one part recorded on two
+/// lines), then merges. Returns true when merged.
+Future<bool> confirmMergeBuild(
+  BuildContext context,
+  Store st,
+  Car car,
+  BuildItem keep,
+  BuildItem gone,
+) async {
+  if (!await confirm(
+    context,
+    'Merge ${gone.name} into ${keep.name}?',
+    'Use this when both lines are the same part. ${keep.name} stays and '
+        'takes ${gone.name}\'s number${gone.number.isEmpty ? '' : ' (${gone.number})'}, '
+        'notes, photos and the parts sitting on it. Then ${gone.name} is '
+        'deleted. This cannot be undone.',
+    ok: 'Merge',
+  )) {
+    return false;
+  }
+  await st.mergeBuild(car.id, keep, gone);
+  return true;
+}
+
+/// Asks which other line of [car] is the same part as [b], and merges
+/// that line into [b].
+Future<void> pickMergeInto(
+  BuildContext context,
+  Store st,
+  Car car,
+  BuildItem b,
+) async {
+  final lines = st.buildOf(car.id);
+  final others =
+      [
+        for (final x in lines)
+          if (x.id != b.id && x.isFact == b.isFact && x.on != b.id) x,
+      ]..sort((x, y) {
+        // Lines that look like the same unit first, then by name.
+        final sx = isUnitLine(b, lines) && sameUnit(b, x) ? 0 : 1;
+        final sy = isUnitLine(b, lines) && sameUnit(b, y) ? 0 : 1;
+        return sx != sy ? sx - sy : x.name.compareTo(y.name);
+      });
+  final pick = await showModalBottomSheet<BuildItem>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (c) => SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(c).size.height * .8,
+        ),
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            ListTile(
+              title: Text(
+                'Which line is the same part as ${b.name}?',
+                style: PL.heading(18),
+              ),
+              subtitle: Text('It is merged into ${b.name} and deleted.'),
+            ),
+            for (final x in others)
+              ListTile(
+                dense: true,
+                title: Text(x.name),
+                subtitle: Text(
+                  [
+                    x.system,
+                    x.number,
+                    if (!x.isFact) x.where,
+                  ].where((t) => t.isNotEmpty).join(' · '),
+                ),
+                onTap: () => Navigator.pop(c, x),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (pick != null && context.mounted) {
+    await confirmMergeBuild(context, st, car, b, pick);
+  }
 }

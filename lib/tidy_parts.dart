@@ -51,12 +51,10 @@ final _pieceWords = RegExp(
 bool isUnitLine(BuildItem b, Iterable<BuildItem> all) =>
     b.isPart &&
     (all.any((x) => x.on == b.id) ||
+        // "Clutch assembly" is a piece of the gearbox side, not a unit:
+        // the name must say engine, gearbox or axle (owner 2026-12-15).
         (b.on.isEmpty &&
-            (RegExp(
-                  r'assembly|komple',
-                  caseSensitive: false,
-                ).hasMatch(b.name) ||
-                _unitWords.hasMatch(b.name)) &&
+            _unitWords.hasMatch(b.name) &&
             !_pieceWords.hasMatch(b.name)));
 
 /// What is bolted to each kind of unit, by the piece's own name.
@@ -276,7 +274,97 @@ class DoubleCount {
   final String what; // "Timing cover" or a physical part's id
   final List<BuildItem> lines;
   final bool samePhysical;
-  const DoubleCount(this.what, this.lines, {this.samePhysical = false});
+
+  /// One engine (gearbox, axle) on two lines: offered as a merge.
+  final bool sameUnit;
+  const DoubleCount(
+    this.what,
+    this.lines, {
+    this.samePhysical = false,
+    this.sameUnit = false,
+  });
+}
+
+/// The name of a unit without the words that only say how much of it
+/// there is: "V8 Engine assembly" and "V8 Engine block" are both "v8".
+String _unitCore(String name) => _key(name)
+    .replaceAll(
+      RegExp(
+        r'\b(engine|motor|assembly|assy|complete|komple|block|blok|'
+        r'long|short|bare|unit)\b',
+      ),
+      ' ',
+    )
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();
+
+/// Letters and digits of a number, '?' and spaces dropped.
+String _alnum(String s) => s.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+
+/// Whether two unit lines are likely one engine (gearbox, axle): same
+/// kind, same place, and the same number as far as both are readable
+/// (E0AE D3 ?? and E0AE-D3C), or the same core name.
+bool sameUnit(BuildItem a, BuildItem b) {
+  if (unitSystem(a) != unitSystem(b) || a.place != b.place) return false;
+  final na = _alnum(a.number), nb = _alnum(b.number);
+  if (na.length >= 4 && nb.length >= 4) {
+    final n = na.length < nb.length ? na.length : nb.length;
+    return na.substring(0, n) == nb.substring(0, n);
+  }
+  final ca = _unitCore(a.name), cb = _unitCore(b.name);
+  return ca.isNotEmpty && ca == cb;
+}
+
+/// The line kept when [lines] (one unit recorded twice) are merged: the
+/// one with things on it, then the "assembly", then the fullest record.
+BuildItem keepOf(List<BuildItem> lines, Iterable<BuildItem> all) {
+  int score(BuildItem b) =>
+      linesOn(b.id, all).length * 100 +
+      (RegExp(r'assembly|assy', caseSensitive: false).hasMatch(b.name)
+          ? 50
+          : 0) +
+      b.items.length * 10 +
+      [
+        b.number,
+        b.brand,
+        b.note,
+        b.catRef,
+        b.fittedOn,
+      ].where((x) => x.isNotEmpty).length;
+  return ([...lines]..sort((x, y) => score(y).compareTo(score(x)))).first;
+}
+
+/// The fields [keep] takes when [gone] is merged into it: its own values
+/// stay, empty ones are filled from [gone], two different numbers are
+/// both kept, notes are joined, physical parts are pooled.
+Map<String, dynamic> mergedLine(BuildItem keep, BuildItem gone) {
+  String fill(String k, String g) => k.isNotEmpty ? k : g;
+  final ka = _alnum(keep.number), ga = _alnum(gone.number);
+  final number = gone.number.isEmpty || ka == ga
+      ? keep.number
+      : keep.number.isEmpty
+      ? gone.number
+      : '${keep.number} / ${gone.number}';
+  return {
+    'number': number,
+    'brand': fill(keep.brand, gone.brand),
+    'position': fill(keep.position, gone.position),
+    'fittedOn': fill(keep.fittedOn, gone.fittedOn),
+    'removedOn': fill(keep.removedOn, gone.removedOn),
+    'catRef': fill(keep.catRef, gone.catRef),
+    'photoRefs': [
+      keep.photoRefs,
+      gone.photoRefs,
+    ].where((x) => x.isNotEmpty).join(' '),
+    'note': [
+      keep.note,
+      if (gone.note.isNotEmpty && gone.note != keep.note)
+        '${gone.name}: ${gone.note}',
+    ].where((x) => x.isNotEmpty).join('\n'),
+    'items': {...keep.items, ...gone.items}.toList(),
+    if (keep.confidence == 'Unknown' && gone.confidence != 'Unknown')
+      'confidence': gone.confidence,
+  };
 }
 
 String _key(String s) => s
@@ -298,6 +386,26 @@ List<DoubleCount> doubleCounts(List<BuildItem> lines) {
   for (final g in byName.values) {
     if (g.length > 1 && g.where((b) => b.place == 'Fitted').length > 1) {
       out.add(DoubleCount(g.first.name, g));
+    }
+  }
+  // One engine recorded twice ("V8 Engine assembly" E0AE D3 ?? and "V8
+  // Engine block" E0AE-D3C, owner 2026-12-15): two units of the same
+  // kind, in the same place, whose names or numbers match.
+  final units = [
+    for (final b in lines)
+      if (isUnitLine(b, lines)) b,
+  ];
+  final paired = <String>{};
+  for (final a in units) {
+    if (paired.contains(a.id)) continue;
+    final same = [
+      a,
+      for (final b in units)
+        if (b.id != a.id && !paired.contains(b.id) && sameUnit(a, b)) b,
+    ];
+    if (same.length > 1) {
+      paired.addAll(same.map((b) => b.id));
+      out.add(DoubleCount(a.name, same, sameUnit: true));
     }
   }
   final byItem = <String, List<BuildItem>>{};
