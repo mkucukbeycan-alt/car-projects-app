@@ -56,7 +56,7 @@ class GarageTheme {
     floor: 'assets/garage/floor_dark.jpg',
     floorScale: 1.2,
     floorColor: Color(0xFF2C2B2A),
-    lines: Color(0xFFE2B417),
+    lines: Color(0xFFC9A230),
     light: Color(0xFFFFF0D2),
   );
 }
@@ -416,24 +416,13 @@ class ParkingBay extends StatelessWidget {
         onTap: onTap,
         child: Stack(
           children: [
-            // Overhead light on the bay.
+            // Diffused overhead light: a soft brighter area behind the car.
             Positioned(
               left: 0,
-              width: f * .62,
+              width: f,
               top: 0,
               height: h,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: RadialGradient(
-                    center: const Alignment(0, -.1),
-                    radius: .55,
-                    colors: [
-                      garageTheme.light.withValues(alpha: .1),
-                      garageTheme.light.withValues(alpha: 0),
-                    ],
-                  ),
-                ),
-              ),
+              child: CustomPaint(painter: BayLight(k: k)),
             ),
             // The painted yellow bay lines, drawn to the same measures as
             // the car so they stay aligned on every screen.
@@ -462,9 +451,9 @@ class ParkingBay extends StatelessWidget {
               Positioned(
                 left: f * .06,
                 width: f * .50,
-                top: base - 12 * k,
-                height: 22 * k,
-                child: const SoftShadow(Color(0x99000000)),
+                top: base - 9 * k,
+                height: 17 * k,
+                child: const SoftShadow(Color(0x8C000000)),
               ),
               Positioned(
                 left: f * .05,
@@ -481,7 +470,7 @@ class ParkingBay extends StatelessWidget {
             ),
             if (narrow)
               Padding(
-                padding: EdgeInsets.fromLTRB(10, h * .84, 10, 18),
+                padding: EdgeInsets.fromLTRB(10, h * .84, 10, 6),
                 child: plaque,
               )
             else
@@ -503,6 +492,39 @@ class ParkingBay extends StatelessWidget {
   );
 }
 
+/// The overhead light of one bay in the bay picture's measures: a wide,
+/// faint oval of warm light behind the car slot, fading into the floor.
+class BayLight extends CustomPainter {
+  final double k;
+  const BayLight({required this.k});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final centre = Offset(317 * k, 150 * k);
+    final rx = 380 * k, ry = 150 * k;
+    canvas.save();
+    canvas.translate(centre.dx, centre.dy);
+    canvas.scale(1, ry / rx);
+    canvas.drawCircle(
+      Offset.zero,
+      rx,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            garageTheme.light.withValues(alpha: .14),
+            garageTheme.light.withValues(alpha: .06),
+            garageTheme.light.withValues(alpha: 0),
+          ],
+          stops: const [0, .55, 1],
+        ).createShader(Rect.fromCircle(center: Offset.zero, radius: rx)),
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(BayLight old) => old.k != k;
+}
+
 /// The yellow lines of one bay in the bay picture's measures (1024 × 318,
 /// scaled by [k]): a slightly widening frame round the car slot (5% to 57%
 /// of the width), the back line behind the car at mid-wheel height, the
@@ -517,10 +539,12 @@ class BayLines extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    // Thin, slightly see-through paint: the concrete shows through a
+    // little, like lines painted on a workshop floor.
     final paint = Paint()
-      ..color = garageTheme.lines.withValues(alpha: dashed ? .6 : .92)
+      ..color = garageTheme.lines.withValues(alpha: dashed ? .55 : .8)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 6 * k
+      ..strokeWidth = 5 * k
       ..strokeJoin = StrokeJoin.miter
       ..maskFilter = MaskFilter.blur(BlurStyle.normal, .6 * k);
     Offset o(double x, double y) => Offset(x * k, y * k);

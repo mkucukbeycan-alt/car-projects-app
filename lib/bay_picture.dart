@@ -133,17 +133,28 @@ class _FittedCutOut extends StatelessWidget {
       final h = w / fit.aspect;
       final left = (bw - w) / 2 + fit.dx * bw;
       final bottom = fit.dy * bh;
-      Widget tyre(double at) => Positioned(
-        left: left + at * w - w * .085,
-        width: w * .17,
-        bottom: bottom - h * .05,
-        height: h * .1,
-        child: const SoftShadow(Color(0xF2000000)),
-      );
+      // Where a tyre meets the floor: a wide soft shade and a tight,
+      // nearly black contact patch.
+      List<Widget> tyre(double at) => [
+        Positioned(
+          left: left + at * w - w * .11,
+          width: w * .22,
+          bottom: bottom - h * .06,
+          height: h * .12,
+          child: const SoftShadow(Color(0x99000000)),
+        ),
+        Positioned(
+          left: left + at * w - w * .06,
+          width: w * .12,
+          bottom: bottom - h * .022,
+          height: h * .05,
+          child: const SoftShadow(Color(0xFA000000)),
+        ),
+      ];
       return Stack(
         clipBehavior: Clip.none,
         children: [
-          if (shadows) ...[tyre(fit.front), tyre(fit.rear)],
+          if (shadows) ...[...tyre(fit.front), ...tyre(fit.rear)],
           Positioned(
             left: left,
             width: w,
