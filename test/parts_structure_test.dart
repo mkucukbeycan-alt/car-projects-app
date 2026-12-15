@@ -735,6 +735,10 @@ void main() {
         find.text('Add photos: Toploader 3-speed gearbox'),
         findsOneWidget,
       );
+      expect(find.byTooltip('Bigger photos'), findsOneWidget); // 3 a row
+      await t.tap(find.byKey(const Key('grid-size')));
+      await t.pumpAndSettle();
+      expect(find.byTooltip('More photos'), findsOneWidget); // 2 a row
     });
     testWidgets('tyres: fitted ones on no line can be filed; a wrong fit '
         'goes back to spares when its line is deleted', (t) async {

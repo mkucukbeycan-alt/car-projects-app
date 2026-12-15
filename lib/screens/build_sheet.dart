@@ -125,8 +125,7 @@ Future<List<String>> addPhoto(
 }
 
 const _short = {
-  'Part identification': 'ID',
-  'Part number': 'No.',
+  'Part identification': 'Part ID',
   'Installation proof': 'Fitted',
 };
 
@@ -1446,7 +1445,7 @@ Future<String?> _askRole(BuildContext context) => showDialog<String>(
 
 /// The car's untagged photos. With [tagFor], tapping one files it under
 /// that item instead of opening it.
-class PhotoInbox extends StatelessWidget {
+class PhotoInbox extends StatefulWidget {
   final Car car;
   final String? tagFor;
   final String tagName;
@@ -1458,13 +1457,37 @@ class PhotoInbox extends StatelessWidget {
   });
 
   @override
+  State<PhotoInbox> createState() => _PhotoInboxState();
+}
+
+class _PhotoInboxState extends State<PhotoInbox> {
+  /// Photos per row, 3 or 2; kept while the app runs (owner 2026-12-15:
+  /// four in a row were too small to tell photos apart).
+  static int cols = 3;
+
+  Car get car => widget.car;
+  String? get tagFor => widget.tagFor;
+
+  @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final all = st.photosOf(car.id);
     final list = tagFor == null ? all.where((p) => p.inInbox).toList() : all;
     return Scaffold(
       appBar: AppBar(
-        title: Text(tagFor == null ? 'Photo inbox' : 'Add photos: $tagName'),
+        title: Text(
+          tagFor == null ? 'Photo inbox' : 'Add photos: ${widget.tagName}',
+        ),
+        actions: [
+          IconButton(
+            key: const Key('grid-size'),
+            tooltip: cols == 3 ? 'Bigger photos' : 'More photos',
+            icon: Icon(
+              cols == 3 ? Icons.grid_view_outlined : Icons.apps_outlined,
+            ),
+            onPressed: () => setState(() => cols = cols == 3 ? 2 : 3),
+          ),
+        ],
       ),
       floatingActionButton: tagFor != null
           ? null
@@ -1478,35 +1501,40 @@ class PhotoInbox extends StatelessWidget {
               'No photos waiting. Take quick photos here in the garage and '
               'tag them to parts later.',
             )
-          : GridView.extent(
-              padding: const EdgeInsets.all(12),
-              maxCrossAxisExtent: 130,
-              mainAxisSpacing: 8,
-              crossAxisSpacing: 8,
-              children: [
-                for (final (n, p) in list.indexed)
-                  Stack(
-                    children: [
-                      PhotoTile(
-                        p,
-                        size: 130,
-                        onTap: () {
-                          if (tagFor == null) {
-                            openCarPhotos(context, car, list, index: n);
-                          } else {
-                            _toggle(st, car, p, tagFor!);
-                          }
-                        },
+          : LayoutBuilder(
+              builder: (context, box) {
+                final size = (box.maxWidth - 24 - 8 * (cols - 1)) / cols;
+                return GridView.count(
+                  padding: const EdgeInsets.all(12),
+                  crossAxisCount: cols,
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                  children: [
+                    for (final (n, p) in list.indexed)
+                      Stack(
+                        children: [
+                          PhotoTile(
+                            p,
+                            size: size,
+                            onTap: () {
+                              if (tagFor == null) {
+                                openCarPhotos(context, car, list, index: n);
+                              } else {
+                                _toggle(st, car, p, tagFor!);
+                              }
+                            },
+                          ),
+                          if (tagFor != null && p.items.contains(tagFor))
+                            const Positioned(
+                              right: 4,
+                              top: 4,
+                              child: Icon(Icons.check_circle, color: PL.green),
+                            ),
+                        ],
                       ),
-                      if (tagFor != null && p.items.contains(tagFor))
-                        const Positioned(
-                          right: 4,
-                          top: 4,
-                          child: Icon(Icons.check_circle, color: PL.green),
-                        ),
-                    ],
-                  ),
-              ],
+                  ],
+                );
+              },
             ),
     );
   }
