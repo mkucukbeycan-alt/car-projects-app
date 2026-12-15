@@ -508,6 +508,12 @@ class _ItemPageState extends State<ItemPage> {
             ),
           if (i != null)
             IconButton(
+              tooltip: 'Split into pieces',
+              icon: const Icon(Icons.call_split),
+              onPressed: () => splitItemDialog(context, st, i),
+            ),
+          if (i != null)
+            IconButton(
               tooltip: 'Delete',
               icon: const Icon(Icons.delete_outline),
               onPressed: () async {
@@ -1361,4 +1367,104 @@ class _SpareCopyPageState extends State<SpareCopyPage> {
       ),
     );
   }
+}
+
+/// Splits one part into pieces (owner 2026-12-15: a "Door handle, pair"
+/// made from a purchase, then LH fitted and RH kept). The part keeps its
+/// record as the first piece; the price share is divided.
+Future<void> splitItemDialog(BuildContext context, Store st, Item i) async {
+  final why = whyNotSplit(i);
+  if (why.isNotEmpty) return snack(context, 'Cannot split: $why.');
+  var n = 2;
+  var ctrls = [
+    for (final s in splitNames(i.name, n)) TextEditingController(text: s),
+  ];
+  final names = await showDialog<List<String>>(
+    context: context,
+    builder: (d) => StatefulBuilder(
+      builder: (d, set) {
+        final shares = splitShares(i.unitCost, n);
+        return AlertDialog(
+          title: Text('Split ${i.name}'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Text('Into'),
+                    IconButton(
+                      tooltip: 'Fewer',
+                      icon: const Icon(Icons.remove_circle_outline),
+                      onPressed: n <= 2
+                          ? null
+                          : () => set(() {
+                              n--;
+                              ctrls.removeLast().dispose();
+                            }),
+                    ),
+                    Text('$n pieces'),
+                    IconButton(
+                      tooltip: 'More',
+                      icon: const Icon(Icons.add_circle_outline),
+                      onPressed: n >= 20
+                          ? null
+                          : () => set(() {
+                              n++;
+                              final s = splitNames(i.name, n);
+                              ctrls = [
+                                for (var k = 0; k < n; k++)
+                                  k < ctrls.length
+                                      ? ctrls[k]
+                                      : TextEditingController(text: s[k]),
+                              ];
+                            }),
+                    ),
+                  ],
+                ),
+                for (var k = 0; k < n; k++)
+                  TextField(
+                    controller: ctrls[k],
+                    decoration: InputDecoration(
+                      labelText: 'Piece ${k + 1}',
+                      helperText: shares[k] == null
+                          ? null
+                          : 'share ${amt(shares[k], i.pb)}',
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                Text(
+                  'Piece 1 keeps this record (photos, history, links). The '
+                  'others are new, from the same purchase and in the same '
+                  'place. Totals do not change.',
+                  style: const TextStyle(color: PL.muted, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(d),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () {
+                final v = [for (final c in ctrls) c.text.trim()];
+                if (v.any((x) => x.isEmpty)) return;
+                Navigator.pop(d, v);
+              },
+              child: Text('Split into $n'),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+  for (final c in ctrls) {
+    c.dispose();
+  }
+  if (names == null || !context.mounted) return;
+  final r = await st.splitItem(i, names);
+  if (context.mounted && linkSaved(context, r)) Navigator.pop(context);
 }

@@ -2402,6 +2402,50 @@ class Store extends ChangeNotifier {
     return s;
   }
 
+  /// Splits [i] into pieces named [names] (owner 2026-12-15: "Door handle,
+  /// pair" -> LH + RH): [i] becomes the first piece, the rest are new
+  /// records of the same purchase; the price share is divided, so the
+  /// shares still add up to what [i] carried. One transaction, the
+  /// purchase checked on the server (IV-01).
+  Future<LinkSave> splitItem(Item i, List<String> names) async {
+    final why = whyNotSplit(i);
+    if (why.isNotEmpty || names.length < 2) {
+      return LinkSave.refused(
+        i.id,
+        why.isEmpty ? 'Give at least two names' : 'Cannot split: $why.',
+      );
+    }
+    final rows = splitRows(i, names, date: todayStr());
+    final keys = outgoingLinks('item', '', rows.first).keys.toSet();
+    final r = await _linkResult(
+      '',
+      db.runTransaction((t) async {
+        final p = keys.isEmpty ? const <String>[] : await guardTargets(t, keys);
+        if (p.isNotEmpty) return p;
+        final cur = await t.get(itemsRef.doc(i.id));
+        final now = cur.exists ? Item(i.id, cur.data()!) : null;
+        if (now == null || whyNotSplit(now).isNotEmpty) {
+          return ['${i.name} changed meanwhile'];
+        }
+        t.set(itemsRef.doc(i.id), clean(rows.first));
+        for (final row in rows.skip(1)) {
+          t.set(itemsRef.doc(), clean(row));
+        }
+        return const <String>[];
+      }),
+      'Splitting ${i.name}',
+    );
+    final car = i.costCar.isNotEmpty ? i.costCar : i.carId;
+    if (r.ok && car.isNotEmpty) {
+      logChange(
+        car,
+        'Part: ${i.name} split into ${names.join(', ')}',
+        group: 'Inventory',
+      );
+    }
+    return r;
+  }
+
   /// Marks a purchase as not a physical part (labour, shipping, service),
   /// or clears that. Only this field changes; totals are not affected.
   void setCostInv(String car, String cost, String inv) =>

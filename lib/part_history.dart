@@ -25,6 +25,7 @@ class PartEvent {
   final String e; // the job's part entry key
   final String state; // resulting item state (removed, baseline)
   final String corrects; // reversed: the event it cancels
+  final String note; // split: what it was split from / into
   final int seq; // entry order (position in the stored list)
 
   PartEvent(Map<String, dynamic> m, this.seq)
@@ -36,7 +37,8 @@ class PartEvent {
       job = '${m['job'] ?? ''}',
       e = '${m['e'] ?? ''}',
       state = '${m['state'] ?? ''}',
-      corrects = '${m['corrects'] ?? ''}';
+      corrects = '${m['corrects'] ?? ''}',
+      note = '${m['note'] ?? ''}';
 }
 
 /// A new event as stored. [id] must be unique in the item's history.
@@ -50,6 +52,7 @@ Map<String, dynamic> partEvent({
   String e = '',
   String state = '',
   String corrects = '',
+  String note = '',
 }) => {
   'id': id,
   'act': act,
@@ -60,6 +63,7 @@ Map<String, dynamic> partEvent({
   if (e.isNotEmpty) 'e': e,
   if (state.isNotEmpty) 'state': state,
   if (corrects.isNotEmpty) 'corrects': corrects,
+  if (note.isNotEmpty) 'note': note,
 };
 
 /// The baseline of an item recorded before it had a history: its stored
@@ -187,6 +191,7 @@ String eventLine(
     'fitted' => 'Fitted',
     'removed' => 'Taken off → ${x.state}',
     'state' => 'Set to ${x.state}',
+    'split' => x.note,
     _ => x.act,
   };
   return [what, if (where.isNotEmpty) where].join(' · ');
@@ -221,4 +226,93 @@ List<Map<String, dynamic>> handEvents(
 String fittedOn(Item i) {
   final f = effectiveEvents(i.history).where((x) => x.act == 'fitted');
   return f.isEmpty ? '' : f.last.date;
+}
+
+/// Can [i] be split into pieces? '' when it can, else why not: only a part
+/// in hand (In stock / Ordered) whose price no Work done carries yet.
+String whyNotSplit(Item i) {
+  if (i.state != 'In stock' && i.state != 'Ordered') {
+    return 'it is ${i.state.toLowerCase()}; only a part in stock or ordered '
+        'can be split';
+  }
+  if (i.alloc.isNotEmpty) {
+    return 'its price is already carried by a Work done';
+  }
+  return '';
+}
+
+/// Equal shares of [total] for [n] pieces, rounded to cents; the last
+/// piece takes the remainder so the shares add up exactly (board doc 35).
+List<double?> splitShares(double? total, int n) {
+  if (total == null || n < 1) return List.filled(n < 1 ? 0 : n, null);
+  final each = (total / n * 100).floor() / 100;
+  return [
+    for (var k = 0; k < n - 1; k++) each,
+    ((total - each * (n - 1)) * 100).round() / 100,
+  ];
+}
+
+/// The stored rows when [i] is split into pieces named [names] (2 or more)
+/// on [date]: the first row updates [i] itself (it keeps its id, photos,
+/// links and history); the others are new records with the same purchase,
+/// place and details, each with a "split from" event. Owner 2026-12-15.
+List<Map<String, dynamic>> splitRows(
+  Item i,
+  List<String> names, {
+  required String date,
+}) {
+  final n = names.length;
+  final shares = splitShares(i.unitCost, n);
+  final into = names.join(', ');
+  final stamp = DateTime.now().microsecondsSinceEpoch;
+  Map<String, dynamic> base(int k) => {
+    ...i.toMap(),
+    'name': names[k],
+    'unitCost': shares[k],
+  };
+  return [
+    {
+      ...base(0),
+      'history': [
+        ...i.history,
+        if (i.history.isEmpty) baselineOf(i, today: date),
+        partEvent(
+          id: 's$stamp',
+          act: 'split',
+          date: date,
+          car: i.carId,
+          state: i.state,
+          note: 'Split from ${i.name} into $into',
+        ),
+      ],
+    },
+    for (var k = 1; k < n; k++)
+      {
+        ...base(k),
+        'createdAt': date,
+        'history': [
+          partEvent(
+            id: 's$stamp',
+            act: 'split',
+            date: date,
+            car: i.carId,
+            state: i.state,
+            note: 'Split from ${i.name} into $into',
+          ),
+        ],
+      }..remove('alloc'),
+  ];
+}
+
+/// Suggested names for [n] pieces of [name]: a pair becomes LH and RH
+/// ("Door handle, pair" -> "Door handle LH", "Door handle RH"), anything
+/// else "name #1" ... "#n".
+List<String> splitNames(String name, int n) {
+  final pair = RegExp(
+    r'[,\s]*\(?\b(pair|set of 2|2 ?pcs|x ?2)\b\)?',
+    caseSensitive: false,
+  );
+  final base = name.replaceAll(pair, '').trim();
+  if (n == 2 && pair.hasMatch(name)) return ['$base LH', '$base RH'];
+  return [for (var k = 1; k <= n; k++) '$base #$k'];
 }
