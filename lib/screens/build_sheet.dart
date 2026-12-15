@@ -11,7 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import '../build.dart';
 import '../photo_meta.dart';
 import '../format.dart';
-import '../inventory.dart' show groupItems;
+import '../inventory.dart' show groupItems, groupName;
 import '../models.dart';
 import '../net_photo.dart';
 import '../photos.dart';
@@ -1252,7 +1252,7 @@ List<Widget> _fitted(BuildContext context, Store st, Car car, String id) {
                   SimpleDialogOption(
                     onPressed: () => Navigator.pop(d, g.first),
                     child: Text(
-                      '${g.first.name}'
+                      '${groupName(g)}'
                       '${g.length > 1 ? ' × ${g.length}' : ''}'
                       '${g.first.partNo.isEmpty ? '' : ' · ${g.first.partNo}'} · '
                       '${st.car(g.first.carId)?.title ?? 'Workshop'}',

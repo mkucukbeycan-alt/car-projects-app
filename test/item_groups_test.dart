@@ -9,6 +9,8 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'parts_first_test.dart' show loadFonts, shots;
+
 Future<void> settleDown() async {
   for (var i = 0; i < 5; i++) {
     await Future<void>.delayed(Duration.zero);
@@ -86,5 +88,106 @@ void main() {
         d.data()['state'],
     ];
     expect(states.where((s) => s == 'Scrapped'), hasLength(1));
+  });
+
+  // v0.31.1 (owner 2026-12-15): Make parts names pieces "<name> #n"; the
+  // number must not split a group, and numbers sort by value.
+  test('the "#n" of Make parts does not split a group', () {
+    expect(
+      pieceBase('Door panel clips (Mustang II) #40'),
+      'Door panel clips (Mustang II)',
+    );
+    expect(pieceBase('Bulb H4'), 'Bulb H4');
+    final items = [
+      for (final n in [40, 5, 49, 50, 1])
+        Item('c$n', {...clip(), 'name': 'Door clip #$n'}),
+      Item('o', {...clip(), 'name': 'Door clip #2', 'cost': 'c2'}),
+    ];
+    final g = groupItems(items);
+    expect(g.map((x) => x.length), [5, 1]);
+    expect(groupName(g.first), 'Door clip');
+    expect(groupName(g.last), 'Door clip #2');
+    expect(g.first.map((i) => i.name), [
+      'Door clip #1',
+      'Door clip #5',
+      'Door clip #40',
+      'Door clip #49',
+      'Door clip #50',
+    ]);
+    final names = ['x #49', 'x #5', 'x #50', 'X #10']..sort(naturalCompare);
+    expect(names, ['x #5', 'X #10', 'x #49', 'x #50']);
+  });
+
+  testWidgets('car Spares: 50 numbered clips are one line, opened in order', (
+    t,
+  ) async {
+    if (shots) await t.runAsync(loadFonts);
+    t.view.physicalSize = const Size(1236, 2700);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    final db = FakeFirebaseFirestore();
+    late Store st;
+    late Car car;
+    await t.runAsync(() async {
+      await db.doc('users/u/garage/m').set({'name': 'Mustang II', 'ord': 1});
+      for (var n = 1; n <= 50; n++) {
+        await db.doc('users/u/inventory/d$n').set({
+          'name': 'Door panel clips (Mustang II) #$n',
+          // 2 fitted to the car, 1 scrapped: not counted as spares.
+          'state': n == 7 || n == 8
+              ? 'Fitted'
+              : (n == 9 ? 'Scrapped' : 'In stock'),
+          if (n == 7 || n == 8) 'carId': 'm',
+          'costCar': 'm',
+          'cost': 'p1',
+          'src': 'purchase',
+        });
+      }
+      st = Store('u', db: db)
+        ..syncWait = const Duration(milliseconds: 300)
+        ..serverGet = (q) => q.get();
+      st.start();
+      await settleDown();
+      car = st.cars.firstWhere((c) => c.id == 'm');
+    });
+    await t.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: StoreScope(
+          store: st,
+          child: Scaffold(body: CarPartsView(car: car)),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('On the car (2)'), findsOneWidget);
+    await t.tap(find.text('Spares (47)'));
+    await t.pumpAndSettle();
+    expect(find.text('Door panel clips (Mustang II) × 47'), findsOneWidget);
+    expect(find.text('Door panel clips (Mustang II) #40'), findsNothing);
+    if (shots) {
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('shots/spares/1-spares-grouped.png'),
+      );
+    }
+    await t.tap(find.text('Door panel clips (Mustang II) × 47'));
+    await t.pumpAndSettle();
+    expect(find.text('47 in stock · 2 fitted · 1 scrapped'), findsOneWidget);
+    if (shots) {
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('shots/spares/2-group-opened.png'),
+      );
+    }
+    final shown = [
+      for (final w in t.widgetList<Text>(find.textContaining('#')))
+        w.data ?? '',
+    ];
+    expect(shown.take(3), [
+      'Door panel clips (Mustang II) #1',
+      'Door panel clips (Mustang II) #2',
+      'Door panel clips (Mustang II) #3',
+    ]);
   });
 }

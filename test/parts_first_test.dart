@@ -127,7 +127,11 @@ void main() {
     await t.enterText(find.byType(TextField).last, 'strut');
     await t.pumpAndSettle();
     await shot(t, '1-fitted-search');
-    await t.tap(find.text('Porsche Strut Mount Kit #1'));
+    // The two kits of one purchase are one line (v0.31.1); #1 is taken.
+    await t.tap(find.text('Porsche Strut Mount Kit × 2'));
+    await t.pumpAndSettle();
+    expect(find.text('How many of 2?'), findsOneWidget);
+    await t.tap(find.text('1'));
     await t.pumpAndSettle();
     // Optional location, guessed from the name.
     expect(find.text('Where is Porsche Strut Mount Kit #1?'), findsOneWidget);
