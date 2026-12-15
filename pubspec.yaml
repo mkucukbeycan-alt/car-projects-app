@@ -2,7 +2,7 @@ name: carprojects
 description: "Car projects: restoration and running costs"
 publish_to: 'none'
 
-version: 0.36.4+90
+version: 0.36.5+91
 
 environment:
   sdk: ^3.14.0
