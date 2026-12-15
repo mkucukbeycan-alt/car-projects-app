@@ -150,13 +150,12 @@ class PartRecordPage extends StatelessWidget {
             ? Container(
                 color: PL.surface,
                 child: InkWell(
-                  onTap: () => addPhoto(
+                  onTap: () => addPartPhoto(
                     context,
                     st,
                     car,
-                    items: [b.id],
+                    b,
                     role: 'Part identification',
-                    system: b.system,
                   ),
                   child: const Column(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -389,14 +388,8 @@ class PartRecordPage extends StatelessWidget {
       floatingActionButton: FloatingActionButton.extended(
         icon: const Icon(Icons.add_a_photo_outlined),
         label: const Text('Add photo'),
-        onPressed: () => addPhoto(
-          context,
-          st,
-          car,
-          items: [b.id],
-          role: 'Installation proof',
-          system: b.system,
-        ),
+        onPressed: () =>
+            addPartPhoto(context, st, car, b, role: 'Installation proof'),
       ),
       body: ListenableBuilder(
         listenable: st,
@@ -646,4 +639,63 @@ Future<void> pickMergeInto(
   if (pick != null && context.mounted) {
     await confirmMergeBuild(context, st, car, b, pick);
   }
+}
+
+/// Adds a photo to part line [b]: a new one from the camera or the phone,
+/// or one already in the app (the photo inbox), as the editor offers
+/// (owner 2026-12-15).
+Future<void> addPartPhoto(
+  BuildContext context,
+  Store st,
+  Car car,
+  BuildItem b, {
+  required String role,
+}) async {
+  final pick = await showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    builder: (c) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.photo_camera_outlined),
+            title: const Text('Take a photo'),
+            onTap: () => Navigator.pop(c, 'camera'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.photo_library_outlined),
+            title: const Text('Choose from phone gallery'),
+            onTap: () => Navigator.pop(c, 'gallery'),
+          ),
+          ListTile(
+            key: const Key('from-inbox'),
+            leading: const Icon(Icons.inbox_outlined),
+            title: const Text('Choose from photos in the app'),
+            subtitle: const Text('Photo inbox and car photos'),
+            onTap: () => Navigator.pop(c, 'inbox'),
+          ),
+          const SizedBox(height: 12),
+        ],
+      ),
+    ),
+  );
+  if (pick == null || !context.mounted) return;
+  if (pick == 'inbox') {
+    await openPage(
+      context,
+      PhotoInbox(car: car, tagFor: b.id, tagName: b.name),
+    );
+    return;
+  }
+  await addPhoto(
+    context,
+    st,
+    car,
+    items: [b.id],
+    role: role,
+    system: b.system,
+    camera: pick == 'camera',
+    many: pick == 'gallery',
+  );
 }
