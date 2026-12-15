@@ -42,7 +42,15 @@ final _unitWords = RegExp(
 final _pieceWords = RegExp(
   r'mount|cover|gasket|seal|\boil\b|bracket|hose|belt|filter|pulley|'
   r'sensor|bolt|identification|marking|number|stamp|bay|wiring|harness|'
-  r'shield|cable|switch|gauge|light|lamp',
+  r'shield|cable|switch|gauge|light|lamp|starter|wiper|window|blower|'
+  r'heater|\bfan\b|seat|relay|solenoid|pump',
+  caseSensitive: false,
+);
+
+/// Parts that sit on the body, not on the engine, whatever their name
+/// says (a Ford starter relay is on the inner fender, owner 2026-12-15).
+final _offUnit = RegExp(
+  r'relay|solenoid|fuse|regulator|\bswitch|horn|battery|wiring|harness',
   caseSensitive: false,
 );
 
@@ -62,7 +70,8 @@ final _boltOn = <String, RegExp>{
   'Engine': RegExp(
     r'timing|intake|manifold|carb|distributor|water pump|oil pump|oil pan|'
     r'\bsump\b|valve cover|rocker|cylinder head|\bheads?\b|alternator|'
-    r'starter|fuel pump|thermostat|pulley|harmonic|balancer|crank|'
+    r'starter motor|^starter$|fuel pump|thermostat|pulley|harmonic|balancer|'
+    r'crank|'
     r'cam ?shaft|piston|header|oil filter|dipstick|\bblock\b|spark plug|'
     r'plug lead|plug wire|ignition coil|air cleaner|\bpcv\b|\begr\b|choke|'
     r'throttle body|fan\b|flywheel|flexplate|engine mount|'
@@ -122,7 +131,8 @@ BuildItem? unitFor(BuildItem b, List<BuildItem> units) {
 }
 
 bool _fits(BuildItem b, BuildItem u) =>
-    _boltOn[unitSystem(u)]?.hasMatch(b.name) ?? false;
+    !_offUnit.hasMatch(b.name) &&
+    (_boltOn[unitSystem(u)]?.hasMatch(b.name) ?? false);
 
 /// What one proposed move does to one line.
 enum TidyKind { fact, onUnit, refile }
@@ -306,6 +316,13 @@ String _alnum(String s) => s.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
 /// (E0AE D3 ?? and E0AE-D3C), or the same core name.
 bool sameUnit(BuildItem a, BuildItem b) {
   if (unitSystem(a) != unitSystem(b) || a.place != b.place) return false;
+  // A car has one engine and one gearbox: two fitted are one recorded
+  // twice ("Gearbox assembly" and "Transmission casing", owner
+  // 2026-12-15). Not the driveline: an axle and its differential are two.
+  if (a.place == 'Fitted' &&
+      (unitSystem(a) == 'Engine' || unitSystem(a) == 'Transmission')) {
+    return true;
+  }
   final na = _alnum(a.number), nb = _alnum(b.number);
   if (na.length >= 4 && nb.length >= 4) {
     final n = na.length < nb.length ? na.length : nb.length;
@@ -379,12 +396,14 @@ List<DoubleCount> doubleCounts(List<BuildItem> lines) {
   for (final b in lines) {
     if (!b.isPart) continue;
     // Left and right, or front and rear, are two parts, not one twice.
-    final k =
-        '${b.system}|${_key(b.name)}|${_key(b.position)}|${_key(b.number)}';
+    // The number is left out: one relay may be recorded once by its Ford
+    // number and once by a maker's (owner 2026-12-15: 7311 and
+    // B6AZ-11450-A). Two in the same place are flagged, never changed.
+    final k = '${b.system}|${_key(b.name)}|${_key(b.position)}|${b.where}';
     byName.putIfAbsent(k, () => []).add(b);
   }
   for (final g in byName.values) {
-    if (g.length > 1 && g.where((b) => b.place == 'Fitted').length > 1) {
+    if (g.length > 1 && !g.any((b) => isUnitLine(b, lines))) {
       out.add(DoubleCount(g.first.name, g));
     }
   }

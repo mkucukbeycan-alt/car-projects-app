@@ -8,6 +8,7 @@
 // test/parts_structure_test.dart --update-goldens.
 
 import 'package:carprojects/models.dart';
+import 'package:carprojects/screens/build_sheet.dart' show BuildItemPage;
 import 'package:carprojects/screens/parts_map.dart';
 import 'package:carprojects/screens/part_record.dart';
 import 'package:carprojects/screens/search.dart';
@@ -304,6 +305,39 @@ void main() {
     });
   });
 
+  test('starter motor is no unit; relays stay off the engine', () async {
+    final (db, st) = await mustangList();
+    final b = carDoc(db, 'm').collection('build');
+    for (final (id, m) in <(String, Map<String, dynamic>)>[
+      ('sm', {'name': 'Starter motor', 'system': 'Electrical'}),
+      ('plugs', {'name': 'Spark plugs', 'number': '2238'}),
+      ('r1', {'name': 'Starter relay', 'number': '7311'}),
+      ('r2', {'name': 'Starter relay', 'number': 'B6AZ-11450-A'}),
+    ]) {
+      await b.doc(id).set({'place': 'Fitted', 'system': 'Electrical', ...m});
+    }
+    await settleDown();
+    final lines = st.buildOf('m');
+    expect(isUnitLine(lines.firstWhere((x) => x.id == 'sm'), lines), isFalse);
+    final p = {for (final x in tidyProposals(lines)) x.line.id: x};
+    expect(p['plugs']!.unit!.id, 'v6');
+    expect(p['sm']!.unit!.id, 'v6'); // the starter bolts to the engine
+    expect(p.containsKey('r1'), isFalse);
+    expect(p.containsKey('r2'), isFalse);
+    final d = doubleCounts(lines).where((d) => d.what == 'Starter relay');
+    // One fitted gearbox per car: a second fitted gearbox line is flagged.
+    await b.doc('case').set({
+      'name': 'Transmission casing',
+      'number': 'RF-D5ZR-7006-BA',
+      'place': 'Fitted',
+      'system': 'Transmission',
+    });
+    await settleDown();
+    final g = doubleCounts(st.buildOf('m')).where((d) => d.sameUnit);
+    expect(g.single.lines.map((x) => x.id).toSet(), {'gb', 'case'});
+    expect(d.single.lines.map((x) => x.id).toSet(), {'r1', 'r2'});
+  });
+
   group('one engine on two lines (V8 assembly and block)', () {
     test('flagged as one unit twice; its pieces wait for the merge', () async {
       final (_, st) = await withV8();
@@ -436,17 +470,32 @@ void main() {
         await settleDown();
       });
       await t.pumpAndSettle();
+      // The V6's parts are hidden under it until opened.
+      expect(find.text('Timing cover'), findsNothing);
+      expect(find.textContaining('5 on it'), findsOneWidget);
+      await shot(t, '4a-parts-map-closed');
+      await t.tap(find.byKey(const ValueKey('open-v6')));
+      await t.pumpAndSettle();
       expect(find.text('Timing cover'), findsOneWidget);
       // The V6's numbers are shown on it, as facts.
       expect(find.text('Engine identification'), findsOneWidget);
       expect(find.text('Previous exterior colour'), findsNothing);
       await shot(t, '4-parts-map-engine');
+      // Each line has its own pencil.
+      await t.tap(find.byKey(const ValueKey('edit-tc')));
+      await t.pumpAndSettle();
+      expect(find.text('Timing cover'), findsWidgets);
+      expect(find.text('Casting / part numbers'), findsOneWidget);
+      await t.pageBack();
+      await t.pumpAndSettle();
       await t.scrollUntilVisible(
         find.text('Transmission'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
       await tapIn(t, find.text('Transmission'));
+      await t.pumpAndSettle();
+      await tapIn(t, find.byKey(const ValueKey('open-gb')));
       await t.pumpAndSettle();
       await t.scrollUntilVisible(
         find.text('Clutch kit'),
@@ -456,6 +505,23 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('Clutch kit'), findsOneWidget);
       await shot(t, '5-parts-map-transmission');
+      // Add a part straight onto the gearbox: it opens filled in.
+      await tapIn(t, find.byKey(const ValueKey('add-on-gb')));
+      await t.pumpAndSettle();
+      expect(find.text('New part'), findsOneWidget);
+      await t.enterText(find.byType(TextField).first, 'Speedometer gear');
+      await t.pumpAndSettle();
+      await t.scrollUntilVisible(
+        find.text('Save'),
+        400,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.pumpAndSettle();
+      await t.tap(find.text('Save'));
+      await settle(t);
+      final g = st.buildOf('m').firstWhere((b) => b.name == 'Speedometer gear');
+      expect(g.on, 'gb');
+      expect(g.system, 'Transmission');
     });
 
     testWidgets('V6 page: parts on it and facts about it', (t) async {
@@ -508,6 +574,72 @@ void main() {
       await t.tap(find.text('Merge').last);
       await settle(t);
       expect(st.buildOf('m').any((b) => b.id == 'v8b'), isFalse);
+    });
+
+    testWidgets('fit a part I have: search, best match first', (t) async {
+      late Store st;
+      st = await open(t, (s) {
+        st = s;
+        return BuildItemPage(
+          car: mustang(s),
+          item: s.buildOf('m').firstWhere((b) => b.id == 'tc'),
+        );
+      });
+      await t.runAsync(() async {
+        final db = st.db as FakeFirebaseFirestore;
+        for (final (id, m) in <(String, Map<String, dynamic>)>[
+          ('w1', {'name': 'Wiper blade', 'brand': 'Bosch'}),
+          (
+            'tcn',
+            {
+              'name': 'Timing cover',
+              'partNo': 'D4OE-6069-AA',
+              'brand': 'Ford',
+              'location': 'Shelf B',
+            },
+          ),
+          ('gk', {'name': 'Timing cover gasket', 'brand': 'Fel-Pro'}),
+          ('al', {'name': 'Alternator bracket'}),
+        ]) {
+          await col(db, 'inventory').doc(id).set({
+            'state': 'In stock',
+            'carId': 'm',
+            'createdAt': '2026-12-01',
+            ...m,
+          });
+        }
+        await settleDown();
+      });
+      await t.pumpAndSettle();
+      final fit = find.text('Fit a part I have…');
+      await t.scrollUntilVisible(
+        fit,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.tap(fit);
+      await t.pumpAndSettle();
+      expect(find.text('Which part goes on Timing cover?'), findsOneWidget);
+      final tiles = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(ListTile),
+      );
+      expect(
+        (t.widget<ListTile>(tiles.first).title as Text).data,
+        'Timing cover',
+      );
+      expect(find.textContaining('D4OE-6069-AA · Ford'), findsOneWidget);
+      await shot(t, '10-fit-a-part');
+      await t.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        ),
+        'bosch',
+      );
+      await t.pumpAndSettle();
+      expect(tiles, findsOneWidget);
+      expect(find.text('Wiper blade'), findsOneWidget);
     });
   });
 }

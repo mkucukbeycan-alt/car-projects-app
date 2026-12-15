@@ -142,10 +142,10 @@ List<Hit> _search(Store st, String q) {
             b.isFact
                 ? Icons.info_outline
                 : isUnitLine(b, lines)
-                ? Icons.settings
+                ? systemIcons[unitSystem(b)] ?? Icons.settings
                 : unit != null
                 ? Icons.subdirectory_arrow_right
-                : Icons.build_outlined,
+                : systemIcons[b.system] ?? Icons.build_outlined,
             b.name,
             [
               c.title,
