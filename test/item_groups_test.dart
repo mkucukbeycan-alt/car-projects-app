@@ -26,15 +26,17 @@ Map<String, dynamic> clip([String state = 'In stock']) => {
 };
 
 void main() {
-  test('groups by purchase, name, part number and brand', () {
+  test('groups by name, part number and brand, across purchases', () {
     final items = [
       for (var n = 0; n < 9; n++) Item('a$n', clip()),
       Item('b', {...clip(), 'name': 'trim clip '}), // same, other spelling
       Item('c', {...clip(), 'partNo': 'other'}),
+      // Same part bought again later: still the same line (v0.31.2).
       Item('d', {...clip(), 'cost': 'c2'}),
+      Item('e', {...clip(), 'brand': 'Febi'}),
     ];
     final g = groupItems(items);
-    expect(g.map((x) => x.length), [10, 1, 1]);
+    expect(g.map((x) => x.length), [11, 1, 1]);
     expect(
       groupCounts([...g.first.take(9), Item('f', clip('Fitted'))]),
       '9 in stock · 1 fitted',
@@ -101,7 +103,7 @@ void main() {
     final items = [
       for (final n in [40, 5, 49, 50, 1])
         Item('c$n', {...clip(), 'name': 'Door clip #$n'}),
-      Item('o', {...clip(), 'name': 'Door clip #2', 'cost': 'c2'}),
+      Item('o', {...clip(), 'name': 'Door clip #2', 'partNo': 'X'}),
     ];
     final g = groupItems(items);
     expect(g.map((x) => x.length), [5, 1]);
@@ -189,5 +191,47 @@ void main() {
       'Door panel clips (Mustang II) #2',
       'Door panel clips (Mustang II) #3',
     ]);
+  });
+
+  testWidgets('same part bought twice is one line "from 2 purchases"', (
+    t,
+  ) async {
+    final db = FakeFirebaseFirestore();
+    late Store st;
+    late Car car;
+    await t.runAsync(() async {
+      await db.doc('users/u/garage/m').set({'name': 'Mustang II', 'ord': 1});
+      for (final (id, cost) in [('a', 'p1'), ('b', 'p2')]) {
+        await db.doc('users/u/inventory/$id').set({
+          'name': 'Spark Plug Wire Dividers (M-12297-B4)',
+          'state': 'In stock',
+          'carId': 'm',
+          'costCar': 'm',
+          'cost': cost,
+        });
+      }
+      st = Store('u', db: db)
+        ..syncWait = const Duration(milliseconds: 300)
+        ..serverGet = (q) => q.get();
+      st.start();
+      await settleDown();
+      car = st.cars.firstWhere((c) => c.id == 'm');
+    });
+    await t.pumpWidget(
+      MaterialApp(
+        home: StoreScope(
+          store: st,
+          child: Scaffold(body: CarPartsView(car: car)),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.text('Spares (2)'));
+    await t.pumpAndSettle();
+    expect(
+      find.text('Spark Plug Wire Dividers (M-12297-B4) × 2'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('from 2 purchases'), findsOneWidget);
   });
 }
