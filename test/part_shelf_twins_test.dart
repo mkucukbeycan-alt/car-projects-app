@@ -94,4 +94,46 @@ void main() {
     expect(st.item('part'), isNotNull);
     expect(find.text('Nothing recorded twice.'), findsOneWidget);
   });
+
+  testWidgets("the car's Parts & spares shows the pair on every tab", (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(1236, 3600);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    late Store st;
+    await t.runAsync(() async {
+      final (db, s) = await garage();
+      st = s;
+      await col(db, 'inventory').doc('part').set({
+        'name': tool,
+        'state': 'In stock',
+        'carId': 'p',
+        'costCar': 'p',
+        'cost': 'buy',
+      });
+      await col(db, 'shelf').doc('tool').set({
+        'name': tool,
+        'kind': 'Tool',
+        'costCar': 'p',
+        'cost': 'buy',
+      });
+      await settleDown();
+    });
+    final car = st.cars.firstWhere((c) => c.id == 'p');
+    await t.pumpWidget(
+      MaterialApp(
+        builder: (c, child) => StoreScope(store: st, child: child!),
+        home: Scaffold(body: CarPartsView(car: car)),
+      ),
+    );
+    await t.pumpAndSettle();
+    final card = find.textContaining(
+      'Recorded twice: as a part and on the shelf',
+    );
+    expect(card, findsOneWidget);
+    await t.tap(find.textContaining('Shelf ('));
+    await t.pumpAndSettle();
+    expect(card, findsOneWidget);
+  });
 }

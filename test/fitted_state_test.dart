@@ -21,6 +21,7 @@ Future<Store> open(WidgetTester t, Map<String, dynamic> tyre) async {
       'unit': 'Wheels and tyres',
       'name': 'Front tyres',
       'place': 'Fitted',
+      'fittedOn': '2025-05-10',
       'items': ['tyre'],
     });
     await col(db, 'inventory').doc('tyre').set(tyre);
@@ -171,5 +172,40 @@ void main() {
     ]);
     expect(currentState(h).state?.state, 'Fitted');
     expect(fittedOn(Item('b', {...i.toMap(), 'history': h})), '2026-09-12');
+  });
+
+  testWidgets('windshield fitted before history: date from its position, '
+      'set it; no "Parts on it"', (t) async {
+    t.view.physicalSize = const Size(1236, 3600);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    final st = await open(t, {
+      'name': 'Ön Cam -Sekurit OEM',
+      'state': 'Fitted',
+      'carId': 'm',
+      'slot': 'ftyres',
+    });
+    expect(find.textContaining('fitted 10.05.2025'), findsOneWidget);
+    expect(find.text('PARTS ON IT'), findsNothing);
+    await t.scrollUntilVisible(
+      find.textContaining('Change fitted date'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('Change fitted date'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Year only…'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).last, '2024');
+    await t.tap(find.text('OK').last);
+    await t.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await settleDown();
+    });
+    await t.pumpAndSettle();
+    expect(fittedOn(st.item('tyre')!), '2024');
+    expect(currentState(st.item('tyre')!.history).state?.state, 'Fitted');
+    await t.pump(const Duration(seconds: 2));
   });
 }

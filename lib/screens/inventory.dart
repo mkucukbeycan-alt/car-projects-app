@@ -210,8 +210,28 @@ class _CarPartsViewState extends State<CarPartsView> {
       'Spares (${spare.length})',
       'Shelf ($shelf)',
     ];
+    // Recorded both as a part and on the shelf, for this car: shown on
+    // every tab (owner 2026-12-15 could not find it in Garage › Parts).
+    final twins = [
+      for (final (i, x) in partShelfTwins(st.items, st.shelf))
+        if (i.carId == car.id || i.costCar == car.id || x.costCar == car.id)
+          (i, x),
+    ];
     return Column(
       children: [
+        if (twins.isNotEmpty)
+          Card(
+            margin: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+            child: ListTile(
+              leading: const Icon(Icons.copy_all, color: PL.orange),
+              title: Text(
+                'Recorded twice: as a part and on the shelf '
+                '(${twins.length})',
+              ),
+              subtitle: const Text('Tap to keep one of each pair'),
+              onTap: () => openPage(context, const PartShelfTwinsPage()),
+            ),
+          ),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
@@ -704,7 +724,8 @@ class _ItemPageState extends State<ItemPage> {
                             'not a spare, not on the car',
                       null => '',
                     },
-                    if (fittedOn(i).isNotEmpty) 'fitted ${fmtD(fittedOn(i))}',
+                    if (fitDateOf(st, i).isNotEmpty)
+                      'fitted ${fmtD(fitDateOf(st, i))}',
                   ].where((s) => s.isNotEmpty).join(' · '),
                 ),
                 trailing: TextButton(
@@ -738,7 +759,8 @@ class _ItemPageState extends State<ItemPage> {
                   [
                     if (locText(st.locOfItem(i)) case final l when l.isNotEmpty)
                       l,
-                    if (fittedOn(i).isNotEmpty) 'fitted ${fmtD(fittedOn(i))}',
+                    if (fitDateOf(st, i).isNotEmpty)
+                      'fitted ${fmtD(fitDateOf(st, i))}',
                   ].join(' · '),
                 ),
                 trailing: TextButton(
@@ -820,15 +842,15 @@ class _ItemPageState extends State<ItemPage> {
                     ),
                 ],
               ),
-            if (i.fitted && lastFitId(i).isNotEmpty)
+            if (i.fitted)
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(
                   icon: const Icon(Icons.edit_calendar_outlined),
                   label: Text(
-                    fittedOn(i).isEmpty
+                    fitDateOf(st, i).isEmpty
                         ? 'Fitted date not known: set it…'
-                        : 'Change fitted date (${fmtD(fittedOn(i))})…',
+                        : 'Change fitted date (${fmtD(fitDateOf(st, i))})…',
                   ),
                   onPressed: () async {
                     final w = await askWhen(
@@ -836,10 +858,15 @@ class _ItemPageState extends State<ItemPage> {
                       st,
                       i,
                       'When was it fitted?',
-                      current: fittedOn(i),
+                      current: fitDateOf(st, i),
                     );
                     if (w == null || !context.mounted) return;
-                    await st.redatePartEvent(i, lastFitId(i), w);
+                    if (lastFitId(i).isNotEmpty) {
+                      await st.redatePartEvent(i, lastFitId(i), w);
+                    } else {
+                      // Fitted before part history existed: record it now.
+                      await st.recordFitDate(i, w);
+                    }
                   },
                 ),
               ),
@@ -920,6 +947,8 @@ class _ItemPageState extends State<ItemPage> {
 List<Widget> _partsOnIt(BuildContext context, Store st, Item a) {
   final on = partsOn(a.id, st.items)
     ..sort((x, y) => naturalCompare(x.name, y.name));
+  // Only engines, gearboxes, axles… or what already has parts on it.
+  if (on.isEmpty && !looksLikeAssembly(a.name)) return const [];
   return [
     SectionTitle(on.isEmpty ? 'Parts on it' : 'Parts on it (${on.length})'),
     if (on.isNotEmpty)
@@ -2078,4 +2107,26 @@ Future<String?> askWhen(
         ? null
         : ('The purchase date (${fmtD(buy.tarih)})', () async => buy.tarih),
   );
+}
+
+/// When [i] was fitted, as far as it is known (owner 2026-12-15: the
+/// windshield showed no date): its fitting event, else the Work done that
+/// fitted it, else its build sheet position's installed date.
+String fitDateOf(Store st, Item i) {
+  final f = fittedOn(i);
+  if (f.isNotEmpty) return f;
+  for (final j in st.jobsOf(i.carId)) {
+    if (j.parts.any((p) => p.item == i.id && p.act == 'fitted')) {
+      return j.tarih;
+    }
+  }
+  if (i.slot.isNotEmpty) {
+    return st
+            .buildOf(i.carId)
+            .where((b) => b.id == i.slot)
+            .firstOrNull
+            ?.fittedOn ??
+        '';
+  }
+  return '';
 }
