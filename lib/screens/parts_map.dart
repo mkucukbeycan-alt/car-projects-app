@@ -407,6 +407,14 @@ Widget _line(
 }) {
   final st = StoreScope.of(context);
   final physical = b.items.where((id) => st.item(id) != null).length;
+  // A piece "Fitted" on an engine that is off the car is fitted to the
+  // engine, not to the car (owner 2026-12-15: V8 oil filter).
+  final host = b.on.isEmpty
+      ? null
+      : st.buildOf(car.id).where((x) => x.id == b.on).firstOrNull;
+  final where = host != null && b.place == 'Fitted' && host.place != 'Fitted'
+      ? 'Fitted on ${host.name}'
+      : b.where;
   return ListTile(
     dense: true,
     contentPadding: EdgeInsets.only(left: 16.0 + depth * 24, right: 12),
@@ -431,7 +439,7 @@ Widget _line(
     subtitle: Text(
       [
         if (b.number.isNotEmpty) b.number,
-        if (b.isFact) 'fact' else b.where,
+        if (b.isFact) 'fact' else where,
         if (physical > 0) '$physical physical part${physical == 1 ? '' : 's'}',
         if (onIt > 0) '$onIt on it',
         if (doubled) 'counted twice?',

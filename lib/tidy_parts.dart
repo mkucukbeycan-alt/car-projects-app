@@ -399,7 +399,10 @@ List<DoubleCount> doubleCounts(List<BuildItem> lines) {
     // The number is left out: one relay may be recorded once by its Ford
     // number and once by a maker's (owner 2026-12-15: 7311 and
     // B6AZ-11450-A). Two in the same place are flagged, never changed.
-    final k = '${b.system}|${_key(b.name)}|${_key(b.position)}|${b.where}';
+    // A part on another engine or gearbox is another part (owner
+    // 2026-12-15: an oil filter on the V6 and one on the V8).
+    final k =
+        '${b.system}|${_key(b.name)}|${_key(b.position)}|${b.where}|${b.on}';
     byName.putIfAbsent(k, () => []).add(b);
   }
   for (final g in byName.values) {

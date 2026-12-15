@@ -348,6 +348,30 @@ void main() {
     );
   });
 
+  test('an oil filter on the V6 and one on the V8 are two parts', () async {
+    final (db, st) = await withV8();
+    final b = carDoc(db, 'm').collection('build');
+    await b.doc('of6').set({
+      'name': 'Oil filter',
+      'number': 'HM8A',
+      'system': 'Engine',
+      'place': 'Fitted',
+      'on': 'v6',
+    });
+    await b.doc('of8').set({
+      'name': 'Oil filter',
+      'number': 'HM8A',
+      'system': 'Engine',
+      'place': 'Fitted',
+      'on': 'v8a',
+    });
+    await settleDown();
+    expect(
+      doubleCounts(st.buildOf('m')).where((d) => d.what == 'Oil filter'),
+      isEmpty,
+    );
+  });
+
   group('one engine on two lines (V8 assembly and block)', () {
     test('flagged as one unit twice; its pieces wait for the merge', () async {
       final (_, st) = await withV8();
