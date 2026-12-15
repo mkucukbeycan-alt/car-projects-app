@@ -647,6 +647,21 @@ class _ItemPageState extends State<ItemPage> {
                 final kept = await st.deleteItemChecked(i);
                 if (!context.mounted) return;
                 if (kept.isNotEmpty) {
+                  if (i.fitted &&
+                      await confirm(
+                        context,
+                        'Not deleted: ${i.name} is fitted',
+                        'Was it fitted by mistake? Put it back in the spares '
+                            'instead. Its fitting is cancelled in its '
+                            'history. To delete it after that, tap the bin '
+                            'again.',
+                        ok: 'Back to spares',
+                      )) {
+                    await st.undoFit(i);
+                    if (context.mounted) Navigator.pop(context);
+                    return;
+                  }
+                  if (!context.mounted) return;
                   return snack(context, 'Kept: ${kept.join('; ')}.');
                 }
                 Navigator.pop(context);
@@ -1404,17 +1419,22 @@ Future<Item?> pickStockFor(
   BuildContext context,
   Store st,
   Car car,
-  BuildItem pos,
-) {
+  BuildItem pos, {
+  bool fittedToo = false,
+}) {
   final stock = [
     for (final i in st.items)
       if (i.inStock && (i.carId.isEmpty || i.carId == car.id)) i,
   ];
-  final groups = groupItems(stock)
-    ..sort((a, b) {
-      final d = stockScore(b.first, pos, st) - stockScore(a.first, pos, st);
-      return d != 0 ? d : groupName(a).compareTo(groupName(b));
-    });
+  int order(List<Item> a, List<Item> b) {
+    final d = stockScore(b.first, pos, st) - stockScore(a.first, pos, st);
+    return d != 0 ? d : groupName(a).compareTo(groupName(b));
+  }
+
+  // Parts already fitted to this car but on no line (owner 2026-12-15:
+  // tyres 1 and 2 fitted, yet the list offered only spare tyre 3).
+  final loose = fittedToo ? groupItems(looseOnCar(st, car.id)) : <List<Item>>[];
+  final groups = [...loose..sort(order), ...groupItems(stock)..sort(order)];
   return showDialog<List<Item>>(
     context: context,
     builder: (d) => _SearchPick<List<Item>>(
@@ -1432,6 +1452,7 @@ Future<Item?> pickStockFor(
       tile: (g) {
         final i = g.first;
         final good = stockScore(i, pos, st) >= 10;
+        final onCar = i.fitted;
         return ListTile(
           dense: true,
           leading: Icon(
@@ -1447,6 +1468,7 @@ Future<Item?> pickStockFor(
               if (i.location.isNotEmpty && !_where(st, i).contains(i.location))
                 'kept: ${i.location}',
               if (i.unsure) 'not sure, check',
+              if (onCar) 'already fitted, on no line',
             ].join(' · '),
           ),
           onTap: () => Navigator.pop(d, g),
@@ -1455,6 +1477,12 @@ Future<Item?> pickStockFor(
     ),
   ).then((g) => g?.first);
 }
+
+/// Parts fitted to [car] that sit on no build line and on no engine.
+List<Item> looseOnCar(Store st, String car) => [
+  for (final i in st.items)
+    if (i.fitted && i.carId == car && i.slot.isEmpty && i.on.isEmpty) i,
+];
 
 /// What a search picker returns when the last line, "Add …", is tapped:
 /// the typed name of something not in the list (owner, V-29).

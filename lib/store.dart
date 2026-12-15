@@ -926,6 +926,17 @@ class Store extends ChangeNotifier {
           }, SetOptions(merge: true)),
       ], what: 'Deleting ${b.name}');
     }
+    // Parts fitted as this line stay fitted, on no line (owner 2026-12-15:
+    // a deleted line left its tyre pointing at nothing).
+    final held = [
+      for (final i in items)
+        if (i.fitted && i.carId == car && i.slot == b.id) i,
+    ];
+    if (held.isNotEmpty) {
+      _commit([
+        for (final i in held) (w) => w.update(itemsRef.doc(i.id), {'slot': ''}),
+      ], what: 'Deleting ${b.name}');
+    }
     deleteDoc(buildRef(car), b.id);
     logChange(car, 'Removed ${b.name} from the build sheet', group: b.unit);
   }
@@ -2904,6 +2915,53 @@ class Store extends ChangeNotifier {
       }),
     ], what: 'Linking ${i.name}');
     logChange(car, 'Part: ${i.name} linked to ${pos.name}', group: 'Inventory');
+    return s;
+  }
+
+  /// Files [i], already fitted to [car] on no line, under line [pos]. Its
+  /// history and dates stay as they are.
+  Future<SyncState> fileFittedOn(Item i, String car, BuildItem pos) {
+    final s = _commit([
+      (b) => b.update(itemsRef.doc(i.id), {'slot': pos.id}),
+      (b) => b.update(buildRef(car).doc(pos.id), {
+        'items': FieldValue.arrayUnion([i.id]),
+      }),
+    ], what: 'Filing ${i.name}');
+    logChange(car, 'Part: ${i.name} filed as ${pos.name}', group: 'Inventory');
+    return s;
+  }
+
+  /// Undoes a fit made by mistake: [i] is a spare again (In stock, on no
+  /// line) and its fitting is cancelled in its history, not deleted.
+  Future<SyncState> undoFit(Item i) {
+    final f = lastFitId(i);
+    final s = _commit([
+      (b) => b.update(itemsRef.doc(i.id), {
+        'state': 'In stock',
+        'slot': '',
+        if (f.isNotEmpty)
+          'history': FieldValue.arrayUnion([
+            partEvent(
+              id: 'r${DateTime.now().microsecondsSinceEpoch}',
+              act: 'reversed',
+              date:
+                  '${i.history.firstWhere((m) => m['id'] == f)['date'] ?? ''}',
+              corrects: f,
+            ),
+          ]),
+      }),
+      if (i.slot.isNotEmpty && i.carId.isNotEmpty)
+        (b) => b.update(buildRef(i.carId).doc(i.slot), {
+          'items': FieldValue.arrayRemove([i.id]),
+        }),
+    ], what: 'Back to spares: ${i.name}');
+    if (i.carId.isNotEmpty) {
+      logChange(
+        i.carId,
+        'Part: ${i.name} back to spares (fitted by mistake)',
+        group: 'Inventory',
+      );
+    }
     return s;
   }
 

@@ -24,7 +24,7 @@ import 'tidy_parts_page.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'notebook.dart' show PasteRecordPage;
-import 'inventory.dart' show ItemTile, askWhen, pickStockFor;
+import 'inventory.dart' show ItemTile, askWhen, looseOnCar, pickStockFor;
 import 'part_record.dart';
 import 'car_photos.dart';
 import 'job_photos.dart' show pickJobFor;
@@ -1069,6 +1069,43 @@ class _BuildItemPageState extends State<BuildItemPage> {
                 )) {
                   return;
                 }
+                final held = [
+                  for (final i in st.items)
+                    if (i.fitted && i.carId == car.id && i.slot == b!.id) i,
+                ];
+                if (held.isNotEmpty && context.mounted) {
+                  final back = await showDialog<bool>(
+                    context: context,
+                    builder: (d) => AlertDialog(
+                      title: Text(
+                        '${held.map((i) => i.name).join(', ')} '
+                        '${held.length == 1 ? 'is' : 'are'} fitted as this line',
+                      ),
+                      content: const Text(
+                        'Was it fitted by mistake? Then it goes back to the '
+                        'spares. Otherwise it stays fitted on the car, on no '
+                        'line.',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(d, false),
+                          child: const Text('Stays fitted'),
+                        ),
+                        FilledButton(
+                          key: const Key('back-to-spares'),
+                          onPressed: () => Navigator.pop(d, true),
+                          child: const Text('Back to spares'),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (back == null) return;
+                  if (back) {
+                    for (final i in held) {
+                      await st.undoFit(i);
+                    }
+                  }
+                }
                 for (final p in ph) {
                   st.updatePhoto(car.id, p.id, {
                     'items': [...p.items]..remove(b!.id),
@@ -1363,6 +1400,7 @@ List<Widget> _fitted(BuildContext context, Store st, Car car, String id) {
           final stock = [
             for (final i in st.items)
               if (i.inStock && (i.carId.isEmpty || i.carId == car.id)) i,
+            ...looseOnCar(st, car.id),
           ];
           if (stock.isEmpty) {
             return snack(
@@ -1371,8 +1409,13 @@ List<Widget> _fitted(BuildContext context, Store st, Car car, String id) {
               'from a purchase first, or add one in Garage › Parts.',
             );
           }
-          final i = await pickStockFor(context, st, car, pos);
+          final i = await pickStockFor(context, st, car, pos, fittedToo: true);
           if (i == null || !context.mounted) return;
+          // Already fitted: only file it under this line, keep its dates.
+          if (i.fitted) {
+            await st.fileFittedOn(i, car.id, pos);
+            return;
+          }
           final w = await askWhen(context, st, i, 'When was it fitted?');
           if (w == null || !context.mounted) return;
           await st.fitItem(i, car.id, pos, date: w);
