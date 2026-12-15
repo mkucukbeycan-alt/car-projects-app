@@ -304,6 +304,29 @@ void main() {
     });
   });
 
+  test('starter motor is no unit; relays stay off the engine', () async {
+    final (db, st) = await mustangList();
+    final b = carDoc(db, 'm').collection('build');
+    for (final (id, m) in <(String, Map<String, dynamic>)>[
+      ('sm', {'name': 'Starter motor', 'system': 'Electrical'}),
+      ('plugs', {'name': 'Spark plugs', 'number': '2238'}),
+      ('r1', {'name': 'Starter relay', 'number': '7311'}),
+      ('r2', {'name': 'Starter relay', 'number': 'B6AZ-11450-A'}),
+    ]) {
+      await b.doc(id).set({'place': 'Fitted', 'system': 'Electrical', ...m});
+    }
+    await settleDown();
+    final lines = st.buildOf('m');
+    expect(isUnitLine(lines.firstWhere((x) => x.id == 'sm'), lines), isFalse);
+    final p = {for (final x in tidyProposals(lines)) x.line.id: x};
+    expect(p['plugs']!.unit!.id, 'v6');
+    expect(p['sm']!.unit!.id, 'v6'); // the starter bolts to the engine
+    expect(p.containsKey('r1'), isFalse);
+    expect(p.containsKey('r2'), isFalse);
+    final d = doubleCounts(lines).where((d) => d.what == 'Starter relay');
+    expect(d.single.lines.map((x) => x.id).toSet(), {'r1', 'r2'});
+  });
+
   group('one engine on two lines (V8 assembly and block)', () {
     test('flagged as one unit twice; its pieces wait for the merge', () async {
       final (_, st) = await withV8();
