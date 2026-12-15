@@ -16,6 +16,7 @@ import 'package:carprojects/screens/tidy_parts_page.dart';
 import 'package:carprojects/store.dart';
 import 'package:carprojects/systems.dart';
 import 'package:carprojects/tidy_parts.dart';
+import 'package:carprojects/part_history.dart' show effectiveEvents;
 import 'package:cloud_firestore/cloud_firestore.dart' show SetOptions;
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -695,5 +696,110 @@ void main() {
       expect(st.item('dsx')!.slot, '');
       expect(find.byKey(const Key('link-spare')), findsOneWidget);
     });
+
+    testWidgets('part page photo: camera, phone or photos in the app', (
+      t,
+    ) async {
+      await open(t, (s) => PartRecordPage(car: mustang(s), itemId: 'gb'));
+      await t.tap(find.text('Add a photo of this part'));
+      await t.pumpAndSettle();
+      expect(find.text('Take a photo'), findsOneWidget);
+      expect(find.text('Choose from phone gallery'), findsOneWidget);
+      await t.tap(find.byKey(const Key('from-inbox')));
+      await t.pumpAndSettle();
+      expect(
+        find.text('Add photos: Toploader 3-speed gearbox'),
+        findsOneWidget,
+      );
+    });
+    testWidgets('tyres: fitted ones on no line can be filed; a wrong fit '
+        'goes back to spares when its line is deleted', (t) async {
+      final st = await open(
+        t,
+        (s) => BuildItemPage(
+          car: mustang(s),
+          item: s.buildOf('m').firstWhere((b) => b.id == 'ty'),
+        ),
+        data: () async {
+          final r = await mustangList();
+          await carDoc(r.$1, 'm').collection('build').doc('ty').set({
+            'name': 'Tyres (rear)',
+            'system': 'Chassis',
+            'place': 'Fitted',
+            'items': ['t3'],
+          });
+          for (final (id, st, slot) in [
+            ('t1', 'Fitted', ''),
+            ('t3', 'Fitted', 'ty'),
+          ]) {
+            await col(r.$1, 'inventory').doc(id).set({
+              'name': 'Tyres (Nankang 245/50 R14) #${id.substring(1)}',
+              'state': st,
+              'carId': 'm',
+              'slot': slot,
+              'createdAt': '2026-12-01',
+              'history': [
+                {
+                  'id': 'f$id',
+                  'act': 'fitted',
+                  'date': '2026-12-10',
+                  'car': 'm',
+                  'slot': slot,
+                },
+              ],
+            });
+          }
+          await settleDown();
+          return r;
+        },
+      );
+      // Fit a part I have: the fitted tyre on no line is offered first.
+      final fit = find.text('Fit a part I have…');
+      await t.scrollUntilVisible(
+        fit,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.tap(fit);
+      await t.pumpAndSettle();
+      expect(find.textContaining('already fitted, on no line'), findsOneWidget);
+      await t.tap(find.textContaining('already fitted, on no line'));
+      await settle(t);
+      expect(st.item('t1')!.slot, 'ty');
+      expect(st.item('t1')!.history.length, 1); // no new fit, no new date
+      // Delete the line: tyre 3 was fitted by mistake, tyre 1 too here.
+      await t.tap(find.byTooltip('Delete'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Delete').last);
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('back-to-spares')));
+      await settle(t);
+      expect(st.buildOf('m').any((b) => b.id == 'ty'), isFalse);
+      final t3 = st.item('t3')!;
+      expect(t3.state, 'In stock');
+      expect(t3.slot, '');
+      expect(
+        effectiveEvents(t3.history).where((e) => e.act == 'fitted'),
+        isEmpty,
+      );
+    });
+
+    test(
+      'a deleted line leaves its fitted part on the car, on no line',
+      () async {
+        final (db, st) = await mustangList();
+        await col(db, 'inventory').doc('a').set({
+          'name': 'Alternator',
+          'state': 'Fitted',
+          'carId': 'm',
+          'slot': 'alt',
+        });
+        await settleDown();
+        st.deleteBuild('m', st.buildOf('m').firstWhere((b) => b.id == 'alt'));
+        await settleDown();
+        expect(st.item('a')!.slot, '');
+        expect(st.item('a')!.state, 'Fitted');
+      },
+    );
   });
 }
