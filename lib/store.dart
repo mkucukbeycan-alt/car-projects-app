@@ -47,6 +47,7 @@ import 'inventory.dart';
 import 'shelf.dart';
 import 'job_parts.dart';
 import 'part_history.dart';
+import 'location.dart' show locOfPosition;
 import 'integrity.dart'
     show
         DocCopyPlan,
@@ -2338,6 +2339,43 @@ class Store extends ChangeNotifier {
 
   Item? item(String id) => items.where((i) => i.id == id).firstOrNull;
 
+  /// Marks old spare part [p] as already in the inventory as [i] (matched
+  /// by hand, owner 2026-12-15). Only this field of the old record changes;
+  /// nothing is copied or deleted. '' clears it.
+  Future<SyncState> matchSpare(SparePart p, Item? i) {
+    final s = _commit([
+      (b) => b.update(partsRef.doc(p.id), {
+        'copiedTo': i?.id ?? FieldValue.delete(),
+      }),
+    ], what: 'Matching ${p.name}');
+    final car = i?.carId.isNotEmpty == true ? i!.carId : p.carId;
+    if (car.isNotEmpty) {
+      logChange(
+        car,
+        i == null
+            ? 'Old spare ${p.name}: match cleared'
+            : 'Old spare ${p.name} is already in the inventory as ${i.name}',
+        group: 'Inventory',
+      );
+    }
+    return s;
+  }
+
+  /// Where [i] sits: its own location, or, fitted in a build sheet position
+  /// without one, that position's (owner 2026-12-15).
+  Map<String, String> locOfItem(Item i) {
+    if (i.loc.isNotEmpty || !i.fitted || i.slot.isEmpty) return i.loc;
+    final b = buildOf(i.carId).where((x) => x.id == i.slot).firstOrNull;
+    return b == null
+        ? i.loc
+        : locOfPosition(
+            system: b.system,
+            unit: b.unit,
+            name: b.name,
+            position: b.position,
+          );
+  }
+
   /// Items for [car] (its spares and what is fitted to it).
   List<Item> itemsOf(String car) => items.where((i) => i.carId == car).toList();
 
@@ -2446,6 +2484,98 @@ class Store extends ChangeNotifier {
     return r;
   }
 
+  /// Merges [gone] into [keep]: one part recorded twice (owner 2026-12-15,
+  /// the Porsche battery as "Akü" and "Battery"). Every photo, build sheet
+  /// position, Work done, planned work and library link to [gone] moves to
+  /// [keep]; histories and notes are joined ([mergedItem]); [gone] is
+  /// deleted. Purchases are never changed: totals come from the costs.
+  Future<LinkSave> mergeItems(Item keep, Item gone) async {
+    if (keep.id == gone.id) return LinkSave(keep.id);
+    String sw(Object? x) => '$x' == gone.id ? keep.id : '$x';
+    List<String> swap(List<String> ids) =>
+        {for (final x in ids) sw(x)}.toList();
+    final r = await _linkResult(
+      keep.id,
+      db.runTransaction((t) async {
+        final p = await guardTargets(t, [itemKey(keep.id)]);
+        if (p.isNotEmpty) return p;
+        final g = await t.get(itemsRef.doc(gone.id));
+        if (!g.exists) return ['${gone.name} no longer exists'];
+        t.set(
+          itemsRef.doc(keep.id),
+          clean(mergedItem(keep, gone, date: todayStr())),
+        );
+        for (final c in cars) {
+          for (final ph in photosOf(c.id)) {
+            if (ph.parts.contains(gone.id)) {
+              t.update(photosRef(c.id).doc(ph.id), {'parts': swap(ph.parts)});
+            }
+          }
+          for (final b in buildOf(c.id)) {
+            if (b.items.contains(gone.id)) {
+              t.update(buildRef(c.id).doc(b.id), {'items': swap(b.items)});
+            }
+          }
+          for (final j in jobsOf(c.id)) {
+            final ps = (j.data['parts'] as List?) ?? const [];
+            if (ps.any((x) => x is Map && x['item'] == gone.id)) {
+              t.update(jobsRef(c.id).doc(j.id), {
+                'parts': [
+                  for (final x in ps)
+                    if (x is Map && x['item'] == gone.id)
+                      {...x, 'item': keep.id}
+                    else
+                      x,
+                ],
+              });
+            }
+          }
+          for (final w in wishOf(c.id)) {
+            final ns = (w.data['needs'] as List?) ?? const [];
+            if (ns.any(
+              (n) =>
+                  n is Map &&
+                  ((n['items'] as List?) ?? const []).contains(gone.id),
+            )) {
+              t.update(wishRef(c.id).doc(w.id), {
+                'needs': [
+                  for (final n in ns)
+                    if (n is Map)
+                      {
+                        ...n,
+                        if (n['items'] is List)
+                          'items': swap([
+                            for (final x in n['items'] as List) '$x',
+                          ]),
+                      }
+                    else
+                      n,
+                ],
+              });
+            }
+          }
+        }
+        for (final l in library) {
+          if (l.parts.contains(gone.id)) {
+            t.update(libraryRef.doc(l.id), {'parts': swap(l.parts)});
+          }
+        }
+        t.delete(itemsRef.doc(gone.id));
+        return const <String>[];
+      }),
+      'Merging ${gone.name} into ${keep.name}',
+    );
+    final car = keep.carId.isNotEmpty ? keep.carId : gone.carId;
+    if (r.ok && car.isNotEmpty) {
+      logChange(
+        car,
+        'Part: ${gone.name} merged into ${keep.name}',
+        group: 'Inventory',
+      );
+    }
+    return r;
+  }
+
   /// Marks a purchase as not a physical part (labour, shipping, service),
   /// or clears that. Only this field changes; totals are not affected.
   void setCostInv(String car, String cost, String inv) =>
@@ -2486,6 +2616,15 @@ class Store extends ChangeNotifier {
     Map<String, String> loc = const {},
   }) {
     final old = i.slot.isEmpty ? null : i.slot;
+    // A position gives a part with no location its location.
+    if (loc.isEmpty && i.loc.isEmpty && slot != null) {
+      loc = locOfPosition(
+        system: slot.system,
+        unit: slot.unit,
+        name: slot.name,
+        position: slot.position,
+      );
+    }
     final s = _commit([
       (b) => b.update(itemsRef.doc(i.id), {
         'carId': car,

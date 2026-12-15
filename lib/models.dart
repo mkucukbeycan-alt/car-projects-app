@@ -642,8 +642,13 @@ class SparePart {
   final String place;
   final String note;
 
+  /// The inventory part the owner matched it to by hand ('' = none):
+  /// already recorded, so it is not offered for copying (owner 2026-12-15).
+  final String copiedTo;
+
   SparePart(this.id, Map<String, dynamic> m)
-    : name = _s(m['name']),
+    : copiedTo = _s(m['copiedTo']),
+      name = _s(m['name']),
       partNo = _s(m['partNo']),
       carId = _s(m['carId']),
       status = _s(m['status']).isEmpty ? partStatuses.first : _s(m['status']),
