@@ -26,6 +26,7 @@ class PartEvent {
   final String state; // resulting item state (removed, baseline)
   final String corrects; // reversed: the event it cancels
   final String note; // split: what it was split from / into
+  final String on; // the assembly it is fitted onto (lib/assembly.dart)
   final int seq; // entry order (position in the stored list)
 
   PartEvent(Map<String, dynamic> m, this.seq)
@@ -38,7 +39,8 @@ class PartEvent {
       e = '${m['e'] ?? ''}',
       state = '${m['state'] ?? ''}',
       corrects = '${m['corrects'] ?? ''}',
-      note = '${m['note'] ?? ''}';
+      note = '${m['note'] ?? ''}',
+      on = '${m['on'] ?? ''}';
 }
 
 /// A new event as stored. [id] must be unique in the item's history.
@@ -53,6 +55,7 @@ Map<String, dynamic> partEvent({
   String state = '',
   String corrects = '',
   String note = '',
+  String on = '',
 }) => {
   'id': id,
   'act': act,
@@ -64,6 +67,7 @@ Map<String, dynamic> partEvent({
   if (state.isNotEmpty) 'state': state,
   if (corrects.isNotEmpty) 'corrects': corrects,
   if (note.isNotEmpty) 'note': note,
+  if (on.isNotEmpty) 'on': on,
 };
 
 /// The baseline of an item recorded before it had a history: its stored
@@ -75,6 +79,7 @@ Map<String, dynamic> baselineOf(Item i, {String? today}) => partEvent(
   car: i.carId,
   slot: i.slot,
   state: i.state,
+  on: i.on,
 );
 
 /// Where a date starts, for sorting: 2026 -> 2026-01-01, 2026-03 ->
@@ -123,11 +128,12 @@ class PartState {
   final String state;
   final String car;
   final String slot;
-  const PartState(this.state, this.car, this.slot);
+  final String on; // the assembly it is fitted onto, '' = none
+  const PartState(this.state, this.car, this.slot, [this.on = '']);
 }
 
 PartState stateAfter(PartEvent x) => switch (x.act) {
-  'fitted' => PartState('Fitted', x.car, x.slot),
+  'fitted' => PartState('Fitted', x.car, x.slot, x.on),
   // Taken off: it stays with the car only when kept for it (Removed);
   // a spare goes back to the workshop, a sold or scrapped part leaves.
   'removed' => PartState(
@@ -135,7 +141,9 @@ PartState stateAfter(PartEvent x) => switch (x.act) {
     x.state == 'Removed' ? x.car : '',
     '',
   ),
-  _ => PartState(x.state.isEmpty ? 'In stock' : x.state, x.car, x.slot),
+  // 'carried': moved with the assembly it is on (fitted to a car, taken
+  // off, sold with it); baseline, state, split, merged: as recorded.
+  _ => PartState(x.state.isEmpty ? 'In stock' : x.state, x.car, x.slot, x.on),
 };
 
 /// The current state from a history, or null when it cannot be told
@@ -170,7 +178,12 @@ PartState stateAfter(PartEvent x) => switch (x.act) {
   return (
     update: {
       'history': h,
-      if (s != null) ...{'state': s.state, 'carId': s.car, 'slot': s.slot},
+      if (s != null) ...{
+        'state': s.state,
+        'carId': s.car,
+        'slot': s.slot,
+        if (s.on.isNotEmpty || i.on.isNotEmpty) 'on': s.on,
+      },
     },
     uncertain: cur.uncertain,
   );
@@ -180,18 +193,21 @@ PartState stateAfter(PartEvent x) => switch (x.act) {
 String eventLine(
   PartEvent x,
   String Function(String car) carName,
-  String Function(String car, String slot) slotName,
-) {
+  String Function(String car, String slot) slotName, {
+  String Function(String item)? itemName,
+}) {
   final where = [
     if (x.car.isNotEmpty) carName(x.car),
     if (x.slot.isNotEmpty) slotName(x.car, x.slot),
   ].join(' · ');
+  final onto = x.on.isEmpty ? '' : (itemName?.call(x.on) ?? 'another part');
   final what = switch (x.act) {
     'baseline' => 'Recorded as ${x.state}',
+    'fitted' when onto.isNotEmpty => 'Fitted on $onto',
     'fitted' => 'Fitted',
     'removed' => 'Taken off → ${x.state}',
     'state' => 'Set to ${x.state}',
-    'split' || 'merged' => x.note,
+    'split' || 'merged' || 'carried' => x.note,
     _ => x.act,
   };
   return [what, if (where.isNotEmpty) where].join(' · ');
@@ -207,6 +223,7 @@ List<Map<String, dynamic>> handEvents(
   String state = '',
   String car = '',
   String slot = '',
+  String on = '',
 }) => [
   if (i.history.isEmpty) baselineOf(i, today: date),
   {
@@ -217,6 +234,7 @@ List<Map<String, dynamic>> handEvents(
       car: car,
       slot: slot,
       state: state,
+      on: on,
     ),
     'by': 'hand',
   },
