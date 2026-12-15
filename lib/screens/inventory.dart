@@ -56,6 +56,7 @@ class InventoryTab extends StatelessWidget {
       st.items,
       jobsByCar: st.jobs,
     ).length;
+    final twins = partShelfTwins(st.items, st.shelf);
     return Searchable(
       hint: 'Search parts: name, part number, place, car',
       chips: [...itemStates, 'Workshop', for (final c in st.cars) c.title],
@@ -94,6 +95,19 @@ class InventoryTab extends StatelessWidget {
                     'Review and copy them, keeping their ids',
                   ),
                   onTap: () => openPage(context, const SpareCopyPage()),
+                ),
+              ),
+            if (twins.isNotEmpty)
+              Card(
+                margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                child: ListTile(
+                  leading: const Icon(Icons.copy_all, color: PL.orange),
+                  title: Text(
+                    'Recorded twice: as a part and on the shelf '
+                    '(${twins.length})',
+                  ),
+                  subtitle: const Text('Keep one of each pair'),
+                  onTap: () => openPage(context, const PartShelfTwinsPage()),
                 ),
               ),
             Card(
@@ -521,8 +535,15 @@ class _ItemPageState extends State<ItemPage> {
                 )) {
                   return;
                 }
-                await st.moveItemToShelf(i, kind: shelfKindOf(i.name));
-                if (context.mounted) Navigator.pop(context);
+                final no = await st.moveItemToShelf(
+                  i,
+                  kind: shelfKindOf(i.name),
+                );
+                if (!context.mounted) return;
+                if (no.isNotEmpty) {
+                  return snack(context, 'Not moved: $no.');
+                }
+                Navigator.pop(context);
               },
             ),
           if (i != null)
@@ -1669,4 +1690,92 @@ Future<void> mergeItemDialog(BuildContext context, Store st, Item i) async {
   final gone = keep.id == i.id ? other : i;
   final r = await st.mergeItems(keep, gone);
   if (context.mounted && linkSaved(context, r)) Navigator.pop(context);
+}
+
+/// Each purchase recorded both as a part and as a shelf item: keep one.
+class PartShelfTwinsPage extends StatelessWidget {
+  const PartShelfTwinsPage({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final st = StoreScope.of(context);
+    final twins = partShelfTwins(st.items, st.shelf);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Recorded twice')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text(
+            'Each of these was bought once but is recorded both as a part '
+            'and on the shelf. Keep the one that fits: a part goes on a car '
+            '(or is a spare for one); the shelf is for tools and things that '
+            'get used up. The other record is deleted; the purchase stays.',
+            style: TextStyle(color: PL.muted),
+          ),
+          for (final (i, x) in twins)
+            Card(
+              margin: const EdgeInsets.only(top: 12),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      purchaseOf(st, i)?.item ?? i.name,
+                      style: PL.heading(15),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Part: ${i.name} · ${i.state} · '
+                      '${st.car(i.carId)?.title ?? 'Workshop'}',
+                    ),
+                    Text('Shelf: ${x.name} · ${x.kind}'),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        OutlinedButton(
+                          onPressed: () async {
+                            if (!await confirm(
+                              context,
+                              'Keep the part?',
+                              '“${x.name}” is deleted from the shelf. The '
+                                  'part “${i.name}” stays.',
+                            )) {
+                              return;
+                            }
+                            st.deleteDoc(st.shelfRef, x.id);
+                            st.setCostInv(i.costCar, i.cost, '');
+                          },
+                          child: const Text('Keep the part'),
+                        ),
+                        OutlinedButton(
+                          onPressed: () async {
+                            if (!await confirm(
+                              context,
+                              'Keep it on the shelf?',
+                              'The part “${i.name}” is deleted. “${x.name}” '
+                                  'stays on the shelf.',
+                            )) {
+                              return;
+                            }
+                            final kept = await st.deleteItemChecked(i);
+                            if (!context.mounted) return;
+                            if (kept.isNotEmpty) {
+                              snack(context, 'Kept: ${kept.join('; ')}.');
+                            }
+                          },
+                          child: const Text('Keep on the shelf'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (twins.isEmpty) const Empty('Nothing recorded twice.'),
+        ],
+      ),
+    );
+  }
 }
