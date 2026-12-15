@@ -403,7 +403,12 @@ List<DoubleCount> doubleCounts(List<BuildItem> lines) {
     byName.putIfAbsent(k, () => []).add(b);
   }
   for (final g in byName.values) {
-    if (g.length > 1 && !g.any((b) => isUnitLine(b, lines))) {
+    // Spares kept on the shelf may come in twos (owner 2026-12-15: two
+    // starter relays, both "Keep as spare").
+    final allSpare = g.every(
+      (b) => b.place != 'Fitted' && b.fate == 'Keep as spare',
+    );
+    if (g.length > 1 && !allSpare && !g.any((b) => isUnitLine(b, lines))) {
       out.add(DoubleCount(g.first.name, g));
     }
   }

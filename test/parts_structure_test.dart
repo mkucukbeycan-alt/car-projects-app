@@ -336,6 +336,15 @@ void main() {
     final g = doubleCounts(st.buildOf('m')).where((d) => d.sameUnit);
     expect(g.single.lines.map((x) => x.id).toSet(), {'gb', 'case'});
     expect(d.single.lines.map((x) => x.id).toSet(), {'r1', 'r2'});
+    // Two relays both kept as spares are two spares, not one twice.
+    for (final id in ['r1', 'r2']) {
+      await b.doc(id).update({'place': 'Off the car', 'fate': 'Keep as spare'});
+    }
+    await settleDown();
+    expect(
+      doubleCounts(st.buildOf('m')).where((d) => d.what == 'Starter relay'),
+      isEmpty,
+    );
   });
 
   group('one engine on two lines (V8 assembly and block)', () {
@@ -640,6 +649,51 @@ void main() {
       await t.pumpAndSettle();
       expect(tiles, findsOneWidget);
       expect(find.text('Wiper blade'), findsOneWidget);
+    });
+
+    testWidgets('a spare driveshaft is linked to its line, not fitted', (
+      t,
+    ) async {
+      final st = await open(
+        t,
+        (s) => BuildItemPage(
+          car: mustang(s),
+          item: s.buildOf('m').firstWhere((b) => b.id == 'ds2'),
+        ),
+        data: () async {
+          final r = await mustangList();
+          await carDoc(r.$1, 'm').collection('build').doc('ds2').set({
+            'name': 'Driveshaft (for V8)',
+            'system': 'Driveline',
+            'place': 'Off the car',
+            'fate': 'Waiting to be fitted',
+          });
+          await col(r.$1, 'inventory').doc('dsx').set({
+            'name': 'Driveshaft (to be used for SBF 302)',
+            'state': 'In stock',
+            'carId': 'm',
+            'createdAt': '2026-12-01',
+          });
+          await settleDown();
+          return r;
+        },
+      );
+      await t.pumpAndSettle();
+      final link = find.byKey(const Key('link-spare'));
+      await t.scrollUntilVisible(
+        link,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.tap(link);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Driveshaft (to be used for SBF 302)').last);
+      await settle(t);
+      final line = st.buildOf('m').firstWhere((b) => b.id == 'ds2');
+      expect(line.items, ['dsx']);
+      expect(st.item('dsx')!.state, 'In stock');
+      expect(st.item('dsx')!.slot, '');
+      expect(find.byKey(const Key('link-spare')), findsOneWidget);
     });
   });
 }

@@ -1327,7 +1327,33 @@ List<Widget> _fitted(BuildContext context, Store st, Car car, String id) {
   ];
   return [
     SectionTitle('Physical part (${here.length})'),
-    for (final i in here) ItemTile(i),
+    for (final i in here) ...[
+      ItemTile(i),
+      if (!i.fitted)
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            key: Key('unlink-${i.id}'),
+            icon: const Icon(Icons.link_off, size: 18),
+            label: const Text('Unlink'),
+            onPressed: () => st.unlinkSpare(i, car.id, pos),
+          ),
+        ),
+    ],
+    if (pos.place != 'Fitted')
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          key: const Key('link-spare'),
+          icon: const Icon(Icons.link),
+          label: const Text('Link a spare I have…'),
+          onPressed: () async {
+            final i = await pickStockFor(context, st, car, pos);
+            if (i == null || !context.mounted) return;
+            await st.linkSpare(i, car.id, pos);
+          },
+        ),
+      ),
     Align(
       alignment: Alignment.centerLeft,
       child: TextButton.icon(
