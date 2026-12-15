@@ -115,9 +115,14 @@ Future<bool> deleteCarPhotos(
       .where((j) => j.photos.any(ids.contains))
       .length;
   final parts = {for (final p in ps) ...p.items}.length;
+  final wishes = st
+      .wishOf(car.id)
+      .where((w) => w.photos.any(ids.contains))
+      .length;
   final links = [
     if (parts > 0) parts == 1 ? '1 part' : '$parts parts',
     if (jobs > 0) jobs == 1 ? '1 Work done job' : '$jobs Work done jobs',
+    if (wishes > 0) wishes == 1 ? '1 wishlist item' : '$wishes wishlist items',
   ];
   final one = ps.length == 1;
   if (!await confirm(

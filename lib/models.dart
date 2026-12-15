@@ -1284,6 +1284,10 @@ class WishItem {
         ('${w['kind'] ?? 'wish'}' == 'note' ? 'note' : 'wish', '${w['id']}'),
   ];
 
+  /// Car photos of this work while it is planned or under way, by photo
+  /// id (owner 2026-12-15). Recording it as Work done carries them over.
+  List<String> get photos => _l(data['photos']);
+
   /// Stage 3: on a project, each milestone waits for the earlier ones.
   bool get sequential => data['sequential'] == true;
 
