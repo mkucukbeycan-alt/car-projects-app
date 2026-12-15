@@ -8,6 +8,7 @@
 // test/parts_structure_test.dart --update-goldens.
 
 import 'package:carprojects/models.dart';
+import 'package:carprojects/screens/build_sheet.dart' show BuildItemPage;
 import 'package:carprojects/screens/parts_map.dart';
 import 'package:carprojects/screens/part_record.dart';
 import 'package:carprojects/screens/search.dart';
@@ -548,6 +549,72 @@ void main() {
       await t.tap(find.text('Merge').last);
       await settle(t);
       expect(st.buildOf('m').any((b) => b.id == 'v8b'), isFalse);
+    });
+
+    testWidgets('fit a part I have: search, best match first', (t) async {
+      late Store st;
+      st = await open(t, (s) {
+        st = s;
+        return BuildItemPage(
+          car: mustang(s),
+          item: s.buildOf('m').firstWhere((b) => b.id == 'tc'),
+        );
+      });
+      await t.runAsync(() async {
+        final db = st.db as FakeFirebaseFirestore;
+        for (final (id, m) in <(String, Map<String, dynamic>)>[
+          ('w1', {'name': 'Wiper blade', 'brand': 'Bosch'}),
+          (
+            'tcn',
+            {
+              'name': 'Timing cover',
+              'partNo': 'D4OE-6069-AA',
+              'brand': 'Ford',
+              'location': 'Shelf B',
+            },
+          ),
+          ('gk', {'name': 'Timing cover gasket', 'brand': 'Fel-Pro'}),
+          ('al', {'name': 'Alternator bracket'}),
+        ]) {
+          await col(db, 'inventory').doc(id).set({
+            'state': 'In stock',
+            'carId': 'm',
+            'createdAt': '2026-12-01',
+            ...m,
+          });
+        }
+        await settleDown();
+      });
+      await t.pumpAndSettle();
+      final fit = find.text('Fit a part I have…');
+      await t.scrollUntilVisible(
+        fit,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.tap(fit);
+      await t.pumpAndSettle();
+      expect(find.text('Which part goes on Timing cover?'), findsOneWidget);
+      final tiles = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(ListTile),
+      );
+      expect(
+        (t.widget<ListTile>(tiles.first).title as Text).data,
+        'Timing cover',
+      );
+      expect(find.textContaining('D4OE-6069-AA · Ford'), findsOneWidget);
+      await shot(t, '10-fit-a-part');
+      await t.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        ),
+        'bosch',
+      );
+      await t.pumpAndSettle();
+      expect(tiles, findsOneWidget);
+      expect(find.text('Wiper blade'), findsOneWidget);
     });
   });
 }

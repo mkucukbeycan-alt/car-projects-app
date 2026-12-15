@@ -24,7 +24,7 @@ import 'tidy_parts_page.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'notebook.dart' show PasteRecordPage;
-import 'inventory.dart' show ItemTile, askWhen;
+import 'inventory.dart' show ItemTile, askWhen, pickStockFor;
 import 'part_record.dart';
 import 'car_photos.dart';
 import 'job_photos.dart' show pickJobFor;
@@ -1345,25 +1345,7 @@ List<Widget> _fitted(BuildContext context, Store st, Car car, String id) {
               'from a purchase first, or add one in Garage › Parts.',
             );
           }
-          final i = await showDialog<Item>(
-            context: context,
-            builder: (d) => SimpleDialog(
-              title: const Text('Which part?'),
-              children: [
-                // Identical pieces as one line; any one of them is taken.
-                for (final g in groupItems(stock))
-                  SimpleDialogOption(
-                    onPressed: () => Navigator.pop(d, g.first),
-                    child: Text(
-                      '${groupName(g)}'
-                      '${g.length > 1 ? ' × ${g.length}' : ''}'
-                      '${g.first.partNo.isEmpty ? '' : ' · ${g.first.partNo}'} · '
-                      '${st.car(g.first.carId)?.title ?? 'Workshop'}',
-                    ),
-                  ),
-              ],
-            ),
-          );
+          final i = await pickStockFor(context, st, car, pos);
           if (i == null || !context.mounted) return;
           final w = await askWhen(context, st, i, 'When was it fitted?');
           if (w == null || !context.mounted) return;

@@ -1382,6 +1382,80 @@ Future<(String, Cost)?> pickPurchase(
   );
 }
 
+/// How well spare [i] matches build position [pos]: shared words of the
+/// name, then the same group of the car. Higher first.
+int stockScore(Item i, BuildItem pos, Store st) {
+  Set<String> words(String t) => {
+    for (final w in t.toLowerCase().split(RegExp(r'[^a-z0-9ğüşöçı]+')))
+      if (w.length > 2) w,
+  };
+  final shared = words(pos.name).intersection(words('${i.name} ${i.note}'));
+  final l = st.locOfItem(i);
+  return shared.length * 10 +
+      (l['sys'] == pos.system ? 3 : 0) +
+      (i.partNo.isNotEmpty && pos.number.contains(i.partNo) ? 50 : 0);
+}
+
+/// Picks a spare to fit at [pos] on [car] (owner 2026-12-15: the old list
+/// had no search and too little to tell parts apart). Search by name,
+/// number, maker, where it is kept or note; best matches first; each line
+/// says number, maker, where it is and how many there are.
+Future<Item?> pickStockFor(
+  BuildContext context,
+  Store st,
+  Car car,
+  BuildItem pos,
+) {
+  final stock = [
+    for (final i in st.items)
+      if (i.inStock && (i.carId.isEmpty || i.carId == car.id)) i,
+  ];
+  final groups = groupItems(stock)
+    ..sort((a, b) {
+      final d = stockScore(b.first, pos, st) - stockScore(a.first, pos, st);
+      return d != 0 ? d : groupName(a).compareTo(groupName(b));
+    });
+  return showDialog<List<Item>>(
+    context: context,
+    builder: (d) => _SearchPick<List<Item>>(
+      title: 'Which part goes on ${pos.name}?',
+      items: groups,
+      text: (g) => [
+        groupName(g),
+        g.first.partNo,
+        g.first.brand,
+        g.first.location,
+        g.first.note,
+        locText(st.locOfItem(g.first)),
+        st.car(g.first.carId)?.title ?? 'Workshop',
+      ],
+      tile: (g) {
+        final i = g.first;
+        final good = stockScore(i, pos, st) >= 10;
+        return ListTile(
+          dense: true,
+          leading: Icon(
+            good ? Icons.star_outline : Icons.inventory_2_outlined,
+            color: good ? PL.yellow : PL.muted,
+          ),
+          title: Text('${groupName(g)}${g.length > 1 ? ' × ${g.length}' : ''}'),
+          subtitle: Text(
+            [
+              if (i.partNo.isNotEmpty) i.partNo,
+              if (i.brand.isNotEmpty) i.brand,
+              _where(st, i),
+              if (i.location.isNotEmpty && !_where(st, i).contains(i.location))
+                'kept: ${i.location}',
+              if (i.unsure) 'not sure, check',
+            ].join(' · '),
+          ),
+          onTap: () => Navigator.pop(d, g),
+        );
+      },
+    ),
+  ).then((g) => g?.first);
+}
+
 /// What a search picker returns when the last line, "Add …", is tapped:
 /// the typed name of something not in the list (owner, V-29).
 class AddNew {
