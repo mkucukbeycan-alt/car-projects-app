@@ -22,6 +22,8 @@ import 'cost_editor.dart' show BudgetEditor;
 import 'jobs.dart' show JobEditor;
 import 'project.dart';
 import 'readiness_view.dart';
+import 'job_photos.dart' show JobPhotos;
+import 'wish_done.dart';
 import 'wish_review.dart';
 
 Color noteColor(String kind) => switch (kind) {
@@ -740,8 +742,9 @@ class _WishTile extends StatelessWidget {
       onTap: () => openPage(context, WishEditor(car: car, item: w)),
       leading: Checkbox(
         value: w.status == 'Done',
-        onChanged: (v) =>
-            st.setWishStatus(car.id, w, v == true ? 'Done' : 'Open'),
+        onChanged: (v) => v == true
+            ? tickWishDone(context, st, car, w)
+            : st.setWishStatus(car.id, w, 'Open'),
       ),
       title: Text(
         w.title,
@@ -800,6 +803,7 @@ class _WishEditorState extends State<WishEditor> {
   late String due = w?.due ?? '';
   late bool visit = w?.visit ?? false;
   late String status = w?.status ?? 'Open';
+  late List<String> photos = [...?w?.photos];
   late String budget = w?.budget ?? '';
   late String parent = w?.parent ?? '';
   late bool project = w?.project ?? false;
@@ -822,37 +826,63 @@ class _WishEditorState extends State<WishEditor> {
   Future<void> _save() async {
     if (title.text.trim().isEmpty) return snack(context, 'Name the job.');
     final st = StoreScope.of(context);
-    final r = await st.saveWishChecked(
-      widget.car.id,
-      carryOver(w?.data, {
-        'title': title.text,
-        // DB-1: `must` is written in step with `need`, so every count and
-        // rule that reads `must` stays right.
-        'need': need,
-        'must': need == 'must',
-        'whenKind': whenKind,
-        'when': whenText.text.trim(),
-        'due': whenKind == 'opportunistic' ? '' : due,
-        'visit': visit && parent.isEmpty,
-        'why': why.text,
-        'parts': parts.text,
-        'note': note.text,
-        'status': status,
-        'budget': budget,
-        'parent': parent,
-        'project': project && parent.isEmpty,
-        'effort': double.tryParse(effort.text.replaceAll(',', '.')),
-        'needs': needs,
-        'waitFor': waitFor,
-        'sequential': sequential && project && parent.isEmpty,
-        'partsNone': partsNone && needs.isEmpty,
-        'from': w?.from,
-        'src': w?.src,
-        'ord': w?.ord ?? DateTime.now().millisecondsSinceEpoch,
-      }),
-      id: w?.id,
-    );
+    // Becoming Done (owner 2026-12-15): offer to record it as Work done.
+    WishDone? done;
+    if (status == 'Done' && w?.status != 'Done' && (w?.job.isEmpty ?? true)) {
+      done = await askWishDone(
+        context,
+        st,
+        widget.car,
+        WishItem(w?.id ?? '', {
+          ...?w?.data,
+          'title': title.text.trim(),
+          'photos': photos,
+        }),
+      );
+      if (done == null || !mounted) return;
+    }
+    final data = carryOver(w?.data, {
+      'title': title.text,
+      // DB-1: `must` is written in step with `need`, so every count and
+      // rule that reads `must` stays right.
+      'need': need,
+      'must': need == 'must',
+      'whenKind': whenKind,
+      'when': whenText.text.trim(),
+      'due': whenKind == 'opportunistic' ? '' : due,
+      'visit': visit && parent.isEmpty,
+      'why': why.text,
+      'parts': parts.text,
+      'note': note.text,
+      'status': status,
+      'photos': photos,
+      'budget': budget,
+      'parent': parent,
+      'project': project && parent.isEmpty,
+      'effort': double.tryParse(effort.text.replaceAll(',', '.')),
+      'needs': needs,
+      'waitFor': waitFor,
+      'sequential': sequential && project && parent.isEmpty,
+      'partsNone': partsNone && needs.isEmpty,
+      'from': w?.from,
+      'src': w?.src,
+      'ord': w?.ord ?? DateTime.now().millisecondsSinceEpoch,
+    });
+    final r = await st.saveWishChecked(widget.car.id, data, id: w?.id);
     if (!mounted || !linkSaved(context, r)) return;
+    if (done case RecordDone(:final date, :final type)) {
+      final saved = WishItem(r.id, data);
+      await st.wishToWork(
+        widget.car.id,
+        saved,
+        date: date,
+        type: type,
+        src: 'wish',
+      );
+      if (!mounted) return;
+      snack(context, 'Recorded as Work done: ${saved.title}');
+    }
+    if (!mounted) return;
     Navigator.pop(context);
   }
 
@@ -1526,6 +1556,15 @@ class _WishEditorState extends State<WishEditor> {
           if (all || parts.text.isNotEmpty) tf(parts, 'Parts notes', lines: 2),
           if (all) ..._waitsSection(context),
           tf(note, 'Note', lines: 4),
+          // Photos while it is planned or under way (owner 2026-12-15);
+          // recording it as Work done carries them over.
+          JobPhotos(
+            car: widget.car,
+            ids: photos,
+            caption: () => title.text,
+            onChanged: (v) => setState(() => photos = v),
+          ),
+          const SizedBox(height: 8),
           const Text('Status', style: TextStyle(color: PL.muted)),
           const SizedBox(height: 6),
           ChoiceRow(wishStatuses, status, (v) => setState(() => status = v)),

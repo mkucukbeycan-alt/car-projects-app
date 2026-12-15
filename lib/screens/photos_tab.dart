@@ -554,7 +554,11 @@ class _PhotosTabState extends State<PhotosTab> {
     final car = widget.car;
     final st = StoreScope.of(context);
     final parts = {for (final b in st.buildOf(car.id)) b.id: b};
-    final inJobs = {for (final j in st.jobsOf(car.id)) ...j.photos};
+    // Photos on Work done or on a wishlist item count as sorted.
+    final inJobs = {
+      for (final j in st.jobsOf(car.id)) ...j.photos,
+      for (final w in st.wishOf(car.id)) ...w.photos,
+    };
     // By when the scene was taken when known, else when it was uploaded.
     final all = [...st.photosOf(car.id)]
       ..sort((a, b) => histSortKey(b.when).compareTo(histSortKey(a.when)));

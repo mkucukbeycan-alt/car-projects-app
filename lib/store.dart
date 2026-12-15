@@ -201,6 +201,11 @@ class Store extends ChangeNotifier {
           (b) => b.update(jobsRef(car).doc(j.id), {
             'photos': FieldValue.arrayRemove(ids),
           }),
+      for (final w in wishOf(car))
+        if (w.photos.any(ids.contains))
+          (b) => b.update(wishRef(car).doc(w.id), {
+            'photos': FieldValue.arrayRemove(ids),
+          }),
       for (final id in ids) (b) => b.delete(photosRef(car).doc(id)),
     ], what: 'Deleting photos');
     logChange(
@@ -789,12 +794,16 @@ class Store extends ChangeNotifier {
     required String date,
     int? km,
     List<String> maint = const [],
+    CostType type = CostType.maintenance,
+    String src = 'review',
   }) {
     final job = jobsRef(car).doc();
     final data = <String, dynamic>{
       'tarih': date,
       'title': w.title,
-      'type': CostType.maintenance.key,
+      'type': type.key,
+      // Photos taken while it was planned or under way (owner 2026-12-15).
+      if (w.photos.isNotEmpty) 'photos': w.photos,
       'lines': const [],
       'maint': maint,
       'km': ?km,
@@ -803,7 +812,7 @@ class Store extends ChangeNotifier {
         if (w.why.isNotEmpty) w.why,
         if (w.note.isNotEmpty) w.note,
       ].join(' '),
-      'src': 'review',
+      'src': src,
       'wish': w.id,
       'ord': DateTime.now().millisecondsSinceEpoch,
     };
