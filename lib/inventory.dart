@@ -230,3 +230,26 @@ String groupCounts(Iterable<Item> pieces) {
       if (n[s] != null) '${n[s]} ${s.toLowerCase()}',
   ].join(' · ');
 }
+
+/// Purchases recorded both as an inventory part and as a shelf item (owner
+/// 2026-12-15: the Porsche headlight removal tool was a part on the car
+/// and a tool on the shelf, both from one purchase). One physical
+/// thing should be one record: each pair is shown for the owner to keep
+/// one side.
+List<(Item, ShelfItem)> partShelfTwins(
+  Iterable<Item> items,
+  Iterable<ShelfItem> shelf,
+) {
+  final byBuy = <String, List<ShelfItem>>{};
+  for (final x in shelf) {
+    if (x.cost.isEmpty) continue;
+    byBuy.putIfAbsent(purchaseKey(x.costCar, x.cost), () => []).add(x);
+  }
+  return [
+    for (final i in items)
+      if (i.cost.isNotEmpty)
+        for (final x
+            in byBuy[purchaseKey(i.costCar, i.cost)] ?? const <ShelfItem>[])
+          (i, x),
+  ];
+}

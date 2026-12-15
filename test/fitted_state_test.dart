@@ -78,8 +78,17 @@ void main() {
     await t.tap(find.text('Fitted').first);
     await t.pumpAndSettle();
     expect(find.text('Fit to a car…'), findsNothing);
-    expect(find.text('Save to record it as fitted today.'), findsOneWidget);
+    expect(
+      find.text('Save to record it as fitted; you will be asked when.'),
+      findsOneWidget,
+    );
     await t.tap(find.text('Save'));
+    await t.pumpAndSettle();
+    expect(find.text('When was it fitted?'), findsOneWidget);
+    await t.tap(find.text('Year only…'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).last, '2025');
+    await t.tap(find.text('OK').last);
     await t.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 100));
       await settleDown();
@@ -91,7 +100,11 @@ void main() {
       'baseline',
       'fitted',
     ]);
-    expect(fittedOn(i), isNotEmpty);
+    expect(fittedOn(i), '2025');
+    // Fitted before the record was made: the baseline moves back with it,
+    // so the part reads Fitted, not "Recorded as In stock" afterwards.
+    expect(effectiveEvents(i.history).first.date, '2025');
+    await t.pump(const Duration(seconds: 2)); // dialog fields disposed
     expect(currentState(i.history).state?.state, 'Fitted');
     expect(Item('x', i.toMap()).fitted, isTrue);
   });
@@ -132,5 +145,31 @@ void main() {
     expect(find.text('Chassis › Wheels & tyres · Front'), findsWidgets);
     expect(find.text('Location on the car (optional)'), findsNothing);
     expect(find.text('Take off'), findsOneWidget);
+  });
+
+  test('redate a fitting: reversal + the event again, baseline moved', () {
+    final i = Item('b', {
+      'name': 'Battery',
+      'state': 'Fitted',
+      'carId': 'p',
+      'createdAt': '2026-12-07',
+      'history': [
+        {
+          'id': 'base',
+          'act': 'baseline',
+          'date': '2026-12-07',
+          'state': 'In stock',
+        },
+        {'id': 'h1', 'act': 'fitted', 'date': '2026-12-15', 'car': 'p'},
+      ],
+    });
+    final h = [...i.history, ...redateEvents(i, lastFitId(i), '2026-09-12')];
+    final eff = effectiveEvents(h);
+    expect(eff.map((e) => '${e.act} ${e.date}'), [
+      'baseline 2026-09-12',
+      'fitted 2026-09-12',
+    ]);
+    expect(currentState(h).state?.state, 'Fitted');
+    expect(fittedOn(Item('b', {...i.toMap(), 'history': h})), '2026-09-12');
   });
 }

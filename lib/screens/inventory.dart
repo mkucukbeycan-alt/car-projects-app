@@ -65,6 +65,7 @@ class InventoryTab extends StatelessWidget {
       st.items,
       jobsByCar: st.jobs,
     ).length;
+    final twins = partShelfTwins(st.items, st.shelf);
     return Searchable(
       hint: 'Search parts: name, part number, place, car',
       chips: [...itemStates, 'Workshop', for (final c in st.cars) c.title],
@@ -103,6 +104,19 @@ class InventoryTab extends StatelessWidget {
                     'Review and copy them, keeping their ids',
                   ),
                   onTap: () => openPage(context, const SpareCopyPage()),
+                ),
+              ),
+            if (twins.isNotEmpty)
+              Card(
+                margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                child: ListTile(
+                  leading: const Icon(Icons.copy_all, color: PL.orange),
+                  title: Text(
+                    'Recorded twice: as a part and on the shelf '
+                    '(${twins.length})',
+                  ),
+                  subtitle: const Text('Keep one of each pair'),
+                  onTap: () => openPage(context, const PartShelfTwinsPage()),
                 ),
               ),
             Card(
@@ -371,7 +385,14 @@ class ItemGroupPage extends StatelessWidget {
                           if (l == null || !context.mounted) return;
                           loc = l;
                         }
-                        await st.fitItem(i, car.id, null, loc: loc);
+                        final w = await askWhen(
+                          context,
+                          st,
+                          i,
+                          'When was it fitted?',
+                        );
+                        if (w == null || !context.mounted) return;
+                        await st.fitItem(i, car.id, null, loc: loc, date: w);
                       },
               ),
               OutlinedButton.icon(
@@ -461,6 +482,19 @@ class _ItemPageState extends State<ItemPage> {
   Future<void> _save(Store st) async {
     if (name.text.trim().isEmpty) return snack(context, 'Name the part.');
     final i = x == null ? null : st.item(x!.id) ?? x;
+    // Fitted or taken off by the state chips: when? (owner 2026-12-15:
+    // "today" was wrong for parts fitted long ago.)
+    var when = todayStr();
+    if (i != null && (state == 'Fitted') != i.fitted) {
+      final w = await askWhen(
+        context,
+        st,
+        i,
+        state == 'Fitted' ? 'When was it fitted?' : 'When was it taken off?',
+      );
+      if (w == null || !mounted) return;
+      when = w;
+    }
     final r = await st.saveItemChecked({
       ...?i?.toMap(),
       'name': name.text.trim(),
@@ -493,7 +527,7 @@ class _ItemPageState extends State<ItemPage> {
                 : i.fitted
                 ? 'removed'
                 : 'state',
-            date: todayStr(),
+            date: when,
             state: state == 'Fitted' ? '' : state,
             car: state == 'Fitted' || !i.fitted ? carId : i.carId,
           ),
@@ -542,21 +576,16 @@ class _ItemPageState extends State<ItemPage> {
                 )) {
                   return;
                 }
-                await st.moveItemToShelf(i, kind: shelfKindOf(i.name));
-                if (context.mounted) Navigator.pop(context);
+                final no = await st.moveItemToShelf(
+                  i,
+                  kind: shelfKindOf(i.name),
+                );
+                if (!context.mounted) return;
+                if (no.isNotEmpty) {
+                  return snack(context, 'Not moved: $no.');
+                }
+                Navigator.pop(context);
               },
-            ),
-          if (i != null)
-            IconButton(
-              tooltip: 'Same part recorded twice? Merge',
-              icon: const Icon(Icons.merge),
-              onPressed: () => mergeItemDialog(context, st, i),
-            ),
-          if (i != null)
-            IconButton(
-              tooltip: 'Split into pieces',
-              icon: const Icon(Icons.call_split),
-              onPressed: () => splitItemDialog(context, st, i),
             ),
           if (i != null)
             IconButton(
@@ -634,6 +663,24 @@ class _ItemPageState extends State<ItemPage> {
           ),
           tf(note, 'Note', lines: 3),
           if (i != null) ...[
+            // In words, not only icons in the top bar (owner 2026-12-15
+            // could not find the merge icon).
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.call_merge),
+                  label: const Text('Recorded twice? Merge…'),
+                  onPressed: () => mergeItemDialog(context, st, i),
+                ),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.call_split),
+                  label: const Text('Split into pieces…'),
+                  onPressed: () => splitItemDialog(context, st, i),
+                ),
+              ],
+            ),
             const SectionTitle('Fitted'),
             // On an engine, gearbox or axle (owner 2026-12-15).
             if (i.fitted && i.on.isNotEmpty)
@@ -662,7 +709,14 @@ class _ItemPageState extends State<ItemPage> {
                 ),
                 trailing: TextButton(
                   onPressed: () async {
-                    await st.unfitItem(i, state: 'In stock');
+                    final w = await askWhen(
+                      context,
+                      st,
+                      i,
+                      'When was it taken off?',
+                    );
+                    if (w == null || !context.mounted) return;
+                    await st.unfitItem(i, state: 'In stock', date: w);
                     if (context.mounted) Navigator.pop(context);
                   },
                   child: const Text('Take off'),
@@ -689,7 +743,14 @@ class _ItemPageState extends State<ItemPage> {
                 ),
                 trailing: TextButton(
                   onPressed: () async {
-                    await st.unfitItem(i);
+                    final w = await askWhen(
+                      context,
+                      st,
+                      i,
+                      'When was it taken off?',
+                    );
+                    if (w == null || !context.mounted) return;
+                    await st.unfitItem(i, date: w);
                     if (context.mounted) Navigator.pop(context);
                   },
                   child: const Text('Take off'),
@@ -697,7 +758,7 @@ class _ItemPageState extends State<ItemPage> {
               )
             else if (state == 'Fitted')
               const Text(
-                'Save to record it as fitted today.',
+                'Save to record it as fitted; you will be asked when.',
                 style: TextStyle(color: PL.muted),
               )
             else
@@ -717,7 +778,20 @@ class _ItemPageState extends State<ItemPage> {
                         if (l == null || !context.mounted) return;
                         loc = l;
                       }
-                      final s = await st.fitItem(i, car.id, null, loc: loc);
+                      final w = await askWhen(
+                        context,
+                        st,
+                        i,
+                        'When was it fitted?',
+                      );
+                      if (w == null || !context.mounted) return;
+                      final s = await st.fitItem(
+                        i,
+                        car.id,
+                        null,
+                        loc: loc,
+                        date: w,
+                      );
                       if (context.mounted && s != SyncState.failed) {
                         Navigator.pop(context);
                       }
@@ -731,13 +805,43 @@ class _ItemPageState extends State<ItemPage> {
                       onPressed: () async {
                         final a = await pickAssembly(context, st, i);
                         if (a == null || !context.mounted) return;
-                        final s = await st.fitItemOn(i, a);
+                        final w = await askWhen(
+                          context,
+                          st,
+                          i,
+                          'When was it fitted?',
+                        );
+                        if (w == null || !context.mounted) return;
+                        final s = await st.fitItemOn(i, a, date: w);
                         if (context.mounted && s != SyncState.failed) {
                           Navigator.pop(context);
                         }
                       },
                     ),
                 ],
+              ),
+            if (i.fitted && lastFitId(i).isNotEmpty)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  icon: const Icon(Icons.edit_calendar_outlined),
+                  label: Text(
+                    fittedOn(i).isEmpty
+                        ? 'Fitted date not known: set it…'
+                        : 'Change fitted date (${fmtD(fittedOn(i))})…',
+                  ),
+                  onPressed: () async {
+                    final w = await askWhen(
+                      context,
+                      st,
+                      i,
+                      'When was it fitted?',
+                      current: fittedOn(i),
+                    );
+                    if (w == null || !context.mounted) return;
+                    await st.redatePartEvent(i, lastFitId(i), w);
+                  },
+                ),
               ),
             ..._partsOnIt(context, st, i),
             ..._photosOf(context, st, i),
@@ -862,7 +966,9 @@ List<Widget> _partsOnIt(BuildContext context, Store st, Item a) {
             } else {
               part = (got as List<Item>).first;
             }
-            await st.fitItemOn(part, a);
+            final w = await askWhen(context, st, part, 'When was it fitted?');
+            if (w == null || !context.mounted) return;
+            await st.fitItemOn(part, a, date: w);
           },
         ),
       ),
@@ -1862,4 +1968,114 @@ Future<void> mergeItemDialog(BuildContext context, Store st, Item i) async {
   final gone = keep.id == i.id ? other : i;
   final r = await st.mergeItems(keep, gone);
   if (context.mounted && linkSaved(context, r)) Navigator.pop(context);
+}
+
+/// Each purchase recorded both as a part and as a shelf item: keep one.
+class PartShelfTwinsPage extends StatelessWidget {
+  const PartShelfTwinsPage({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final st = StoreScope.of(context);
+    final twins = partShelfTwins(st.items, st.shelf);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Recorded twice')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text(
+            'Each of these was bought once but is recorded both as a part '
+            'and on the shelf. Keep the one that fits: a part goes on a car '
+            '(or is a spare for one); the shelf is for tools and things that '
+            'get used up. The other record is deleted; the purchase stays.',
+            style: TextStyle(color: PL.muted),
+          ),
+          for (final (i, x) in twins)
+            Card(
+              margin: const EdgeInsets.only(top: 12),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      purchaseOf(st, i)?.item ?? i.name,
+                      style: PL.heading(15),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Part: ${i.name} · ${i.state} · '
+                      '${st.car(i.carId)?.title ?? 'Workshop'}',
+                    ),
+                    Text('Shelf: ${x.name} · ${x.kind}'),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        OutlinedButton(
+                          onPressed: () async {
+                            if (!await confirm(
+                              context,
+                              'Keep the part?',
+                              '“${x.name}” is deleted from the shelf. The '
+                                  'part “${i.name}” stays.',
+                            )) {
+                              return;
+                            }
+                            st.deleteDoc(st.shelfRef, x.id);
+                            st.setCostInv(i.costCar, i.cost, '');
+                          },
+                          child: const Text('Keep the part'),
+                        ),
+                        OutlinedButton(
+                          onPressed: () async {
+                            if (!await confirm(
+                              context,
+                              'Keep it on the shelf?',
+                              'The part “${i.name}” is deleted. “${x.name}” '
+                                  'stays on the shelf.',
+                            )) {
+                              return;
+                            }
+                            final kept = await st.deleteItemChecked(i);
+                            if (!context.mounted) return;
+                            if (kept.isNotEmpty) {
+                              snack(context, 'Kept: ${kept.join('; ')}.');
+                            }
+                          },
+                          child: const Text('Keep on the shelf'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (twins.isEmpty) const Empty('Nothing recorded twice.'),
+        ],
+      ),
+    );
+  }
+}
+
+/// When a part was fitted or taken off, asked every time (owner
+/// 2026-12-15: "fitted today" was wrong for parts fitted long ago). The
+/// purchase date is offered first when there is one. Null = cancelled;
+/// '' = not known.
+Future<String?> askWhen(
+  BuildContext context,
+  Store st,
+  Item i,
+  String title, {
+  String current = '',
+}) {
+  final buy = purchaseOf(st, i);
+  return pickHistDate(
+    context,
+    current,
+    title: title,
+    auto: buy == null || buy.tarih.isEmpty
+        ? null
+        : ('The purchase date (${fmtD(buy.tarih)})', () async => buy.tarih),
+  );
 }

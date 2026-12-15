@@ -69,7 +69,7 @@ void main() {
     t,
   ) async {
     if (shots) await t.runAsync(loadFonts);
-    t.view.physicalSize = const Size(1236, 2700);
+    t.view.physicalSize = const Size(1236, 3600);
     t.view.devicePixelRatio = 3;
     addTearDown(t.view.reset);
     late Store st;
@@ -119,7 +119,9 @@ void main() {
     );
     await t.tap(find.text('open'));
     await t.pumpAndSettle();
-    await t.tap(find.byTooltip('Split into pieces'));
+    await t.ensureVisible(find.text('Split into pieces…'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Split into pieces…'));
     await t.pumpAndSettle();
     expect(find.text('Split Door handle, pair'), findsOneWidget);
     expect(find.text('Door handle LH'), findsOneWidget);

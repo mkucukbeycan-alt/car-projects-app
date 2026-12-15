@@ -1268,6 +1268,10 @@ extension ShelfInUse on Store {
   Future<String> moveItemToShelf(Item i, {String kind = 'Consumable'}) async {
     final why = whyNotToShelf(i);
     if (why.isNotEmpty) return why;
+    if (i.cost.isNotEmpty &&
+        shelf.any((x) => x.costCar == i.costCar && x.cost == i.cost)) {
+      return 'its purchase is already on the shelf; delete this part instead';
+    }
     final b = db.batch()
       ..set(shelfRef.doc(i.id), {
         'name': i.name,
@@ -1306,6 +1310,12 @@ extension ShelfInUse on Store {
   Future<String> moveShelfToParts(ShelfItem x) async {
     final why = whyNotToParts(x);
     if (why.isNotEmpty) return why;
+    // A part of the same purchase already exists: moving would record the
+    // one thing twice (owner 2026-12-15, headlight removal tool).
+    if (x.cost.isNotEmpty &&
+        items.any((i) => i.costCar == x.costCar && i.cost == x.cost)) {
+      return 'its purchase is already a part; delete this shelf item instead';
+    }
     final b = db.batch()
       ..set(itemsRef.doc(x.id), {
         'name': x.name,

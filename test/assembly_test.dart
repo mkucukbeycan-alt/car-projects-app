@@ -341,6 +341,10 @@ void main() {
       await t.pumpAndSettle();
       await shot(t, '1-pick-engine');
       await t.tap(find.text('SBF 302 V8').last);
+      await t.pumpAndSettle();
+      // When? (owner 2026-12-15: never silently today.)
+      expect(find.text('When was it fitted?'), findsOneWidget);
+      await t.tap(find.textContaining('Today ('));
       await settle(t);
       expect(st.item('alt')!.on, 'v8');
       // The V8's page lists it.

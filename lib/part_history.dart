@@ -225,7 +225,7 @@ List<Map<String, dynamic>> handEvents(
   String slot = '',
   String on = '',
 }) => [
-  if (i.history.isEmpty) baselineOf(i, today: date),
+  ...baselineBefore(i, date),
   {
     ...partEvent(
       id: 'h${DateTime.now().microsecondsSinceEpoch}',
@@ -378,4 +378,67 @@ Map<String, dynamic> mergedItem(Item keep, Item gone, {required String date}) {
       ),
     ],
   };
+}
+
+/// The baseline events needed before an event dated [date] (owner
+/// 2026-12-15: a part fitted in September but recorded in December). With
+/// no history: the baseline, dated [date] when that is earlier than the
+/// record's creation. With a baseline dated after [date]: that baseline is
+/// reversed and recorded again at [date], so the new event is not hidden
+/// behind "Recorded as In stock" (history stays append-only).
+List<Map<String, dynamic>> baselineBefore(Item i, String date) {
+  String earlier(String a, String b) =>
+      b.isNotEmpty &&
+          (a.isEmpty || periodStart(b).compareTo(periodStart(a)) < 0)
+      ? b
+      : a;
+  if (i.history.isEmpty) {
+    final b = baselineOf(i, today: date);
+    return [
+      {...b, 'date': earlier('${b['date']}', date)},
+    ];
+  }
+  final base = effectiveEvents(i.history)
+      .where((x) => x.act == 'baseline')
+      .firstOrNull;
+  if (base == null ||
+      date.isEmpty ||
+      periodStart(date).compareTo(periodStart(base.date)) >= 0) {
+    return const [];
+  }
+  final stamp = DateTime.now().microsecondsSinceEpoch;
+  final old = i.history.firstWhere((m) => m['id'] == base.id);
+  return [
+    partEvent(
+      id: 'r$stamp',
+      act: 'reversed',
+      date: base.date,
+      corrects: base.id,
+    ),
+    {...old, 'id': 'base$stamp', 'date': date},
+  ];
+}
+
+/// The events that move event [id] of [i] to [date]: its reversal and the
+/// same event again at the new date (owner 2026-12-15: "fitted today" was
+/// wrong for a part fitted long ago). Nothing is edited or deleted.
+List<Map<String, dynamic>> redateEvents(Item i, String id, String date) {
+  final old = i.history.firstWhere((m) => m['id'] == id);
+  final stamp = DateTime.now().microsecondsSinceEpoch + 1;
+  return [
+    partEvent(
+      id: 'r$stamp',
+      act: 'reversed',
+      date: '${old['date'] ?? ''}',
+      corrects: id,
+    ),
+    ...baselineBefore(i, date),
+    {...old, 'id': 'h$stamp', 'date': date, 'by': 'hand'},
+  ];
+}
+
+/// The event of [i]'s current fitting ('' when none recorded).
+String lastFitId(Item i) {
+  final f = effectiveEvents(i.history).where((x) => x.act == 'fitted');
+  return f.isEmpty ? '' : f.last.id;
 }

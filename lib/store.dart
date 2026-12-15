@@ -2610,11 +2610,30 @@ class Store extends ChangeNotifier {
 
   /// Fits [i] into build sheet position [slot] of [car]: the item becomes
   /// Fitted on that car and the position lists it, in one batch.
+  /// Moves event [id] of [i] to [date] (a reversal and the event again;
+  /// owner 2026-12-15).
+  Future<SyncState> redatePartEvent(Item i, String id, String date) {
+    final s = _commit([
+      (b) => b.update(itemsRef.doc(i.id), {
+        'history': FieldValue.arrayUnion(redateEvents(i, id, date)),
+      }),
+    ], what: 'Changing a date of ${i.name}');
+    if (i.carId.isNotEmpty) {
+      logChange(
+        i.carId,
+        'Part: ${i.name} date changed to ${date.isEmpty ? 'not known' : date}',
+        group: 'Inventory',
+      );
+    }
+    return s;
+  }
+
   Future<SyncState> fitItem(
     Item i,
     String car,
     BuildItem? slot, {
     Map<String, String> loc = const {},
+    String? date,
   }) {
     final old = i.slot.isEmpty ? null : i.slot;
     // A position gives a part with no location its location.
@@ -2639,7 +2658,7 @@ class Store extends ChangeNotifier {
           handEvents(
             i,
             act: 'fitted',
-            date: todayStr(),
+            date: date ?? todayStr(),
             car: car,
             slot: slot?.id ?? '',
           ),
@@ -2654,7 +2673,7 @@ class Store extends ChangeNotifier {
           'items': FieldValue.arrayUnion([i.id]),
         }),
       // An engine or gearbox brings the parts fitted on it.
-      ..._carryOps(i, state: 'Fitted', car: car, fittedToCar: true),
+      ..._carryOps(i, state: 'Fitted', car: car, fittedToCar: true, date: date),
     ], what: 'Fitting ${i.name}');
     logChange(
       car,
@@ -2671,6 +2690,7 @@ class Store extends ChangeNotifier {
     String state = 'Removed',
     bool toWorkshop = false,
     bool history = true,
+    String? date,
   }) {
     final s = _commit([
       (b) => b.update(itemsRef.doc(i.id), {
@@ -2683,7 +2703,7 @@ class Store extends ChangeNotifier {
             handEvents(
               i,
               act: 'removed',
-              date: todayStr(),
+              date: date ?? todayStr(),
               car: i.carId,
               state: state,
             ),
@@ -2696,7 +2716,12 @@ class Store extends ChangeNotifier {
       // The parts on it leave with it (an engine taken out keeps its
       // alternator); a page edit carries them itself (history false).
       if (history)
-        ..._carryOps(i, state: state, car: toWorkshop ? '' : i.carId),
+        ..._carryOps(
+          i,
+          state: state,
+          car: toWorkshop ? '' : i.carId,
+          date: date,
+        ),
     ], what: 'Moving ${i.name}');
     if (i.carId.isNotEmpty) {
       logChange(
@@ -2773,7 +2798,7 @@ class Store extends ChangeNotifier {
   /// Fits [part] onto [assembly] (owner 2026-12-15: the alternator onto
   /// the SBF 302 V8 in stock): Fitted, on the assembly, with its car; off
   /// any build sheet position; a dated event. Parts on [part] follow it.
-  Future<SyncState> fitItemOn(Item part, Item assembly) {
+  Future<SyncState> fitItemOn(Item part, Item assembly, {String? date}) {
     final why = whyNotFitOn(part, assembly, items);
     if (why.isNotEmpty) {
       _onError(SyncError('Fitting ${part.name}', why));
@@ -2790,7 +2815,7 @@ class Store extends ChangeNotifier {
           handEvents(
             part,
             act: 'fitted',
-            date: todayStr(),
+            date: date ?? todayStr(),
             car: car,
             on: assembly.id,
           ),
@@ -2806,6 +2831,7 @@ class Store extends ChangeNotifier {
           state: 'Fitted',
           car: car,
           fittedToCar: onCarNow(assembly, {for (final i in items) i.id: i}),
+          date: date,
         ),
     ], what: 'Fitting ${part.name} on ${assembly.name}');
     for (final c in {car, part.carId}) {

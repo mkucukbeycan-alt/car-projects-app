@@ -1384,6 +1384,12 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('HISTORY'), findsOneWidget);
+    // The part page grew (Merge / Split buttons): scroll to the last line.
+    await t.scrollUntilVisible(
+      find.text('Fitted · 997 · Door trim'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Fitted · 997 · Door trim'), findsOneWidget);
     expect(find.text('Recorded as In stock'), findsOneWidget);
   });

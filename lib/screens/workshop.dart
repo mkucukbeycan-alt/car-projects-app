@@ -229,8 +229,10 @@ class _ShelfEditorState extends State<ShelfEditor> {
                 )) {
                   return;
                 }
-                await st.moveShelfToParts(live);
-                if (context.mounted) Navigator.pop(context);
+                final no = await st.moveShelfToParts(live);
+                if (!context.mounted) return;
+                if (no.isNotEmpty) return snack(context, 'Not moved: $no.');
+                Navigator.pop(context);
               },
             ),
           if (!isNew)
