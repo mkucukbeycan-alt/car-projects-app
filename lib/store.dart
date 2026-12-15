@@ -779,6 +779,87 @@ class Store extends ChangeNotifier {
     );
   }
 
+  /// One unit recorded on two lines (owner 2026-12-15: "V8 engine
+  /// assembly and block are the same thing"): [gone] is merged into
+  /// [keep] in one batch. [keep] takes [gone]'s missing details, photos,
+  /// physical parts, the lines sitting on it, and every record that
+  /// pointed at it (fitted parts, Work done, Factory vs now); then [gone]
+  /// is deleted. Logged.
+  Future<SyncState> mergeBuild(
+    String car,
+    BuildItem keep,
+    BuildItem gone,
+  ) async {
+    if (keep.id == gone.id) return SyncState.confirmed;
+    String sw(Object? x) => '$x' == gone.id ? keep.id : '$x';
+    List<String> swap(List<String> ids) =>
+        {for (final x in ids) sw(x)}.toList();
+    final c = this.car(car);
+    final spec = c?.data['spec'];
+    final s = await _commit([
+      (b) => b.set(
+        buildRef(car).doc(keep.id),
+        clean(mergedLine(keep, gone)),
+        SetOptions(merge: true),
+      ),
+      for (final x in linesOn(gone.id, buildOf(car)))
+        (b) => b.set(buildRef(car).doc(x.id), {
+          'on': keep.id,
+        }, SetOptions(merge: true)),
+      for (final ph in photosOf(car))
+        if (ph.items.contains(gone.id) || ph.roles.containsKey(gone.id))
+          (b) => b.update(photosRef(car).doc(ph.id), {
+            'items': swap(ph.items),
+            'roles': {
+              for (final e in ph.roles.entries)
+                if (e.key != gone.id || !ph.roles.containsKey(keep.id))
+                  sw(e.key): e.value,
+            },
+          }),
+      for (final i in items)
+        if (i.slot == gone.id)
+          (b) => b.update(itemsRef.doc(i.id), {'slot': keep.id}),
+      for (final j in jobsOf(car))
+        if (((j.data['parts'] as List?) ?? const []).any(
+          (x) => x is Map && x['slot'] == gone.id,
+        ))
+          (b) => b.update(jobsRef(car).doc(j.id), {
+            'parts': [
+              for (final x in (j.data['parts'] as List))
+                if (x is Map && x['slot'] == gone.id)
+                  {...x, 'slot': keep.id}
+                else
+                  x,
+            ],
+          }),
+      if (spec is List &&
+          spec.any(
+            (l) => l is Map && (l['parts'] as List?)?.contains(gone.id) == true,
+          ))
+        (b) => b.update(carsRef.doc(car), {
+          'spec': [
+            for (final l in spec)
+              if (l is Map && l['parts'] is List)
+                {
+                  ...l,
+                  'parts': swap([for (final x in l['parts'] as List) '$x']),
+                }
+              else
+                l,
+          ],
+        }),
+      (b) => b.delete(buildRef(car).doc(gone.id)),
+    ], what: 'Merging ${gone.name} into ${keep.name}');
+    if (s != SyncState.failed) {
+      logChange(
+        car,
+        'Merged ${gone.name} into ${keep.name} (one part, recorded twice)',
+        group: keep.unit,
+      );
+    }
+    return s;
+  }
+
   /// Writes the moves the owner ticked on the tidy page, in one batch,
   /// with one change-log line. Only the named fields change.
   Future<SyncState> tidyBuild(

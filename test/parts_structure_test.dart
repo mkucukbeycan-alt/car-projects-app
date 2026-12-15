@@ -21,7 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'parts_first_test.dart' show loadFonts, shots, tapIn;
-import 'stage3_test.dart' show carDoc, garage, settleDown;
+import 'stage3_test.dart' show carDoc, col, garage, settleDown;
 
 BuildItem bi(String id, Map<String, dynamic> m) => BuildItem(id, m);
 
@@ -29,10 +29,10 @@ BuildItem bi(String id, Map<String, dynamic> m) => BuildItem(id, m);
 /// axle side still filed under the old Drivetrain.
 Future<(FakeFirebaseFirestore, Store)> mustangList() async {
   final (db, st) = await garage();
-  await carDoc(db, 'm').set({
-    'name': "74' Ford Mustang II",
-    'year': 1974,
-  }, SetOptions(merge: true));
+  await carDoc(
+    db,
+    'm',
+  ).set({'name': "74' Ford Mustang II", 'year': 1974}, SetOptions(merge: true));
   final b = carDoc(db, 'm').collection('build');
   const v6 = 'Engine: 2.8 V6';
   for (final (id, m) in <(String, Map<String, dynamic>)>[
@@ -60,6 +60,41 @@ Future<(FakeFirebaseFirestore, Store)> mustangList() async {
   ]) {
     await b.doc(id).set({'place': 'Fitted', ...m});
   }
+  await settleDown();
+  return (db, st);
+}
+
+Future<(FakeFirebaseFirestore, Store)> withV8() async {
+  final (db, st) = await mustangList();
+  final b = carDoc(db, 'm').collection('build');
+  const off = {'place': 'Off the car', 'fate': 'Waiting to be fitted'};
+  for (final (id, m) in <(String, Map<String, dynamic>)>[
+    ('v8a', {'name': 'V8 Engine assembly', 'number': 'E0AE D3 ??'}),
+    (
+      'v8b',
+      {
+        'name': 'V8 Engine block',
+        'number': 'E0AE-D3C',
+        'note': 'Block casting',
+      },
+    ),
+    ('heads', {'name': 'Cylinder heads', 'number': 'D1OE-AA'}),
+    ('tc8', {'name': 'Timing cover', 'number': 'D4OE-6069-AA'}),
+    ('clA', {'name': 'Clutch assembly', 'system': 'Engine'}),
+  ]) {
+    await b.doc(id).set({...off, ...m});
+  }
+  await carDoc(db, 'm').collection('photos').doc('ph').set({
+    'url': 'x',
+    'items': ['v8b'],
+    'role': 'Part number',
+  });
+  await col(db, 'inventory').doc('blk').set({
+    'name': '302 block',
+    'state': 'In stock',
+    'carId': 'm',
+    'slot': 'v8b',
+  });
   await settleDown();
   return (db, st);
 }
@@ -269,15 +304,65 @@ void main() {
     });
   });
 
+  group('one engine on two lines (V8 assembly and block)', () {
+    test('flagged as one unit twice; its pieces wait for the merge', () async {
+      final (_, st) = await withV8();
+      final lines = st.buildOf('m');
+      expect(
+        isUnitLine(lines.firstWhere((b) => b.id == 'clA'), lines),
+        isFalse,
+      );
+      final d = doubleCounts(lines).firstWhere((d) => d.sameUnit);
+      expect(d.lines.map((b) => b.id).toSet(), {'v8a', 'v8b'});
+      expect(keepOf(d.lines, lines).id, 'v8a');
+      final ids = tidyProposals(lines).map((p) => p.line.id);
+      expect(ids, isNot(contains('heads')));
+      expect(ids, isNot(contains('tc8')));
+      // The fitted V6 and the V8 off the car are not the same engine.
+      expect(doubleCounts(lines).where((d) => d.sameUnit).length, 1);
+    });
+
+    test('merge: the block line goes into the assembly', () async {
+      final (db, st) = await withV8();
+      final lines = st.buildOf('m');
+      final a = lines.firstWhere((b) => b.id == 'v8a');
+      final b = lines.firstWhere((b) => b.id == 'v8b');
+      await st.mergeBuild('m', a, b);
+      await settleDown();
+      final kept = await line(db, 'v8a');
+      expect(kept['number'], 'E0AE D3 ?? / E0AE-D3C');
+      expect(kept['note'], 'V8 Engine block: Block casting');
+      expect(kept['place'], 'Off the car');
+      expect(
+        (await carDoc(db, 'm').collection('build').doc('v8b').get()).exists,
+        isFalse,
+      );
+      final ph = await carDoc(db, 'm').collection('photos').doc('ph').get();
+      expect(ph.data()!['items'], ['v8a']);
+      expect(
+        (await col(db, 'inventory').doc('blk').get()).data()!['slot'],
+        'v8a',
+      );
+      // Now the V8's heads and timing cover are offered onto it.
+      final p = {for (final x in tidyProposals(st.buildOf('m'))) x.line.id: x};
+      expect(p['heads']!.unit!.id, 'v8a');
+      expect(p['tc8']!.unit!.id, 'v8a');
+    });
+  });
+
   group('screens', () {
-    Future<Store> open(WidgetTester t, Widget Function(Store) page) async {
+    Future<Store> open(
+      WidgetTester t,
+      Widget Function(Store) page, {
+      Future<(FakeFirebaseFirestore, Store)> Function() data = mustangList,
+    }) async {
       if (shots) await t.runAsync(loadFonts);
       t.view.physicalSize = const Size(1236, 2700);
       t.view.devicePixelRatio = 3;
       addTearDown(t.view.reset);
       late Store st;
       await t.runAsync(() async {
-        final (_, s) = await mustangList();
+        final (_, s) = await data();
         st = s;
       });
       await t.pumpWidget(
@@ -395,6 +480,34 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('On it (3)'), findsOneWidget);
       await shot(t, '7-v6-page');
+    });
+
+    testWidgets('check page: the V8 twice, merge offered', (t) async {
+      final st = await open(
+        t,
+        (s) => TidyPartsPage(car: mustang(s)),
+        data: withV8,
+      );
+      final merge = find.byKey(const ValueKey('merge-v8b'));
+      await t.scrollUntilVisible(
+        merge,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.drag(find.byType(Scrollable).first, const Offset(0, -500));
+      await t.pumpAndSettle();
+      expect(
+        find.text('Merge V8 Engine block into V8 Engine assembly'),
+        findsOneWidget,
+      );
+      await shot(t, '8-check-v8-twice');
+      await t.ensureVisible(merge);
+      await t.tap(merge);
+      await t.pumpAndSettle();
+      await shot(t, '9-merge-confirm');
+      await t.tap(find.text('Merge').last);
+      await settle(t);
+      expect(st.buildOf('m').any((b) => b.id == 'v8b'), isFalse);
     });
   });
 }

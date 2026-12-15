@@ -135,8 +135,8 @@ class _TidyPartsPageState extends State<TidyPartsPage> {
             const Padding(
               padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
               child: Text(
-                'Nothing is changed here. Open a line to delete or merge it '
-                'if it really is the same part twice.',
+                'Nothing changes unless you merge. Open a line to delete or '
+                'merge it if it really is the same part twice.',
                 style: TextStyle(color: PL.muted),
               ),
             ),
@@ -149,7 +149,10 @@ class _TidyPartsPageState extends State<TidyPartsPage> {
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
                       child: Text(
-                        d.samePhysical
+                        d.sameUnit
+                            ? 'The same ${unitSystem(d.lines.first).toLowerCase()} '
+                                  'on ${d.lines.length} lines?'
+                            : d.samePhysical
                             ? 'One physical part on ${d.lines.length} lines '
                                   '(${st.item(d.what)?.name ?? 'part'})'
                             : '${d.what} is on the list ${d.lines.length} '
@@ -157,6 +160,32 @@ class _TidyPartsPageState extends State<TidyPartsPage> {
                         style: const TextStyle(color: PL.orange),
                       ),
                     ),
+                    if (d.sameUnit && d.lines.length == 2)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+                        child: Builder(
+                          builder: (context) {
+                            final keep = keepOf(d.lines, lines);
+                            final gone = d.lines.firstWhere(
+                              (b) => b.id != keep.id,
+                            );
+                            return OutlinedButton.icon(
+                              key: ValueKey('merge-${gone.id}'),
+                              icon: const Icon(Icons.call_merge, size: 18),
+                              label: Text(
+                                'Merge ${gone.name} into ${keep.name}',
+                              ),
+                              onPressed: () => confirmMergeBuild(
+                                context,
+                                st,
+                                car,
+                                keep,
+                                gone,
+                              ),
+                            );
+                          },
+                        ),
+                      ),
                     for (final b in d.lines)
                       ListTile(
                         dense: true,
