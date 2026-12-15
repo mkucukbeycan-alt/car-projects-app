@@ -18,8 +18,26 @@ const bundledBays = {
   'mustang_ii': 'Mustang II Ghia, black (cut-out)',
 };
 
-/// Cut-outs whose paint can be recoloured (they have a paint layer).
-const _paintable = {'porsche_997'};
+/// How a bundled cut-out stands in its bay: its width / height, where its
+/// tyres touch the floor (share of the picture width, front then rear) and
+/// optional nudges (size, and left/right and up/down as a share of the
+/// space). Pictures not listed here use the defaults.
+class BayFit {
+  final double aspect, front, rear, scale, dx, dy;
+  const BayFit(
+    this.aspect, {
+    this.front = .22,
+    this.rear = .78,
+    this.scale = 1,
+    this.dx = 0,
+    this.dy = 0,
+  });
+}
+
+const bayFits = {
+  'porsche_997': BayFit(1200 / 374, front: .226, rear: .776),
+  'mustang_ii': BayFit(575 / 178, front: .218, rear: .785),
+};
 
 String bayAsset(String name) => 'assets/garage/$name.png';
 
@@ -47,20 +65,20 @@ String? autoBay(Car c) {
   } else if (c.bay.isNotEmpty) {
     return ('url', c.bay);
   }
+  // A photo cut-out always shows the car as photographed (owner
+  // 2026-12-15); a chosen paint colour only tints the drawn body styles.
   final a = autoBay(c);
-  // A cut-out that can't be repainted gives way to a body style once the
-  // car has a colour of its own.
-  if (a != null && (c.paint == null || _paintable.contains(a))) {
-    return ('asset', a);
-  }
+  if (a != null) return ('asset', a);
   return ('body', bodyStyleOf(c));
 }
 
-/// The car's side view, fitted to the bottom of the space given, in its
-/// paint colour where the picture allows it.
+/// The car's side view, fitted to the bottom of the space given (drawn
+/// body styles in the car's paint colour). With [shadows], a bundled photo
+/// cut-out gets a dark contact shadow under each tyre.
 class BayPicture extends StatelessWidget {
   final Car car;
-  const BayPicture(this.car, {super.key});
+  final bool shadows;
+  const BayPicture(this.car, {super.key, this.shadows = false});
 
   @override
   Widget build(BuildContext context) {
@@ -73,12 +91,16 @@ class BayPicture extends StatelessWidget {
     // picked, so the drawing and the colour label agree (board, stage 1).
     // Cut-outs keep their own colours.
     final paint = car.paint ?? (kind == 'body' ? namedPaint(car.color) : null);
-    final canPaint = kind == 'body' || _paintable.contains(name);
+    final canPaint = kind == 'body';
     Widget img(String f) => Image.asset(
       bayAsset(f),
       fit: BoxFit.contain,
       alignment: Alignment.bottomCenter,
     );
+    final fit = bayFits[name];
+    if (kind == 'asset' && fit != null) {
+      return _FittedCutOut(file, fit, shadows);
+    }
     // UX-03: no maker's badge on the drawing; the logo stays on the
     // information cards (plaque, dossier header, car page).
     return Stack(
@@ -95,7 +117,75 @@ class BayPicture extends StatelessWidget {
   }
 }
 
-/// Shrinks to 1400 px wide, trims see-through edges, keeps it a PNG.
+/// A bundled cut-out placed by its [BayFit]: as large as the space allows
+/// without stretching, centred, tyres on the bottom edge.
+class _FittedCutOut extends StatelessWidget {
+  final String file;
+  final BayFit fit;
+  final bool shadows;
+  const _FittedCutOut(this.file, this.fit, this.shadows);
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final bw = box.maxWidth, bh = box.maxHeight;
+      final w = (bw / bh > fit.aspect ? bh * fit.aspect : bw) * fit.scale;
+      final h = w / fit.aspect;
+      final left = (bw - w) / 2 + fit.dx * bw;
+      final bottom = fit.dy * bh;
+      Widget tyre(double at) => Positioned(
+        left: left + at * w - w * .085,
+        width: w * .17,
+        bottom: bottom - h * .05,
+        height: h * .1,
+        child: const SoftShadow(Color(0xF2000000)),
+      );
+      return Stack(
+        clipBehavior: Clip.none,
+        children: [
+          if (shadows) ...[tyre(fit.front), tyre(fit.rear)],
+          Positioned(
+            left: left,
+            width: w,
+            bottom: bottom,
+            height: h,
+            child: Image.asset(bayAsset(file), fit: BoxFit.fill),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+/// A blurred oval filling its box: shadows on the floor. (A radial
+/// gradient would draw a circle in a wide box, not an oval.)
+class SoftShadow extends StatelessWidget {
+  final Color color;
+  const SoftShadow(this.color, {super.key});
+  @override
+  Widget build(BuildContext context) =>
+      CustomPaint(painter: _OvalShadow(color));
+}
+
+class _OvalShadow extends CustomPainter {
+  final Color color;
+  const _OvalShadow(this.color);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final blur = size.shortestSide * .3;
+    canvas.drawOval(
+      (Offset.zero & size).deflate(blur),
+      Paint()
+        ..color = color
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, blur),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_OvalShadow old) => old.color != color;
+}
+
+/// Shrinks to 1600 px wide, trims see-through edges, keeps it a PNG.
 Uint8List _prepare(Uint8List bytes) {
   final src = im.decodeImage(bytes);
   if (src == null) throw const FormatException('Could not read this picture.');
@@ -104,7 +194,7 @@ Uint8List _prepare(Uint8List bytes) {
     final t = im.trim(o, mode: im.TrimMode.transparent);
     if (t.width > 10 && t.height > 10) o = t;
   }
-  if (o.width > 1400) o = im.copyResize(o, width: 1400);
+  if (o.width > 1600) o = im.copyResize(o, width: 1600);
   return im.encodePng(o, level: 6);
 }
 

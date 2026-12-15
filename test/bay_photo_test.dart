@@ -1,5 +1,7 @@
-// The garage home with the 997 cut out of Mehmet's own picture of his car
-// (2026-12-15): dark green, top up, no crest on the door.
+// The garage home as layered parking bays (owner brief 2026-12-15): shared
+// dark concrete floor, yellow lines drawn in code, the car photo cut-out
+// with tyre shadows, and live bay numbers. The 997 is cut out of Mehmet's
+// own picture of his car: dark green, top up, no crest on the door.
 // With SHOTS=1 this also writes screenshots
 // (SHOTS=1 flutter test --update-goldens test/bay_photo_test.dart).
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -41,7 +43,13 @@ Store _store({int? paint}) {
   return st;
 }
 
-Future<void> _garage(WidgetTester t, Store st, Size size, String name) async {
+Future<void> _garage(
+  WidgetTester t,
+  Store st,
+  Size size,
+  String name, {
+  double scroll = 0,
+}) async {
   if (shots) await t.runAsync(loadFonts);
   t.view.physicalSize = size * 3;
   t.view.devicePixelRatio = 3;
@@ -63,6 +71,10 @@ Future<void> _garage(WidgetTester t, Store st, Size size, String name) async {
     }
   });
   await t.pumpAndSettle();
+  if (scroll > 0) {
+    await t.drag(find.byType(ListView), Offset(0, -scroll));
+    await t.pumpAndSettle();
+  }
   expect(t.takeException(), isNull);
   if (shots) {
     await expectLater(
@@ -73,7 +85,7 @@ Future<void> _garage(WidgetTester t, Store st, Size size, String name) async {
 }
 
 void main() {
-  test('the 997 still uses its bundled cut-out and can be repainted', () {
+  test('photo cut-outs ignore the paint colour', () {
     final st = _store(paint: 0xFF8E1B1B);
     expect(bayOf(st.cars[0]), ('asset', 'porsche_997'));
     expect(bayOf(st.cars[1]), ('asset', 'mustang_ii'));
@@ -87,12 +99,25 @@ void main() {
     await _garage(t, _store(), const Size(1280, 800), '2-garage-desktop');
   });
 
-  testWidgets('997 repainted (paint layer)', (t) async {
+  testWidgets('bay numbers follow the car order', (t) async {
+    final st = _store();
+    st.cars = st.cars.reversed.toList();
+    await _garage(t, st, const Size(412, 1400), '3-reordered');
+    final p01 = t.getTopLeft(find.text('P01')).dy;
+    final mustang = t.getTopLeft(find.text("74' Mustang II")).dy;
+    final porsche = t.getTopLeft(find.text('Porsche 997.1 C4S Cabriolet')).dy;
+    expect(mustang, lessThan(porsche));
+    expect(p01, lessThan(mustang));
+    expect(find.text('P03'), findsOneWidget); // the empty bay
+  });
+
+  testWidgets('landscape phone', (t) async {
     await _garage(
       t,
-      _store(paint: 0xFF8E1B1B),
-      const Size(412, 600),
-      '3-repainted-red',
+      _store(),
+      const Size(900, 412),
+      '4-landscape',
+      scroll: 330,
     );
   });
 }
