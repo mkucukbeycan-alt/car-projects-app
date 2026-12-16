@@ -8,6 +8,7 @@ import 'package:garage_money/garage_money.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import '../deposit.dart';
 import '../edit.dart';
 import '../format.dart';
 import '../importer.dart' show parseWorkbook;
@@ -394,6 +395,33 @@ class RatesPage extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.only(bottom: 96),
         children: [
+          const SectionTitle('Deposit interest'),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+            child: Text(
+              '${depositLabel(st.deposit, .4)}. Each month earns that '
+              'month\'s rate, compounded monthly, after stopaj: TL money in a '
+              'TL deposit, and the same money in a USD or EUR deposit. '
+              'Refreshed weekly from TCMB EVDS.',
+              style: const TextStyle(color: PL.muted),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 4, 16, 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                key: const ValueKey('deposit-reload'),
+                icon: const Icon(Icons.sync, size: 18),
+                label: const Text('Load deposit rates now'),
+                onPressed: () async {
+                  final msg = await st.refreshDeposit(force: true);
+                  if (context.mounted) RateActions._snack(context, msg);
+                },
+              ),
+            ),
+          ),
+          const SectionTitle('Exchange rates'),
           const Padding(
             padding: EdgeInsets.all(16),
             child: Text(

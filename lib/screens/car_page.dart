@@ -293,11 +293,7 @@ class _CarMoneyState extends State<CarMoney> {
           car.currency == 'EUR' ? 'In USD' : 'In EUR',
           size: 20,
         ),
-        Stat(
-          tl(t.all.tlWithInterest),
-          'TL with ${nf(car.faiz * 100, 0)}% deposit interest',
-          size: 20,
-        ),
+        Stat(tl(t.all.tlWithInterest), 'TL with deposit interest', size: 20),
         if (t.budgetLeft > 0)
           Stat(
             cm(t.projected, car.currency),

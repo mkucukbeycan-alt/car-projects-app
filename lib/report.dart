@@ -53,6 +53,9 @@ class CarReport {
   /// Date of the first purchase cost ('' when none is recorded).
   String bought = '';
 
+  /// Car and spending together in the period (for deposit interest).
+  final paid = Sum();
+
   /// Everything else in the period: maintenance and restoration.
   final since = Sum();
   final maint = Sum();
@@ -110,6 +113,7 @@ CarReport carReport(Car car, List<Cost> costs, Money m, ReportPeriod period) {
       if (c.type == CostType.maintenance) allMaint.add(v);
     }
     if (!period.has(c.tarih, today)) continue;
+    r.paid.add(v);
     if (c.type == CostType.purchase) {
       r.car.add(v);
     } else {

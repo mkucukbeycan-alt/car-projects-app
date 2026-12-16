@@ -651,7 +651,10 @@ class _CarEditorState extends State<CarEditor> {
           const Padding(
             padding: EdgeInsets.only(top: 4, bottom: 16),
             child: Text(
-              'Each payment is converted at the rate of the day it was paid.',
+              'Each payment is converted at the rate of the day it was paid. '
+              'Deposit interest uses the TCMB monthly rates once they are '
+              'loaded (Settings > Exchange rates); the yearly rate below is '
+              'used only until then.',
               style: TextStyle(fontSize: 12),
             ),
           ),
