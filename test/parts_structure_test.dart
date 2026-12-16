@@ -372,6 +372,25 @@ void main() {
     );
   });
 
+  test('a part on a part sits right under it in the tree', () async {
+    final (db, st) = await mustangList();
+    final b = carDoc(db, 'm').collection('build');
+    for (final (id, m) in <(String, Map<String, dynamic>)>[
+      ('fs', {'name': 'Front suspension'}),
+      ('lca', {'name': 'Front lower control arms', 'on': 'fs'}),
+      ('cs', {'name': 'Front coil springs', 'on': 'fs'}),
+      ('bj', {'name': 'Front lower ball joints', 'on': 'lca'}),
+    ]) {
+      await b.doc(id).set({'place': 'Fitted', 'system': 'Chassis', ...m});
+    }
+    await settleDown();
+    final tree = treeLinesOn('fs', st.buildOf('m'));
+    final ids = [for (final (x, _) in tree) x.id];
+    expect(ids.indexOf('bj'), ids.indexOf('lca') + 1);
+    expect(tree.firstWhere((e) => e.$1.id == 'bj').$2, 2);
+    expect(allLinesOn('fs', st.buildOf('m')).length, 3);
+  });
+
   group('one engine on two lines (V8 assembly and block)', () {
     test('flagged as one unit twice; its pieces wait for the merge', () async {
       final (_, st) = await withV8();

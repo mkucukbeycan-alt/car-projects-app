@@ -241,20 +241,27 @@ List<BuildItem> linesOn(String unitId, Iterable<BuildItem> all) => [
     if (b.on == unitId && b.id != unitId) b,
 ];
 
-/// Every line on [unitId], also lines on those, nearest first. Safe
-/// against a loop in the data.
-List<BuildItem> allLinesOn(String unitId, Iterable<BuildItem> all) {
-  final out = <BuildItem>[];
+/// Every line on [unitId], also lines on those, each right after the line
+/// it sits on. Safe against a loop in the data.
+List<BuildItem> allLinesOn(String unitId, Iterable<BuildItem> all) => [
+  for (final (b, _) in treeLinesOn(unitId, all)) b,
+];
+
+/// Every line on [unitId] as a tree, each right under the line it sits on
+/// (owner 2026-12-16: ball joints on the lower control arms showed under
+/// the coil springs). Depth 1 is straight on the unit. Safe against loops.
+List<(BuildItem, int)> treeLinesOn(String unitId, Iterable<BuildItem> all) {
+  final out = <(BuildItem, int)>[];
   final seen = {unitId};
-  final queue = [unitId];
-  while (queue.isNotEmpty) {
-    final id = queue.removeAt(0);
+  void walk(String id, int depth) {
     for (final c in linesOn(id, all)) {
       if (!seen.add(c.id)) continue;
-      out.add(c);
-      queue.add(c.id);
+      out.add((c, depth));
+      walk(c.id, depth + 1);
     }
   }
+
+  walk(unitId, 1);
   return out;
 }
 

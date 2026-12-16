@@ -311,14 +311,8 @@ class _SystemCard extends StatelessWidget {
                 onToggle: () => onUnit(u.id),
               ),
               if (openUnits.contains(u.id)) ...[
-                for (final x in allLinesOn(u.id, lines))
-                  _line(
-                    context,
-                    car,
-                    x,
-                    _depth(x, u.id, lines),
-                    doubled.contains(x.id),
-                  ),
+                for (final (x, depth) in treeLinesOn(u.id, lines))
+                  _line(context, car, x, depth, doubled.contains(x.id)),
                 Padding(
                   padding: const EdgeInsets.only(left: 52),
                   child: Align(
@@ -378,18 +372,6 @@ class _SystemCard extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  /// How many lines down from [top] [b] sits (1 = straight on it).
-  static int _depth(BuildItem b, String top, List<BuildItem> all) {
-    final byId = {for (final x in all) x.id: x};
-    var d = 1;
-    var on = b.on;
-    while (on != top && byId[on] != null && d < 6) {
-      on = byId[on]!.on;
-      d++;
-    }
-    return d;
   }
 }
 
