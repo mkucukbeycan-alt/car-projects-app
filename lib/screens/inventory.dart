@@ -1421,10 +1421,31 @@ Future<Item?> pickStockFor(
   Car car,
   BuildItem pos, {
   bool fittedToo = false,
+}) => pickStockGroupFor(
+  context,
+  st,
+  car,
+  pos,
+  fittedToo: fittedToo,
+).then((g) => g?.first);
+
+/// As [pickStockFor], but returns every piece of the picked group, so
+/// identical spares can go on a line together (owner 2026-12-16: three
+/// spare rims, only Rim #1 could be linked). Pieces already on [pos] are
+/// left out.
+Future<List<Item>?> pickStockGroupFor(
+  BuildContext context,
+  Store st,
+  Car car,
+  BuildItem pos, {
+  bool fittedToo = false,
 }) {
   final stock = [
     for (final i in st.items)
-      if (i.inStock && (i.carId.isEmpty || i.carId == car.id)) i,
+      if (i.inStock &&
+          (i.carId.isEmpty || i.carId == car.id) &&
+          !pos.items.contains(i.id))
+        i,
   ];
   int order(List<Item> a, List<Item> b) {
     final d = stockScore(b.first, pos, st) - stockScore(a.first, pos, st);
@@ -1475,7 +1496,7 @@ Future<Item?> pickStockFor(
         );
       },
     ),
-  ).then((g) => g?.first);
+  );
 }
 
 /// Parts fitted to [car] that sit on no build line and on no engine.
