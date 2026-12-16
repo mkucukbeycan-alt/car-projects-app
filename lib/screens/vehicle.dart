@@ -108,7 +108,7 @@ class VehiclePage extends StatefulWidget {
   final VSection section;
 
   /// The sub-view of a section with chips (Work plan: To do, Wishlist,
-  /// Work done; Parts: on the car, off the car; Finances: Summary, Costs,
+  /// Work done; Parts: on the car, off the car; Finances: Report, Costs,
   /// Budget).
   final int sub;
   const VehiclePage({

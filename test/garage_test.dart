@@ -285,7 +285,7 @@ void main() {
     // The old car page links land on the same places.
     await t.pumpWidget(const SizedBox());
     await _show(t, st, const CarPage(carId: 'c1', initialTab: 4));
-    expect(find.text('Summary'), findsOneWidget);
+    expect(find.text('Report'), findsOneWidget);
     expect(find.text('SPEC · 1 CHANGED'), findsNothing);
     await t.pumpWidget(const SizedBox());
     await _show(
