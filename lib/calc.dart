@@ -1,6 +1,7 @@
 // Per-car totals on top of the shared money engine.
 import 'package:garage_money/garage_money.dart';
 
+import 'allocation.dart' show shareOf;
 import 'models.dart';
 
 MoneySettings settingsOf(Car car) =>
@@ -93,6 +94,30 @@ CarTotals carTotals(Car car, List<Cost> costs, List<Budget> budgets, Money m) {
       t.budgetLeft += car.currency == 'EUR'
           ? Money.toEur(l.left, b.pb, cur)
           : Money.toUsd(l.left, b.pb, cur);
+    }
+  }
+  return t;
+}
+
+/// A job's total in the car's currency: linked costs at their own dates,
+/// other lines at the job's date.
+double jobTotal(Job j, Car car, List<Cost> costs, Money m) {
+  final byId = {for (final c in costs) c.id: c};
+  var t = 0.0;
+  for (final l in j.lines) {
+    if (l.costIds.isNotEmpty) {
+      for (final id in l.costIds) {
+        final c = byId[id];
+        final v = c == null ? null : valueOf(c, car, m);
+        if (v == null) continue;
+        // A share (R3) takes its part of the cost's value at the cost's
+        // own date and currency.
+        final whole = (c!.tutar ?? 0).toDouble();
+        final part = whole == 0 ? 1.0 : shareOf(l, c) / whole;
+        t += v.inCur(car.currency) * part;
+      }
+    } else if (l.tutar != null && j.tarih.isNotEmpty) {
+      t += m.convert(l.tutar!, l.pb, car.currency, j.tarih) ?? 0;
     }
   }
   return t;

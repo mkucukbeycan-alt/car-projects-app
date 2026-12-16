@@ -25,29 +25,7 @@ import '../location.dart' show locText;
 import 'job_photos.dart';
 import 'location_picker.dart';
 
-/// A job's total in the car's currency: linked costs at their own dates,
-/// other lines at the job's date.
-double jobTotal(Job j, Car car, List<Cost> costs, Money m) {
-  final byId = {for (final c in costs) c.id: c};
-  var t = 0.0;
-  for (final l in j.lines) {
-    if (l.costIds.isNotEmpty) {
-      for (final id in l.costIds) {
-        final c = byId[id];
-        final v = c == null ? null : valueOf(c, car, m);
-        if (v == null) continue;
-        // A share (R3) takes its part of the cost's value at the cost's
-        // own date and currency.
-        final whole = (c!.tutar ?? 0).toDouble();
-        final part = whole == 0 ? 1.0 : shareOf(l, c) / whole;
-        t += v.inCur(car.currency) * part;
-      }
-    } else if (l.tutar != null && j.tarih.isNotEmpty) {
-      t += m.convert(l.tutar!, l.pb, car.currency, j.tarih) ?? 0;
-    }
-  }
-  return t;
-}
+export '../calc.dart' show jobTotal;
 
 class JobsTab extends StatefulWidget {
   final Car car;

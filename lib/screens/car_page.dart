@@ -16,6 +16,7 @@ import '../shelf.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'car_report.dart';
 import 'cost_editor.dart';
 import 'vehicle.dart';
 
@@ -54,7 +55,7 @@ class CarPage extends StatelessWidget {
   }
 }
 
-/// Finances of [car]: Summary, Costs, Budget ([initial] picks one).
+/// Finances of [car]: Report, Costs, Budget ([initial] picks one).
 class CarMoney extends StatefulWidget {
   final Car car;
   final int initial;
@@ -64,7 +65,7 @@ class CarMoney extends StatefulWidget {
 }
 
 class _CarMoneyState extends State<CarMoney> {
-  late int money = widget.initial; // Summary, Costs, Budget
+  late int money = widget.initial; // Report, Costs, Budget
   double? margin; // while sliding; saved when the finger lifts
 
   Widget _seg(
@@ -131,7 +132,7 @@ class _CarMoneyState extends State<CarMoney> {
               ),
             ),
       body: _seg(
-        ['Summary', 'Costs (${costs.length})', 'Budget (${budgets.length})'],
+        ['Report', 'Costs (${costs.length})', 'Budget (${budgets.length})'],
         money,
         (i) => money = i,
         switch (money) {
@@ -160,7 +161,8 @@ class _CarMoneyState extends State<CarMoney> {
     );
   }
 
-  /// Totals by type and the asking price with the margin slider.
+  /// The report (car_report.dart), then the asking price with the margin
+  /// slider.
   Widget _summary(
     BuildContext context,
     Store st,
@@ -180,23 +182,13 @@ class _CarMoneyState extends State<CarMoney> {
     return ListView(
       padding: const EdgeInsets.only(bottom: 96),
       children: [
-        _header(car, t, m),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          child: Wrap(
-            spacing: 26,
-            runSpacing: 12,
-            children: [
-              for (final ty in CostType.values)
-                Stat(
-                  cm(t.of(t.byType[ty]), cur),
-                  ty.label,
-                  size: 20,
-                  color: typeColor(ty),
-                ),
-            ],
-          ),
+        CarReportView(
+          car: car,
+          costs: [...st.costsOf(car.id), ...charged],
+          budgetLeft: t.budgetLeft,
+          openBudgets: t.openBudgets,
         ),
+        if (t.badDates.isNotEmpty || t.badSaleDate) _header(car, t, m),
         if (charged.isNotEmpty) ...[
           const SectionTitle('Charged from the garage shelf'),
           for (final c in charged)

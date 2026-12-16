@@ -520,7 +520,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('section-finances')));
       await t.pumpAndSettle();
-      expect(find.text('Summary'), findsOneWidget);
+      expect(find.text('Report'), findsOneWidget);
       expect(t.takeException(), isNull);
     });
   });
