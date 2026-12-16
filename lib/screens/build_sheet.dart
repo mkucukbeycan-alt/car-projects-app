@@ -24,7 +24,8 @@ import 'tidy_parts_page.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'notebook.dart' show PasteRecordPage;
-import 'inventory.dart' show ItemTile, askWhen, looseOnCar, pickStockFor;
+import 'inventory.dart'
+    show ItemTile, askWhen, looseOnCar, pickStockFor, pickStockGroupFor;
 import 'part_record.dart';
 import 'car_photos.dart';
 import 'job_photos.dart' show pickJobFor;
@@ -1384,9 +1385,37 @@ List<Widget> _fitted(BuildContext context, Store st, Car car, String id) {
           icon: const Icon(Icons.link),
           label: const Text('Link a spare I have…'),
           onPressed: () async {
-            final i = await pickStockFor(context, st, car, pos);
-            if (i == null || !context.mounted) return;
-            await st.linkSpare(i, car.id, pos);
+            final g = await pickStockGroupFor(context, st, car, pos);
+            if (g == null || !context.mounted) return;
+            var pick = [g.first];
+            if (g.length > 1) {
+              final all = await showDialog<bool>(
+                context: context,
+                builder: (d) => AlertDialog(
+                  title: Text('Link all ${g.length}?'),
+                  content: Text(
+                    '${groupName(g)}: ${g.length} identical spares are not '
+                    'on this line yet.',
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(d, false),
+                      child: const Text('Just one'),
+                    ),
+                    FilledButton(
+                      key: const Key('link-all'),
+                      onPressed: () => Navigator.pop(d, true),
+                      child: Text('All ${g.length}'),
+                    ),
+                  ],
+                ),
+              );
+              if (all == null || !context.mounted) return;
+              if (all) pick = g;
+            }
+            for (final i in pick) {
+              await st.linkSpare(i, car.id, pos);
+            }
           },
         ),
       ),

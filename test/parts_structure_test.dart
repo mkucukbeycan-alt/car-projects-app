@@ -848,5 +848,51 @@ void main() {
         expect(st.item('a')!.state, 'Fitted');
       },
     );
+
+    testWidgets('three identical spare rims link to one line together', (
+      t,
+    ) async {
+      final st = await open(
+        t,
+        (s) => BuildItemPage(
+          car: mustang(s),
+          item: s.buildOf('m').firstWhere((b) => b.id == 'sr'),
+        ),
+        data: () async {
+          final r = await mustangList();
+          await carDoc(r.$1, 'm').collection('build').doc('sr').set({
+            'name': 'Spare rims',
+            'system': 'Chassis',
+            'place': 'Off the car',
+            'fate': 'Keep as spare',
+          });
+          for (final n in [1, 2, 3]) {
+            await col(r.$1, 'inventory').doc('rim$n').set({
+              'name': '14" Rim #$n',
+              'state': 'In stock',
+              'carId': 'm',
+              'createdAt': '2026-12-01',
+            });
+          }
+          await settleDown();
+          return r;
+        },
+      );
+      final link = find.byKey(const Key('link-spare'));
+      await t.scrollUntilVisible(
+        link,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.tap(link);
+      await t.pumpAndSettle();
+      await t.tap(find.textContaining('× 3'));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('link-all')));
+      await settle(t);
+      final line = st.buildOf('m').firstWhere((b) => b.id == 'sr');
+      expect(line.items.toSet(), {'rim1', 'rim2', 'rim3'});
+      expect(st.item('rim2')!.state, 'In stock');
+    });
   });
 }
