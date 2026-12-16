@@ -1,0 +1,57 @@
+name: Update deposit interest rates
+
+# Pulls TCMB monthly deposit rates (TL, USD, EUR) from EVDS into
+# web/deposit_rates.json, which the browser version publishes and the app
+# reads (lib/deposit.dart). The EVDS key stays in the EVDS_API_KEY secret
+# (the same key as the diecast app's). Then republishes the browser version.
+# To list all deposit series codes: python3 tool/fetch_deposit_rates.py --list
+on:
+  schedule:
+    - cron: '27 6 */7 * *' # about weekly; TCMB publishes weekly figures
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - tool/fetch_deposit_rates.py
+      - .github/workflows/deposit-rates.yml
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    env:
+      EVDS_API_KEY: ${{ secrets.EVDS_API_KEY }}
+      SERIES: TP.TRY.MT02
+      SERIES_USD: TP.USD.MT02
+      SERIES_EUR: TP.EUR.MT02
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check the secret
+        id: key
+        run: |
+          if [ -z "$EVDS_API_KEY" ]; then
+            echo "::warning::EVDS_API_KEY secret is missing; deposit rates not updated"
+            echo "ok=false" >> $GITHUB_OUTPUT
+          else
+            echo "ok=true" >> $GITHUB_OUTPUT
+          fi
+      - name: Fetch from EVDS
+        if: steps.key.outputs.ok == 'true'
+        run: python3 tool/fetch_deposit_rates.py
+      - name: Commit and republish
+        if: steps.key.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git add web/deposit_rates.json
+          if git diff --cached --quiet; then echo "No change"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update deposit interest rates"
+          git push
+          # A push by this job does not start other workflows: start the
+          # browser version's publish by hand.
+          gh workflow run web.yml --ref main

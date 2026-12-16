@@ -157,6 +157,13 @@ void main() {
           await carDoc(db, 'p').collection('jobs').doc(j.id).set(j.data);
         }
         await col(db, 'garageSettings').doc('main').set({'showAll': false});
+        await col(db, 'rates').doc('deposit').set({
+          'tl': {'2025-01': .45, '2026-01': .40},
+          'usd': {'2025-01': .03},
+          'eur': {'2025-01': .02},
+          'tlSeries': 'TP.TRY.MT02',
+          'loaded': '2026-12-16',
+        });
         st = Store(uid, db: db)
           ..syncWait = const Duration(milliseconds: 300)
           ..serverGet = (q) => q.get();
@@ -199,6 +206,14 @@ void main() {
       expect(find.text('€5,240'), findsOneWidget);
       expect(find.text('BY YEAR'), findsOneWidget);
       expect(find.text('2026 BY MONTH'), findsOneWidget);
+      // Deposit interest: TCMB monthly rates, in a EUR and a TL deposit.
+      final dep = t.widget<Text>(find.byKey(const ValueKey('report-deposit')));
+      expect(dep.data, contains('in a EUR deposit'));
+      expect(dep.data, contains('in a TL deposit'));
+      expect(
+        find.textContaining('TCMB monthly deposit rates to'),
+        findsOneWidget,
+      );
       // The asking price stays below the report.
       expect(find.text('ASKING PRICE'), findsOneWidget);
       await shot(t, '1-report');

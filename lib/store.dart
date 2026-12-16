@@ -41,6 +41,7 @@ import 'reimport.dart';
 import 'protect.dart';
 import 'allocation.dart';
 import 'knowledge_export.dart' show ExportRecord;
+import 'deposit.dart';
 import 'own_rates.dart';
 import 'review.dart' show keepMovedJobReasons;
 import 'inventory.dart';
@@ -141,6 +142,11 @@ class Store extends ChangeNotifier {
   /// The garage's own exchange rates (2026-12-08). Not the diecast app's.
   DocumentReference<Map<String, dynamic>> get ownRatesRef =>
       root.collection('rates').doc('fx');
+
+  /// TCMB monthly deposit rates (TL, USD, EUR), loaded from the garage's
+  /// own weekly job (lib/deposit.dart). Not the diecast app's.
+  DocumentReference<Map<String, dynamic>> get depositRef =>
+      root.collection('rates').doc('deposit');
 
   /// Garage settings, once moved out of the diecast app's `meta` folder.
   DocumentReference<Map<String, dynamic>> get garageSettingsRef =>
@@ -407,7 +413,41 @@ class Store extends ChangeNotifier {
   final _subs = <StreamSubscription>[];
   final _carSubs = <String, List<StreamSubscription>>{};
 
-  Money get money => Money(rates);
+  /// TCMB monthly deposit rates; empty until loaded once (Rates page).
+  DepositRates deposit = DepositRates.none;
+
+  Money get money => Money(rates, deposit: deposit);
+
+  /// When the deposit rates were last loaded ('' = never), and whether
+  /// the stored copy has been read yet.
+  String depositLoaded = '';
+  bool depositSeen = false;
+
+  /// Saves TCMB monthly deposit rates (lib/deposit.dart).
+  Future<void> saveDeposit(DepositRates d) {
+    deposit = d;
+    depositLoaded = todayStr();
+    notifyListeners();
+    return depositRef.set(depositToDoc(d, depositLoaded));
+  }
+
+  /// Loads the published TCMB deposit rates when the stored copy is
+  /// missing or more than a week old ([force]: always). Returns a short
+  /// message for the screen.
+  Future<String> refreshDeposit({bool force = false}) async {
+    for (var i = 0; i < 40 && !depositSeen; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    if (!force &&
+        isDay(depositLoaded) &&
+        daysBetween(depositLoaded, todayStr()) < 7) {
+      return 'Deposit rates up to date (${depositMonth(deposit.latest)}).';
+    }
+    final (d, why) = await fetchDeposit();
+    if (d == null) return 'Deposit rates could not be loaded ($why).';
+    await saveDeposit(d);
+    return 'Deposit rates loaded to ${depositMonth(d.latest)}.';
+  }
 
   Car? car(String id) {
     for (final c in cars) {
@@ -507,6 +547,14 @@ class Store extends ChangeNotifier {
       gcostsRef.snapshots().listen((q) {
         gcosts = q.docs.map((d) => GarageCost(d.id, d.data())).toList()
           ..sort((a, b) => b.tarih.compareTo(a.tarih));
+        notifyListeners();
+      }, onError: _onError),
+    );
+    _subs.add(
+      depositRef.snapshots().listen((d) {
+        deposit = depositFromDoc(d.data());
+        depositLoaded = '${d.data()?['loaded'] ?? ''}';
+        depositSeen = true;
         notifyListeners();
       }, onError: _onError),
     );

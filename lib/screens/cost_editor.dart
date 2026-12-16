@@ -231,8 +231,10 @@ class _CostEditorState extends State<CostEditor> {
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text(
-                '${usd2(v.usd)} · ${eur(v.eur)} · ${tl(v.tl)} at that day\'s rate; '
-                '${tl(v.interest)} deposit interest over ${v.days} days',
+                '${usd2(v.usd)} · ${eur(v.eur)} · ${tl(v.tl)} at that day\'s rate. '
+                'Deposit interest over ${v.days} days: ${tl(v.interest)}'
+                '${v.interestUsd > 0 ? ' · ${usd2(v.interestUsd)}' : ''}'
+                '${v.interestEur > 0 ? ' · €${nf(v.interestEur, 2)}' : ''}',
                 style: const TextStyle(color: PL.muted, fontSize: 12),
               ),
             ),

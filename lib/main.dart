@@ -172,6 +172,13 @@ class _HomeShellState extends State<HomeShell> {
   late final Store store = Store(widget.uid)..start();
 
   @override
+  void initState() {
+    super.initState();
+    // TCMB deposit rates, refreshed about weekly (lib/deposit.dart).
+    store.refreshDeposit().ignore();
+  }
+
+  @override
   void dispose() {
     store.dispose();
     super.dispose();

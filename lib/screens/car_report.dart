@@ -3,6 +3,7 @@
 // year and month, and a list per Work done. Read only.
 import 'package:material_ui/material_ui.dart';
 
+import '../deposit.dart' show depositLabel;
 import '../format.dart';
 import '../models.dart';
 import '../shelf.dart' show garageCostsAsCosts;
@@ -142,11 +143,32 @@ class _CarReportViewState extends State<CarReportView> {
               Stat(cm(r.sinceValue, cur), sinceLabel, size: showCar ? 24 : 38),
               const SizedBox(height: 4),
               Text(
-                '$other · ${tl(r.since.tlWithInterest)} with '
-                '${nf(car.faiz * 100, 0)}% deposit interest',
+                'In ${cur == 'EUR' ? 'USD' : 'EUR'} $other',
                 style: const TextStyle(color: PL.muted, fontSize: 11.5),
               ),
               if (r.sinceValue > 0) ...[const SizedBox(height: 12), _split(r)],
+              if (r.paid.n > 0) ...[
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 10),
+                  child: Divider(height: 1, color: PL.surface),
+                ),
+                Text(
+                  key: const ValueKey('report-deposit'),
+                  [
+                    'Had the money stayed in a deposit: ',
+                    if (r.paid.interestIn(cur) > 0)
+                      '${cm(r.of(r.paid) + r.paid.interestIn(cur), cur)} '
+                          'in a $cur deposit · ',
+                    '${tl(r.paid.tlWithInterest)} in a TL deposit',
+                  ].join(),
+                  style: const TextStyle(fontSize: 12.5, color: PL.metal),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  depositLabel(st.deposit, car.faiz),
+                  style: const TextStyle(color: PL.muted, fontSize: 11),
+                ),
+              ],
             ],
           ),
         ),
