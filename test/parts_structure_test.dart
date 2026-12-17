@@ -391,6 +391,26 @@ void main() {
     expect(allLinesOn('fs', st.buildOf('m')).length, 3);
   });
 
+  test('"Engine bay" is a body area, not a second engine', () {
+    final lines = [
+      bi('bay', {
+        'name': 'Engine bay and body panels',
+        'system': 'Body & exterior',
+        'place': 'Fitted',
+      }),
+      bi('pan', {'name': 'Inner fender', 'on': 'bay', 'place': 'Fitted'}),
+      bi('v6', {
+        'name': 'V6 Engine assembly',
+        'system': 'Engine',
+        'place': 'Fitted',
+      }),
+      bi('hose', {'name': 'Oil filter', 'on': 'v6', 'place': 'Fitted'}),
+    ];
+    expect(unitSystem(lines.first), 'Body & exterior');
+    expect(sameUnit(lines.first, lines[2]), isFalse);
+    expect(doubleCounts(lines).where((d) => d.sameUnit), isEmpty);
+  });
+
   group('one engine on two lines (V8 assembly and block)', () {
     test('flagged as one unit twice; its pieces wait for the merge', () async {
       final (_, st) = await withV8();
