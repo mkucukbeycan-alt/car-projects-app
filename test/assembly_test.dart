@@ -5,15 +5,19 @@
 // fate when the engine comes off. Screens: SHOTS=1 flutter test
 // test/assembly_test.dart --update-goldens.
 
+import 'dart:io' show Directory;
+
 import 'package:carprojects/assembly.dart';
 import 'package:carprojects/models.dart';
 import 'package:carprojects/part_history.dart';
 import 'package:carprojects/screens/inventory.dart'
     show CarPartsView, ItemPage, takeOffChoices;
 import 'package:carprojects/screens/jobs.dart' show JobEditor;
+import 'package:carprojects/screens/build_sheet.dart' show PhotoTile;
 import 'package:carprojects/store.dart';
 import 'package:carprojects/sync.dart' show SyncState;
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -414,6 +418,56 @@ void main() {
       await tapIn(t, find.textContaining('Parts on 2.8 Cologne V6'));
       await shot(t, '3-v6-taken-off');
       expect(st.item('v6'), isNotNull);
+    });
+
+    testWidgets('spare page: add a photo straight onto the spare', (t) async {
+      // Photo tiles cache their image in a temp folder.
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('plugins.flutter.io/path_provider'),
+        (_) async => Directory.systemTemp.path,
+      );
+      final st = await open(t, (s) => ItemPage(item: s.item('alt')));
+      await t.runAsync(() async {
+        st.saveDoc(st.photosRef('m'), {
+          'url': '',
+          'thumb': '',
+          'role': 'Condition',
+          'tarih': '2026-12-17',
+          'system': '',
+          'caption': '',
+          'items': <String>[],
+        });
+        await settleDown();
+      });
+      await t.pumpAndSettle();
+      expect(st.photosOf('m').single.inInbox, isTrue);
+      await t.scrollUntilVisible(
+        find.byKey(const Key('add-spare-photo')),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.pumpAndSettle();
+      expect(find.text('PHOTOS (0)'), findsOneWidget);
+      await shot(t, '4-spare-add-photo');
+      await t.tap(find.byKey(const Key('add-spare-photo')));
+      await t.pumpAndSettle();
+      expect(find.text('Take a photo'), findsOneWidget);
+      expect(find.text('Choose from phone gallery'), findsOneWidget);
+      await shot(t, '5-spare-photo-choices');
+      await t.tap(find.byKey(const Key('spare-from-inbox')));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Add photos: Alternator'), findsOneWidget);
+      await t.tap(find.byType(PhotoTile).first);
+      await settle(t);
+      final ph = st.photosOf('m').single;
+      expect(ph.parts, ['alt']);
+      expect(ph.items, isEmpty);
+      expect(ph.inInbox, isFalse);
+      expect(find.byIcon(Icons.check_circle), findsOneWidget);
+      await shot(t, '6-spare-photo-tagged');
+      await t.pageBack();
+      await t.pumpAndSettle();
+      expect(find.text('PHOTOS (1)'), findsOneWidget);
     });
   });
 }
