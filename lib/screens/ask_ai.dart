@@ -1,13 +1,17 @@
 // AI support, step 1 (owner 2026-12-17): "Ask an AI" copies a text about
 // the car into any AI chat, and "Save an AI answer" brings its CONCLUSION
 // back, one line at a time, each saved only when the owner taps Save.
+import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:garage_money/garage_money.dart' show todayStr;
 import 'package:material_ui/material_ui.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../ai_brief.dart';
 import '../models.dart';
+import '../net_photo.dart';
 import '../store.dart';
 import '../systems.dart';
 import '../theme.dart';
@@ -15,6 +19,52 @@ import '../widgets.dart';
 
 /// The AI picked last, offered first when an answer is pasted back.
 String lastAi = 'ChatGPT';
+
+/// Most photos sent in one message (ChatGPT and Gemini take about 10).
+const maxAiPhotos = 10;
+
+/// Reads a saved photo's file. Tests replace it.
+Future<Uint8List?> Function(String url) aiPhotoBytes = (url) =>
+    FirebaseStorage.instance.refFromURL(url).getData(40 * 1024 * 1024);
+
+/// Shares text and photos through the phone's share sheet. Tests replace it.
+Future<void> Function(String text, List<XFile> files) aiShare = (text, files) =>
+    SharePlus.instance.share(
+      ShareParams(
+        text: text,
+        files: files,
+        fileNameOverrides: [
+          for (var i = 0; i < files.length; i++) 'photo-${i + 1}.jpg',
+        ],
+        downloadFallbackEnabled: true,
+      ),
+    );
+
+/// The photos offered on the Ask page: those of [part] first, then part
+/// number pictures, then the newest, all within [system] (null = any).
+List<CarPhoto> aiPhotoChoices(
+  List<CarPhoto> all, {
+  String? system,
+  String part = '',
+}) {
+  int rank(CarPhoto p) => part.isNotEmpty && p.items.contains(part)
+      ? 0
+      : p.partNo.isNotEmpty || p.allRoles.contains('Part number')
+      ? 1
+      : 2;
+  final l = [
+    for (final p in all)
+      if (system == null ||
+          p.inSystem(system) ||
+          (part.isNotEmpty && p.items.contains(part)))
+        p,
+  ];
+  l.sort((a, b) {
+    final r = rank(a).compareTo(rank(b));
+    return r != 0 ? r : b.when.compareTo(a.when);
+  });
+  return l;
+}
 
 /// Opens the car facts box for editing.
 Future<void> editAiFacts(BuildContext context, Car car) async {
@@ -148,12 +198,16 @@ class AskAiPage extends StatefulWidget {
   /// Short name of that, shown at the top ("Wishlist: AOS").
   final String from;
 
+  /// The build sheet record asked about: its photos come first, ticked.
+  final String part;
+
   const AskAiPage({
     super.key,
     required this.car,
     this.system,
     this.focus = '',
     this.from = '',
+    this.part = '',
   });
   @override
   State<AskAiPage> createState() => _AskAiPageState();
@@ -164,11 +218,26 @@ class _AskAiPageState extends State<AskAiPage> {
   final question = TextEditingController();
   var parts = true, spares = true, work = true, plans = true, know = true;
   var prices = false;
+  var sending = false;
+
+  /// Photos ticked to send, in the order ticked.
+  late final picked = <String>{
+    if (widget.part.isNotEmpty)
+      for (final p in StoreScope.of(
+        context,
+      ).photosOfItem(widget.car.id, widget.part).take(3))
+        p.id,
+  };
 
   @override
   void dispose() {
     question.dispose();
     super.dispose();
+  }
+
+  List<CarPhoto> _sent(Store st, Car car) {
+    final byId = {for (final p in st.photosOf(car.id)) p.id: p};
+    return [for (final id in picked) ?byId[id]];
   }
 
   (String, BriefCounts) _text(Store st, Car car) {
@@ -180,12 +249,16 @@ class _AskAiPageState extends State<AskAiPage> {
       wishes: st.wishOf(car.id),
       maint: st.maintOf(car.id),
       notes: st.notesOf(car.id),
+      workshop: st.items,
+      shelf: st.shelf,
+      photos: st.photosOf(car.id),
     );
     return (
       aiBrief(
         car: car,
         data: data,
         system: system,
+        sent: _sent(st, car),
         focus: widget.focus,
         question: question.text,
         parts: BriefParts(
@@ -219,11 +292,154 @@ class _AskAiPageState extends State<AskAiPage> {
     }
   }
 
+  /// Sends the text with the ticked photos through the share sheet; the
+  /// text is copied too, for an AI that takes only the pictures.
+  Future<void> _send(String text, List<CarPhoto> photos) async {
+    setState(() => sending = true);
+    await Clipboard.setData(ClipboardData(text: text));
+    final files = <XFile>[];
+    var failed = 0;
+    for (var i = 0; i < photos.length; i++) {
+      try {
+        final b = await aiPhotoBytes(photos[i].url);
+        if (b == null) {
+          failed++;
+        } else {
+          files.add(
+            XFile.fromData(
+              b,
+              mimeType: 'image/jpeg',
+              name: 'photo-${i + 1}.jpg',
+            ),
+          );
+        }
+      } catch (_) {
+        failed++;
+      }
+    }
+    if (!mounted) return;
+    setState(() => sending = false);
+    if (files.isEmpty) {
+      snack(
+        context,
+        kIsWeb
+            ? 'The browser could not fetch the photos. Send from the app on '
+                  'your phone. The text is copied.'
+            : 'The photos could not be fetched. Check the connection. The '
+                  'text is copied.',
+      );
+      return;
+    }
+    if (failed > 0) {
+      snack(
+        context,
+        '$failed photo(s) could not be fetched; sending the rest.',
+      );
+    }
+    await aiShare(text, files);
+  }
+
+  Widget _photos(List<CarPhoto> choices) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      SectionTitle(
+        'Photos to send',
+        trailing: Text(
+          '${picked.length} of $maxAiPhotos',
+          style: const TextStyle(color: PL.muted, fontSize: 12.5),
+        ),
+      ),
+      if (choices.isEmpty)
+        const Text(
+          'No photos on this part of the car yet.',
+          style: TextStyle(color: PL.muted, fontSize: 13),
+        )
+      else
+        SizedBox(
+          height: 92,
+          child: ListView(
+            key: const Key('ai-photos'),
+            scrollDirection: Axis.horizontal,
+            children: [
+              for (final p in choices.take(60))
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: GestureDetector(
+                    onTap: () => setState(() {
+                      if (!picked.remove(p.id)) {
+                        if (picked.length >= maxAiPhotos) {
+                          snack(context, 'Up to $maxAiPhotos photos at once.');
+                        } else {
+                          picked.add(p.id);
+                        }
+                      }
+                    }),
+                    child: Stack(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: SizedBox(
+                            width: 88,
+                            height: 88,
+                            child: NetPhoto(
+                              imageUrl: p.thumb.isNotEmpty ? p.thumb : p.url,
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                        ),
+                        if (p.partNo.isNotEmpty)
+                          Positioned(
+                            left: 4,
+                            bottom: 4,
+                            right: 4,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 1,
+                              ),
+                              color: Colors.black54,
+                              child: Text(
+                                p.partNo,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 10),
+                              ),
+                            ),
+                          ),
+                        Positioned(
+                          right: 4,
+                          top: 4,
+                          child: Icon(
+                            picked.contains(p.id)
+                                ? Icons.check_circle
+                                : Icons.radio_button_unchecked,
+                            size: 22,
+                            color: picked.contains(p.id)
+                                ? PL.purple
+                                : Colors.white70,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final car = st.car(widget.car.id) ?? widget.car;
     final (text, n) = _text(st, car);
+    final sent = _sent(st, car);
+    final choices = aiPhotoChoices(
+      st.photosOf(car.id),
+      system: system,
+      part: widget.part,
+    );
     final kb = (text.length / 1024).toStringAsFixed(
       text.length < 10240 ? 1 : 0,
     );
@@ -357,11 +573,37 @@ class _AskAiPageState extends State<AskAiPage> {
             (v) => prices = v,
             prices ? 'on' : 'off',
           ),
+          _photos(choices),
           const SizedBox(height: 14),
-          FilledButton.icon(
+          if (sent.isNotEmpty) ...[
+            FilledButton.icon(
+              key: const Key('ai-send'),
+              icon: sending
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.send),
+              label: Text(
+                'Send with ${sent.length} photo${sent.length == 1 ? '' : 's'}',
+              ),
+              onPressed: sending ? null : () => _send(text, sent),
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(4, 6, 4, 10),
+              child: Text(
+                'Opens the share list: pick ChatGPT or Gemini. The text is '
+                'copied too; paste it if the AI shows only the photos. The '
+                'buttons below send the text without photos.',
+                style: TextStyle(color: PL.muted, fontSize: 12.5, height: 1.4),
+              ),
+            ),
+          ],
+          (sent.isEmpty ? FilledButton.icon : OutlinedButton.icon)(
             key: const Key('ai-copy'),
             icon: const Icon(Icons.content_copy),
-            label: const Text('Copy for AI'),
+            label: Text(sent.isEmpty ? 'Copy for AI' : 'Copy text only'),
             onPressed: () => _copy(text),
           ),
           const SizedBox(height: 8),

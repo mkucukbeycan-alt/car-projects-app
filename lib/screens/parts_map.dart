@@ -33,9 +33,7 @@ const systemSpots = <String, (double, double)>{
 bool rearEngined(Car c) {
   final s = '${c.make} ${c.model} ${c.name} ${c.generation}'.toLowerCase();
   if (s.contains('porsche')) {
-    return RegExp(
-      r'\b(356|911|912|930|964|993|996|997|991|992)',
-    ).hasMatch(s);
+    return RegExp(r'\b(356|911|912|930|964|993|996|997|991|992)').hasMatch(s);
   }
   if (s.contains('beetle') || s.contains('käfer') || s.contains('kafer')) {
     return true;

@@ -23,7 +23,7 @@ const aiChats = <String, String>{
 /// What goes into the text, as ticked on the Ask page.
 class BriefParts {
   final bool parts; // fitted parts and part numbers
-  final bool spares; // spares and parts off the car
+  final bool spares; // spares and parts off the car, workshop stock
   final bool work; // work done
   final bool plans; // open wishlist lines and the maintenance plan
   final bool knowledge; // decisions, open questions, rejected ideas
@@ -38,12 +38,17 @@ class BriefParts {
   });
 }
 
-/// The owner's rules, first in every text.
+/// The owner's rules, first in every text. Owner 2026-12-17 after first
+/// use: answers were not direct, so the AI gives a straight answer first
+/// and uses its own knowledge for general facts; only what is on HIS car
+/// must come from the records.
 const aiRules = '''RULES FOR THIS CHAT
-1. Answer only from the records below, or say "not recorded". Never guess what is fitted on the car.
-2. Mark each point FACT (from the records) or OPINION (your own reasoning).
-3. Ask me for a photo or a part number when it matters. Records marked "not sure" are unsure.
-4. You do not decide anything. I approve every conclusion.''';
+1. Give a direct answer first, then the reasons.
+2. What is on my car, what I have in hand and what was done: take it only from the records below and the photos I attach. If it is not there, say "not recorded" and ask me.
+3. General knowledge (catalogues, part numbers, fitment, specs, where to buy, how to do it): use your own knowledge and search freely.
+4. Mark each point RECORD (from my records or photos) or GENERAL (your knowledge). Records marked "not sure" are unsure.
+5. Look closely at any photos I attach. Ask for a photo or a part number when it would settle the question.
+6. You propose; I approve every conclusion.''';
 
 /// Asked at the end of every text, so the answer can be pasted back.
 const conclusionAsk = '''WHEN WE FINISH
@@ -133,6 +138,15 @@ class BriefData {
   final List<MaintItem> maint;
   final List<NoteEntry> notes;
 
+  /// In the workshop, not tied to a car (owner 2026-12-17: the Megafuse
+  /// on the workshop shelf was missed): stock parts and shelf items.
+  final List<Item> workshop;
+  final List<ShelfItem> shelf;
+
+  /// Photos with something written on them (part number, note, caption),
+  /// told in the text so the AI knows what was photographed.
+  final List<CarPhoto> photos;
+
   BriefData({
     required String? system,
     required List<BuildItem> build,
@@ -141,6 +155,9 @@ class BriefData {
     required List<WishItem> wishes,
     required List<MaintItem> maint,
     required List<NoteEntry> notes,
+    List<Item> workshop = const [],
+    List<ShelfItem> shelf = const [],
+    List<CarPhoto> photos = const [],
   }) : fitted = [
          for (final b in build)
            if (b.isPart && b.place == 'Fitted' && _in(system, b.system, b.also))
@@ -189,11 +206,28 @@ class BriefData {
        notes = [
          for (final n in notes)
            if (n.kind != 'Change' && _in(system, n.system, n.also)) n,
-       ]..sort((a, b) => b.tarih.compareTo(a.tarih));
+       ]..sort((a, b) => b.tarih.compareTo(a.tarih)),
+       workshop = [
+         for (final i in workshop)
+           if (i.carId.isEmpty &&
+               (i.inStock || i.state == 'Ordered') &&
+               _textIn(system, ['${i.name} ${i.note}']))
+             i,
+       ],
+       shelf = [
+         for (final x in shelf)
+           if (!x.isUsedUp && _textIn(system, ['${x.name} ${x.kind}'])) x,
+       ],
+       photos = [
+         for (final p in photos)
+           if ((p.partNo.isNotEmpty || p.note.isNotEmpty) &&
+               (system == null || p.inSystem(system)))
+             p,
+       ]..sort((a, b) => b.when.compareTo(a.when));
 
   BriefCounts get counts => BriefCounts(
     fitted.length + absent.length + facts.length,
-    off.length + spares.length + coming.length,
+    off.length + spares.length + coming.length + workshop.length + shelf.length,
     jobs.length,
     wishes.length + maint.length,
     notes.length,
@@ -208,6 +242,7 @@ String aiBrief({
   String? system,
   String focus = '',
   String question = '',
+  List<CarPhoto> sent = const [],
 }) {
   final b = StringBuffer();
   void head(String t) => b.write('\n$t\n');
@@ -272,6 +307,35 @@ String aiBrief({
     }
     for (final p in data.coming) {
       line(_join([_part(p), p.place.toLowerCase()]));
+    }
+    if (data.workshop.isNotEmpty || data.shelf.isNotEmpty) {
+      head(
+        'IN MY WORKSHOP, NOT TIED TO A CAR '
+        '(${data.workshop.length + data.shelf.length}, usable on this car)',
+      );
+      for (final i in data.workshop) {
+        line(
+          _join([
+            i.name,
+            if (i.partNo.isNotEmpty) 'no. ${i.partNo}',
+            i.brand,
+            i.state == 'In stock' ? 'in hand' : i.state,
+            i.location,
+            if (i.unsure) 'not sure',
+            if (parts.prices && i.unitCost != null) _money(i.unitCost!, i.pb),
+          ]),
+        );
+      }
+      for (final x in data.shelf) {
+        line(_join([x.name, x.brand, x.kind, x.qty, x.place, 'on the shelf']));
+      }
+    }
+  }
+
+  if (parts.parts && data.photos.isNotEmpty) {
+    head('WHAT MY PHOTOS SHOW (${data.photos.length}, newest first)');
+    for (final p in data.photos.take(40)) {
+      line(_photo(p));
     }
   }
 
@@ -353,11 +417,26 @@ String aiBrief({
     }
   }
 
+  if (sent.isNotEmpty) {
+    head('PHOTOS ATTACHED TO THIS MESSAGE (${sent.length}, in this order)');
+    for (var i = 0; i < sent.length; i++) {
+      b.writeln('${i + 1}. ${_photo(sent[i])}');
+    }
+  }
+
   head('MY QUESTION');
   b.writeln(question.trim().isEmpty ? '(I will ask in the chat.)' : question);
   b.write('\n$conclusionAsk\n');
   return b.toString();
 }
+
+String _photo(CarPhoto p) => _join([
+  p.when.isEmpty ? '' : fmtD(p.when),
+  p.caption,
+  p.role,
+  if (p.partNo.isNotEmpty) 'part no. seen: ${p.partNo}',
+  _short(p.note, 160),
+]);
 
 String _money(double v, String pb) =>
     '${v.toStringAsFixed(v == v.roundToDouble() ? 0 : 2)} $pb';
