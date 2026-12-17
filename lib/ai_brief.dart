@@ -1,0 +1,465 @@
+// AI support, step 1 (owner 2026-12-17, "Build step 1 now"): the text the
+// owner copies into any AI (ChatGPT, Gemini, Claude...) so he never has to
+// re-tell a chat what the car is, and the reader of the CONCLUSION block
+// the AI is asked to end with, so its findings come back one line at a
+// time for his approval. Nothing here writes anything.
+//
+// Rules from the owner (brainstorm 2026-12-08, AI_TECHNICAL_ASSISTANT_VISION
+// section 4): the AI answers from the records or says "not recorded",
+// splits facts from its own reasoning, asks for evidence, and never decides:
+// every conclusion waits for the owner. Prices are left out unless he ticks
+// them.
+import 'format.dart' show fmtD;
+import 'models.dart';
+import 'systems.dart';
+
+/// The AIs offered on the Ask page, with the page each one opens.
+const aiChats = <String, String>{
+  'ChatGPT': 'https://chatgpt.com/',
+  'Gemini': 'https://gemini.google.com/app',
+  'Claude': 'https://claude.ai/new',
+};
+
+/// What goes into the text, as ticked on the Ask page.
+class BriefParts {
+  final bool parts; // fitted parts and part numbers
+  final bool spares; // spares and parts off the car
+  final bool work; // work done
+  final bool plans; // open wishlist lines and the maintenance plan
+  final bool knowledge; // decisions, open questions, rejected ideas
+  final bool prices; // amounts paid (off unless ticked)
+  const BriefParts({
+    this.parts = true,
+    this.spares = true,
+    this.work = true,
+    this.plans = true,
+    this.knowledge = true,
+    this.prices = false,
+  });
+}
+
+/// The owner's rules, first in every text.
+const aiRules = '''RULES FOR THIS CHAT
+1. Answer only from the records below, or say "not recorded". Never guess what is fitted on the car.
+2. Mark each point FACT (from the records) or OPINION (your own reasoning).
+3. Ask me for a photo or a part number when it matters. Records marked "not sure" are unsure.
+4. You do not decide anything. I approve every conclusion.''';
+
+/// Asked at the end of every text, so the answer can be pasted back.
+const conclusionAsk = '''WHEN WE FINISH
+End your last answer with this block, one line per point, plain text:
+CONCLUSION
+DECIDED: <what we decided>
+OPEN: <a question still to answer, and what is needed to answer it>
+REJECTED: <an idea we dropped, and why>''';
+
+/// The car facts card: who the car is and how it differs from the
+/// factory. First in every text after the rules.
+List<String> carFacts(Car car) => [
+  [
+    car.make,
+    car.model,
+    if (car.generation.isNotEmpty && !car.model.contains(car.generation))
+      car.generation,
+    if (car.year != null) '${car.year}',
+  ].where((x) => x.isNotEmpty).join(' '),
+  if (car.vin.isNotEmpty) 'VIN ${car.vin}',
+  if (car.km != null)
+    '${_km(car.km!)} km${car.kmTarih.isEmpty ? '' : ' on ${fmtD(car.kmTarih)}'}',
+  for (final l in car.aiFacts.split('\n'))
+    if (l.trim().isNotEmpty) l.trim().replaceFirst(RegExp(r'^[-•*]\s*'), ''),
+  for (final s in car.spec)
+    if (s.changed)
+      '${s.key}: ${s.now}${s.factory.isEmpty ? '' : ' (factory: ${s.factory})'}',
+];
+
+String _km(int km) {
+  final s = '$km';
+  final b = StringBuffer();
+  for (var i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 == 0) b.write(',');
+    b.write(s[i]);
+  }
+  return b.toString();
+}
+
+String _short(String s, [int max = 220]) {
+  final t = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+  return t.length <= max ? t : '${t.substring(0, max - 1)}…';
+}
+
+String _join(List<String> xs) =>
+    xs.where((x) => x.trim().isNotEmpty).map((x) => x.trim()).join(' · ');
+
+/// True when a record with main system [main] and extra systems [also]
+/// belongs in a text about [system] (null = the whole car).
+bool _in(String? system, String main, [List<String> also = const []]) =>
+    system == null || main == system || also.contains(system);
+
+/// The system a free-text record (work done, wish, maintenance line)
+/// belongs to, guessed from its words.
+bool _textIn(String? system, Iterable<String> texts) =>
+    system == null ||
+    texts.any((t) => t.trim().isNotEmpty && systemOf('', t) == system);
+
+String _part(BuildItem b) => _join([
+  b.unit.isEmpty || b.unit == b.name ? b.name : '${b.unit}: ${b.name}',
+  if (b.number.isNotEmpty) 'no. ${b.number}',
+  b.brand,
+  if (b.maker.isNotEmpty && b.maker != 'Not known') makerLabels[b.maker] ?? '',
+  ...b.tags,
+  b.position,
+  if (b.confidence != 'Confirmed') 'not sure',
+]);
+
+/// How many records of each kind a text would hold, for the ticks.
+class BriefCounts {
+  final int parts, spares, work, plans, knowledge;
+  const BriefCounts(
+    this.parts,
+    this.spares,
+    this.work,
+    this.plans,
+    this.knowledge,
+  );
+}
+
+/// The records the text is built from, filtered to [system].
+class BriefData {
+  final List<BuildItem> fitted, absent, facts, off, coming;
+  final List<Item> spares;
+  final List<Job> jobs;
+  final List<WishItem> wishes;
+  final List<MaintItem> maint;
+  final List<NoteEntry> notes;
+
+  BriefData({
+    required String? system,
+    required List<BuildItem> build,
+    required List<Item> items,
+    required List<Job> jobs,
+    required List<WishItem> wishes,
+    required List<MaintItem> maint,
+    required List<NoteEntry> notes,
+  }) : fitted = [
+         for (final b in build)
+           if (b.isPart && b.place == 'Fitted' && _in(system, b.system, b.also))
+             b,
+       ],
+       absent = [
+         for (final b in build)
+           if (b.isAbsent && _in(system, b.system, b.also)) b,
+       ],
+       facts = [
+         for (final b in build)
+           if (b.isFact && _in(system, b.system, b.also)) b,
+       ],
+       off = [
+         for (final b in build)
+           if (b.isPart &&
+               (b.isOff || b.place == 'Spare') &&
+               _in(system, b.system, b.also))
+             b,
+       ],
+       coming = [
+         for (final b in build)
+           if (b.isPart &&
+               (b.place == 'Ordered' || b.place == 'Planned') &&
+               _in(system, b.system, b.also))
+             b,
+       ],
+       spares = [
+         for (final i in items)
+           if ((i.inStock || i.state == 'Ordered') &&
+               _textIn(system, ['${i.name} ${i.note}']))
+             i,
+       ],
+       jobs = [
+         for (final j in jobs)
+           if (_textIn(system, [j.title, for (final l in j.lines) l.item])) j,
+       ]..sort((a, b) => b.tarih.compareTo(a.tarih)),
+       wishes = [
+         for (final w in wishes)
+           if (w.active && _textIn(system, [w.title, w.parts])) w,
+       ],
+       maint = [
+         for (final m in maint)
+           if (_textIn(system, [m.item, m.group])) m,
+       ],
+       notes = [
+         for (final n in notes)
+           if (n.kind != 'Change' && _in(system, n.system, n.also)) n,
+       ]..sort((a, b) => b.tarih.compareTo(a.tarih));
+
+  BriefCounts get counts => BriefCounts(
+    fitted.length + absent.length + facts.length,
+    off.length + spares.length + coming.length,
+    jobs.length,
+    wishes.length + maint.length,
+    notes.length,
+  );
+}
+
+/// The whole text to copy into an AI chat.
+String aiBrief({
+  required Car car,
+  required BriefData data,
+  required BriefParts parts,
+  String? system,
+  String focus = '',
+  String question = '',
+}) {
+  final b = StringBuffer();
+  void head(String t) => b.write('\n$t\n');
+  void line(String t) => b.write('- $t\n');
+  final about = system ?? 'whole car';
+
+  b.writeln(aiRules);
+  head('CAR FACTS (always true, read these first)');
+  for (final f in carFacts(car)) {
+    line(f);
+  }
+  if (system != null) {
+    b.writeln(
+      'This chat is about the $system only. Other systems are left out, '
+      'so "not recorded" here may mean "not about the $system".',
+    );
+  }
+  if (focus.trim().isNotEmpty) {
+    head('THIS CHAT STARTS FROM');
+    b.writeln(focus.trim());
+  }
+
+  if (parts.parts) {
+    head('${about.toUpperCase()}: ON THE CAR NOW (${data.fitted.length})');
+    if (data.fitted.isEmpty) b.writeln('(none recorded)');
+    for (final p in data.fitted) {
+      line(_part(p));
+    }
+    if (data.facts.isNotEmpty) {
+      head('${about.toUpperCase()}: RECORDED FACTS');
+      for (final p in data.facts) {
+        line(_join([p.name, p.number, p.note]));
+      }
+    }
+    if (data.absent.isNotEmpty) {
+      head('KNOWN NOT TO BE ON THE CAR');
+      for (final p in data.absent) {
+        line(_join([p.name, p.note]));
+      }
+    }
+  }
+
+  if (parts.spares) {
+    final n = data.off.length + data.spares.length + data.coming.length;
+    head('${about.toUpperCase()}: SPARES AND PARTS IN HAND ($n)');
+    if (n == 0) b.writeln('(none recorded)');
+    for (final p in data.off) {
+      line(_join([_part(p), 'off the car', p.fate]));
+    }
+    for (final i in data.spares) {
+      line(
+        _join([
+          i.name,
+          if (i.partNo.isNotEmpty) 'no. ${i.partNo}',
+          i.brand,
+          i.state == 'In stock' ? 'in hand, not fitted' : i.state,
+          i.location,
+          if (i.unsure) 'not sure',
+          if (parts.prices && i.unitCost != null) _money(i.unitCost!, i.pb),
+        ]),
+      );
+    }
+    for (final p in data.coming) {
+      line(_join([_part(p), p.place.toLowerCase()]));
+    }
+  }
+
+  if (parts.work) {
+    head('WORK DONE (${data.jobs.length}, newest first)');
+    if (data.jobs.isEmpty) b.writeln('(none recorded)');
+    for (final j in data.jobs) {
+      final ls = [
+        for (final l in j.lines)
+          if (l.item.trim().isNotEmpty)
+            parts.prices && l.tutar != null
+                ? '${l.item.trim()} (${_money(l.tutar!, l.pb)})'
+                : l.item.trim(),
+      ];
+      line(
+        _join([
+          j.tarih.isEmpty ? 'no date' : fmtD(j.tarih),
+          j.title,
+          if (j.km != null) '${_km(j.km!)} km',
+        ]),
+      );
+      if (ls.isNotEmpty) b.writeln('    ${_short(ls.join('; '), 400)}');
+      if (j.note.trim().isNotEmpty) b.writeln('    Note: ${_short(j.note)}');
+    }
+  }
+
+  if (parts.plans && (data.wishes.isNotEmpty || data.maint.isNotEmpty)) {
+    head('PLANNED (${data.wishes.length + data.maint.length})');
+    for (final w in data.wishes) {
+      line(
+        _join([
+          w.title,
+          w.must ? 'must do' : '',
+          w.status == 'Open' ? '' : w.status.toLowerCase(),
+          if (w.why.isNotEmpty) 'why: ${_short(w.why, 160)}',
+          if (w.parts.isNotEmpty) 'parts: ${_short(w.parts, 160)}',
+        ]),
+      );
+    }
+    for (final m in data.maint) {
+      line(
+        _join([
+          'Maintenance: ${m.item}',
+          if (m.every.isNotEmpty) 'every ${m.every}',
+          _short(m.note, 160),
+        ]),
+      );
+    }
+  }
+
+  if (parts.knowledge) {
+    head('KNOWLEDGE (${data.notes.length})');
+    if (data.notes.isEmpty) b.writeln('(none recorded)');
+    for (final n in data.notes) {
+      final label = n.status == 'Rejected'
+          ? 'REJECTED'
+          : n.open
+          ? 'OPEN'
+          : switch (n.kind) {
+              'Decision' => 'DECIDED',
+              'Diagnostic' => 'FOUND',
+              'Question' => 'ANSWERED',
+              _ => 'NOTE',
+            };
+      final extra = n.kind == 'Decision' && n.status != 'Rejected'
+          ? n.why
+          : n.outcome.isNotEmpty
+          ? n.outcome
+          : n.why;
+      line(
+        _join([
+          '$label${n.tarih.isEmpty ? '' : ' ${fmtD(n.tarih)}'}: ${n.title}',
+          if (extra.isNotEmpty) _short(extra),
+          if (n.alt.isNotEmpty) 'not chosen: ${_short(n.alt, 160)}',
+          if (n.confidence == 'Hypothesis') 'not confirmed',
+          if (n.from.isNotEmpty && n.from != 'app') 'from ${n.from}',
+        ]),
+      );
+    }
+  }
+
+  head('MY QUESTION');
+  b.writeln(question.trim().isEmpty ? '(I will ask in the chat.)' : question);
+  b.write('\n$conclusionAsk\n');
+  return b.toString();
+}
+
+String _money(double v, String pb) =>
+    '${v.toStringAsFixed(v == v.roundToDouble() ? 0 : 2)} $pb';
+
+// ---------------- reading the answer back ----------------
+
+/// The kinds of line in a CONCLUSION block.
+const conclusionKinds = ['Decided', 'Open', 'Rejected'];
+
+/// One line of an AI's CONCLUSION block, before the owner approves it.
+class ConclusionLine {
+  final String kind; // one of conclusionKinds
+  final String text;
+  const ConclusionLine(this.kind, this.text);
+  @override
+  String toString() => '$kind: $text';
+}
+
+final _label = RegExp(
+  r'^[\s>*_#\-•\d.)]*\**\s*(decided|decision|open|open question|rejected)\s*\**\s*[:\-–]\s*\**\s*(.*)$',
+  caseSensitive: false,
+);
+final _heading = RegExp(
+  r'^[\s>*_#\-]*\**\s*conclusions?\s*\**\s*:?\s*\**\s*$',
+  caseSensitive: false,
+);
+
+/// Reads the lines of the CONCLUSION block in [answer]. Without a
+/// CONCLUSION heading, the labelled lines anywhere in the text are read.
+/// A line that carries on the one before it (no label) is joined to it.
+List<ConclusionLine> readConclusion(String answer) {
+  var lines = answer.replaceAll('\r', '').split('\n');
+  final start = lines.lastIndexWhere((l) => _heading.hasMatch(l));
+  if (start >= 0) lines = lines.sublist(start + 1);
+  final out = <(String, StringBuffer)>[];
+  var blank = 0;
+  for (final raw in lines) {
+    final l = raw.trim();
+    if (l.isEmpty) {
+      blank++;
+      continue;
+    }
+    final m = _label.firstMatch(l);
+    if (m != null) {
+      final k = m.group(1)!.toLowerCase();
+      final kind = k.startsWith('decid')
+          ? 'Decided'
+          : k.startsWith('open')
+          ? 'Open'
+          : 'Rejected';
+      out.add((kind, StringBuffer(_clean(m.group(2)!))));
+      blank = 0;
+    } else if (out.isNotEmpty && blank == 0 && !l.startsWith('```')) {
+      out.last.$2.write(' ${_clean(l)}');
+    } else if (start >= 0 && out.isNotEmpty) {
+      break; // the block ended
+    }
+  }
+  return [
+    for (final (k, t) in out)
+      if (t.toString().trim().isNotEmpty &&
+          !RegExp(r'^<.*>$').hasMatch(t.toString().trim()))
+        ConclusionLine(k, t.toString().trim()),
+  ];
+}
+
+String _clean(String s) => s
+    .replaceAll(RegExp(r'\*\*|__'), '')
+    .replaceFirst(RegExp(r'^[-•*]\s+'), '')
+    .trim();
+
+/// The notebook entry saved when the owner approves [line], told by
+/// [from] (the AI) about [system] on [today].
+Map<String, dynamic> conclusionNote(
+  ConclusionLine line, {
+  required String text,
+  required String from,
+  required String today,
+  String? system,
+}) {
+  final t = text.trim();
+  // A short first sentence is the title; a long line keeps the rest as
+  // its reason.
+  final cut = RegExp(r'^(.{12,140}?[.;!?])\s+(.+)$').firstMatch(t);
+  final title = t.length <= 140 || cut == null ? t : cut.group(1)!;
+  final rest = t.length <= 140 || cut == null ? '' : cut.group(2)!;
+  final sys = system ?? systemOf('', t);
+  return {
+    'kind': line.kind == 'Open' ? 'Question' : 'Decision',
+    'tarih': today,
+    'title': title,
+    'group': '',
+    'system': sys,
+    if (line.kind == 'Open') 'outcome': rest else 'why': rest,
+    'confidence': line.kind == 'Open' ? 'Unknown' : 'Confirmed',
+    'status': switch (line.kind) {
+      'Open' => 'Open',
+      'Rejected' => 'Rejected',
+      _ => 'Settled',
+    },
+    'from': from,
+    'approved': today,
+    'src': 'ai',
+  };
+}

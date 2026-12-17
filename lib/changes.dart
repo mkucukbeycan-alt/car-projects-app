@@ -85,4 +85,6 @@ List<String> carChanges(Car old, Map<String, dynamic> now) => [
       now['km'] != null &&
       (now['km'] as num).toInt() != old.km)
     'Odometer: ${old.km == null ? '—' : '${old.km} km'} → ${now['km']} km',
+  if (now.containsKey('aiFacts') && _v(now['aiFacts']) != old.aiFacts.trim())
+    'Car facts for AI updated',
 ];

@@ -30,7 +30,8 @@ String notebookText(Car car, List<NoteEntry> notes, {required String today}) {
   }
 
   section('Open', notes.where((n) => n.open));
-  final settled = notes.where((n) => !n.open);
+  final settled = notes.where((n) => !n.open && !n.rejected);
+  section('Rejected ideas', notes.where((n) => n.rejected));
   section('Decisions', settled.where((n) => n.kind == 'Decision'));
   section('Diagnostics', settled.where((n) => n.kind == 'Diagnostic'));
   section('Answered questions', settled.where((n) => n.kind == 'Question'));

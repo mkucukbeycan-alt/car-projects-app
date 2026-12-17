@@ -15,6 +15,7 @@ import 'build_sheet.dart';
 import '../tidy_parts.dart';
 import 'car_photos.dart';
 import 'references.dart';
+import 'ask_ai.dart';
 
 /// Work and changes that name this part: the automatic history, notes and
 /// jobs, newest first. Costs are left out.
@@ -186,6 +187,25 @@ class PartRecordPage extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Component record'),
         actions: [
+          IconButton(
+            tooltip: 'Ask an AI about this part',
+            icon: const Icon(Icons.auto_awesome),
+            onPressed: () => openPage(
+              context,
+              AskAiPage(
+                car: car,
+                system: b.system,
+                from: b.name,
+                focus: [
+                  'Part: ${b.unit.isEmpty || b.unit == b.name ? b.name : '${b.unit}: ${b.name}'}',
+                  if (b.number.isNotEmpty) 'Number: ${b.number}',
+                  if (b.brand.isNotEmpty) 'Brand: ${b.brand}',
+                  'Where: ${b.installStatus}${b.fate.isEmpty ? '' : ', ${b.fate}'}',
+                  if (b.note.isNotEmpty) 'Note: ${b.note}',
+                ].join('\n'),
+              ),
+            ),
+          ),
           IconButton(
             tooltip: 'Edit',
             icon: const Icon(Icons.edit_outlined),
