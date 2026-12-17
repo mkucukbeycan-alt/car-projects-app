@@ -59,8 +59,126 @@ final _jobs = [
   }),
 ];
 
+final _build = [
+  BuildItem('strutL', {
+    'name': 'Front left strut',
+    'system': 'Chassis',
+    'place': 'Fitted',
+  }),
+  BuildItem('pads', {
+    'name': 'Front brake pads',
+    'system': 'Chassis',
+    'place': 'Fitted',
+  }),
+  BuildItem('bumper', {
+    'name': 'Front bumper',
+    'system': 'Body & exterior',
+    'place': 'Fitted',
+  }),
+  BuildItem('aos', {
+    'name': 'Air oil separator',
+    'system': 'Engine',
+    'place': 'Fitted',
+  }),
+];
+
+final _items = [
+  // Two struts bought with one cost: one fitted, one still in hand.
+  Item('s1', {
+    'name': 'Bilstein B4',
+    'state': 'Fitted',
+    'carId': 'p',
+    'slot': 'strutL',
+    'costCar': 'p',
+    'cost': 'struts',
+    'unitCost': 25000.0,
+    'pb': 'TL',
+  }),
+  Item('s2', {
+    'name': 'Bilstein B4',
+    'state': 'In stock',
+    'costCar': 'p',
+    'cost': 'struts',
+    'unitCost': 25000.0,
+    'pb': 'TL',
+  }),
+  Item('pad1', {
+    'name': 'Brembo pads',
+    'state': 'Fitted',
+    'carId': 'p',
+    'slot': 'pads',
+  }),
+];
+
+// The jobs again, with the parts they fitted, and a paint job touching
+// the body and the engine bay.
+final _jobsWithParts = [
+  _jobs[0],
+  Job('j2', {
+    ..._jobs[1].data,
+    'parts': [
+      {'e': 'a', 'act': 'fitted', 'item': 'pad1', 'slot': 'pads'},
+    ],
+  }),
+  Job('j3', {
+    'tarih': '2026-08-20',
+    'title': 'Paint',
+    'type': 'restoration',
+    'lines': [
+      {
+        'item': 'Paint',
+        'costIds': ['paint'],
+      },
+    ],
+    'parts': [
+      {'e': 'a', 'act': 'removed', 'slot': 'bumper', 'fate': 'kept'},
+      {'e': 'b', 'act': 'fitted', 'slot': 'aos'},
+    ],
+  }),
+];
+
 void main() {
   final m = Money(_rates, today: '2026-12-16');
+
+  group('by system', () {
+    final sys = costSystems(_car, _costs, _jobsWithParts, _build, _items);
+
+    test('parts bought with a cost and fitted give their system', () {
+      // Half the struts cost is fitted (Chassis); the other strut is in hand.
+      expect(sys['struts'], {'Chassis': .5});
+    });
+
+    test(
+      'a Work done gives the systems of the parts it fitted or took off',
+      () {
+        expect(sys['pads'], {'Chassis': .4}); // the job takes 4,000 of 10,000
+        expect(sys['paint'], {'Body & exterior': .5, 'Engine': .5});
+        expect(sys.containsKey('wax'), isFalse);
+        expect(sys.containsKey('buy'), isFalse); // the car itself
+      },
+    );
+
+    test('totals by system and what is not sorted', () {
+      final r = systemsReport(_car, _costs, sys, m, const ReportPeriod.all());
+      double of(String s) => r.sum(r.bySystem[s]!);
+      expect(of('Chassis'), closeTo(500 + 80, .01));
+      expect(of('Body & exterior'), closeTo(1000, .01));
+      expect(of('Engine'), closeTo(1000, .01));
+      // 2025 service, half the struts, 6,000 TL of the pads, the wax
+      expect(r.sum(r.notSorted), closeTo(2000 + 500 + 120 + 40, .01));
+      expect(r.total, closeTo(5240, .01));
+      final maint = systemsReport(
+        _car,
+        _costs,
+        sys,
+        m,
+        const ReportPeriod.all(),
+        type: CostType.maintenance,
+      );
+      expect(maint.total, closeTo(2200, .01));
+      expect(maint.bySystem.keys, ['Chassis']);
+    });
+  });
 
   group('report figures', () {
     test('car and total paid first, then spending since', () {
@@ -131,7 +249,7 @@ void main() {
   group('screens', () {
     Future<Store> open(WidgetTester t, Widget Function(Store) page) async {
       if (shots) await t.runAsync(pf.loadFonts);
-      t.view.physicalSize = Size(1236, shots ? 3300 : 4200);
+      t.view.physicalSize = Size(1236, shots ? 3600 : 4200);
       t.view.devicePixelRatio = 3;
       addTearDown(t.view.reset);
       late Store st;
@@ -153,8 +271,39 @@ void main() {
         for (final c in _costs) {
           await carDoc(db, 'p').collection('costs').doc(c.id).set(c.data);
         }
-        for (final j in _jobs) {
+        for (final j in _jobsWithParts) {
           await carDoc(db, 'p').collection('jobs').doc(j.id).set(j.data);
+        }
+        for (final b in _build) {
+          await carDoc(db, 'p').collection('build').doc(b.id).set({
+            'name': b.name,
+            'system': b.system,
+            'place': 'Fitted',
+          });
+        }
+        for (final i in _items) {
+          final d = {
+            for (final k in [
+              'name',
+              'state',
+              'carId',
+              'slot',
+              'costCar',
+              'cost',
+              'pb',
+            ])
+              k: ?{
+                'name': i.name,
+                'state': i.state,
+                'carId': i.carId,
+                'slot': i.slot,
+                'costCar': i.costCar,
+                'cost': i.cost,
+                'pb': i.pb,
+              }[k],
+            'unitCost': ?i.unitCost,
+          };
+          await col(db, 'inventory').doc(i.id).set(d);
         }
         await col(db, 'garageSettings').doc('main').set({'showAll': false});
         await col(db, 'rates').doc('deposit').set({
@@ -225,6 +374,31 @@ void main() {
       await shot(t, '2-report-2026');
     });
 
+    testWidgets('By system: systems, their costs, and Not sorted', (t) async {
+      await open(
+        t,
+        (_) => const VehiclePage(carId: 'p', section: VSection.finances),
+      );
+      await t.ensureVisible(find.byKey(const ValueKey('report-systems')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('report-systems')));
+      await t.pumpAndSettle();
+      expect(find.text('Chassis'), findsOneWidget);
+      expect(find.text('Engine'), findsOneWidget);
+      expect(find.text('Body & exterior'), findsOneWidget);
+      expect(find.text('€580'), findsOneWidget);
+      expect(find.text('Not sorted yet'), findsOneWidget);
+      expect(find.text('€2,660'), findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('system-Chassis')));
+      await t.pumpAndSettle();
+      expect(find.text('Bilstein B4 pair'), findsOneWidget);
+      expect(find.textContaining('50% of'), findsOneWidget);
+      await shot(t, '4-by-system');
+      await t.tap(find.text('Maintenance'));
+      await t.pumpAndSettle();
+      expect(find.text('Engine'), findsNothing);
+    });
+
     testWidgets('Per Work done lists jobs and what is in none', (t) async {
       await open(
         t,
@@ -240,7 +414,7 @@ void main() {
       expect(find.text('Not in any Work done yet'), findsOneWidget);
       await t.tap(find.text('Not in any Work done yet'));
       await t.pumpAndSettle();
-      expect(find.text('Paint advance'), findsOneWidget);
+      expect(find.text('Wax'), findsOneWidget);
       expect(find.textContaining('rest not in a job'), findsOneWidget);
       await shot(t, '3-per-work-done');
       await t.tap(find.text('Biggest first'));

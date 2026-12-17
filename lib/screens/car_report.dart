@@ -9,6 +9,7 @@ import '../models.dart';
 import '../shelf.dart' show garageCostsAsCosts;
 import '../report.dart';
 import '../store.dart';
+import '../systems.dart' show systemIcons;
 import '../theme.dart';
 import '../widgets.dart';
 import 'cost_editor.dart';
@@ -232,6 +233,16 @@ class _CarReportViewState extends State<CarReportView> {
           ),
           onTap: () =>
               openPage(context, CarJobsReport(car: car, initial: period)),
+        ),
+        const Divider(height: 1, indent: 16, endIndent: 16),
+        ListTile(
+          key: const ValueKey('report-systems'),
+          title: const Text('Where it went, by system'),
+          trailing: const Icon(Icons.chevron_right, color: PL.muted),
+          onTap: () => openPage(
+            context,
+            CarSystemsReport(car: car, costs: widget.costs, initial: period),
+          ),
         ),
         const Divider(height: 1, indent: 16, endIndent: 16),
       ],
@@ -619,6 +630,224 @@ class _CarJobsReportState extends State<CarJobsReport> {
             child: Text(
               'Totals as in Work done: linked costs at their payment dates, '
               'typed lines at the job date. Tap a job to open it.',
+              style: TextStyle(color: PL.muted, fontSize: 12),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Spending by system (step 2): from the Work done each cost is in and
+/// the parts it fitted; anything else waits in Not sorted.
+class CarSystemsReport extends StatefulWidget {
+  final Car car;
+
+  /// The car's costs plus garage costs charged to it (as on the report).
+  final List<Cost> costs;
+  final ReportPeriod initial;
+  const CarSystemsReport({
+    super.key,
+    required this.car,
+    required this.costs,
+    this.initial = const ReportPeriod.all(),
+  });
+  @override
+  State<CarSystemsReport> createState() => _CarSystemsReportState();
+}
+
+class _CarSystemsReportState extends State<CarSystemsReport> {
+  late ReportPeriod period = widget.initial;
+  CostType? type;
+  String open = '';
+  bool showAllOpen = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final st = StoreScope.of(context);
+    final car = st.car(widget.car.id) ?? widget.car;
+    final cur = car.currency;
+    final m = st.money;
+    final jobs = st.jobsOf(car.id);
+    final sysOf = costSystems(
+      car,
+      widget.costs,
+      jobs,
+      st.buildOf(car.id),
+      st.items,
+    );
+    final r = systemsReport(car, widget.costs, sysOf, m, period, type: type);
+    final rows = r.bySystem.keys.toList()
+      ..sort((a, b) => r.sum(r.bySystem[b]!).compareTo(r.sum(r.bySystem[a]!)));
+    final restTotal = r.sum(r.notSorted);
+    Widget costLine(SystemCost x) => ListTile(
+      dense: true,
+      contentPadding: const EdgeInsets.only(left: 28, right: 16),
+      title: Text(x.cost.item.isEmpty ? '(no name)' : x.cost.item),
+      subtitle: Text(
+        '${fmtD(x.cost.tarih)}'
+        '${x.fraction < .995 ? ' · ${nf(x.fraction * 100)}% of ${amt(x.cost.tutar, x.cost.pb)}' : ''}',
+      ),
+      trailing: Text(cm(x.value, cur)),
+      onTap: x.cost.id.contains(':')
+          ? null
+          : () => openPage(context, CostEditor(car: car, cost: x.cost)),
+    );
+    return Scaffold(
+      appBar: AppBar(title: Text('By system · ${car.name}')),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 40),
+        children: [
+          const SizedBox(height: 6),
+          periodChips(
+            reportYears(widget.costs, jobs),
+            period,
+            (p) => setState(() => period = p),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+            child: Wrap(
+              children: [
+                for (final (t, label) in [
+                  (null, 'Both'),
+                  (CostType.maintenance, 'Maintenance'),
+                  (CostType.restoration, 'Restoration'),
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      label: Text(label),
+                      selected: type == t,
+                      onSelected: (_) => setState(() => type = t),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            child: Stat(
+              cm(r.total, cur),
+              '${period.label} · ${rows.length} system'
+              '${rows.length == 1 ? '' : 's'}',
+              size: 32,
+            ),
+          ),
+          for (final s in rows) ...[
+            InkWell(
+              key: ValueKey('system-$s'),
+              onTap: () => setState(() {
+                open = open == s ? '' : s;
+                showAllOpen = false;
+              }),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(systemIcons[s], size: 18, color: PL.metal),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            s,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '${nf(r.total == 0 ? 0 : r.sum(r.bySystem[s]!) / r.total * 100)}%  ',
+                          style: const TextStyle(color: PL.muted, fontSize: 12),
+                        ),
+                        Text(
+                          cm(r.sum(r.bySystem[s]!), cur),
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        Icon(
+                          open == s ? Icons.expand_less : Icons.expand_more,
+                          color: PL.muted,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: r.total == 0
+                            ? 0
+                            : r.sum(r.bySystem[s]!) / r.total,
+                        minHeight: 8,
+                        color: PL.green,
+                        backgroundColor: PL.surface,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (open == s) ...[
+              for (final x in r.bySystem[s]!.take(showAllOpen ? 999 : 5))
+                costLine(x),
+              if (!showAllOpen && r.bySystem[s]!.length > 5)
+                TextButton(
+                  onPressed: () => setState(() => showAllOpen = true),
+                  child: Text('${r.bySystem[s]!.length - 5} more'),
+                ),
+            ],
+            const Divider(height: 1, indent: 16, endIndent: 16),
+          ],
+          if (r.notSorted.isNotEmpty)
+            Card(
+              key: const ValueKey('systems-not-sorted'),
+              margin: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: const BorderSide(color: PL.yellow),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ListTile(
+                    title: const Text(
+                      'Not sorted yet',
+                      style: TextStyle(color: PL.yellow),
+                    ),
+                    subtitle: Text(
+                      '${r.notSorted.length} cost'
+                      '${r.notSorted.length == 1 ? '' : 's'} not in a Work '
+                      'done with fitted parts. Fine to leave; to sort one, '
+                      'put it in a Work done and record the parts it fitted.',
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          cm(restTotal, cur),
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        Icon(
+                          open == '-' ? Icons.expand_less : Icons.expand_more,
+                        ),
+                      ],
+                    ),
+                    onTap: () => setState(() => open = open == '-' ? '' : '-'),
+                  ),
+                  if (open == '-')
+                    for (final x in r.notSorted) costLine(x),
+                ],
+              ),
+            ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(18, 14, 18, 0),
+            child: Text(
+              'A cost takes the system of the parts it bought that are fitted '
+              'on the car, else of the parts fitted or taken off in the Work '
+              'done it belongs to (shared equally when there are several). '
+              'Nothing extra to fill in when you buy.',
               style: TextStyle(color: PL.muted, fontSize: 12),
             ),
           ),

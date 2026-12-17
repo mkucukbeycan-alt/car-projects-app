@@ -209,3 +209,139 @@ List<JobRow> jobRows(
   list.sort((a, b) => b.$1.tarih.compareTo(a.$1.tarih));
   return (total, list);
 }
+
+// ---- By system (step 2, owner 2026-12-16: "It can be work done and
+// fitted parts. If it somehow misleads we can change the logic.") ----
+
+/// The systems of a Work done record: those of the build lines of the
+/// parts it fitted or took off (directly, or through the fitted item's
+/// build line).
+Set<String> jobSystems(
+  Job j,
+  Map<String, BuildItem> build,
+  Map<String, Item> items,
+) => {
+  for (final p in j.parts)
+    ?(build[p.slot] ?? build[items[p.item]?.slot ?? ''])?.system,
+};
+
+/// Where each cost of a car went, by system: cost id -> system -> the
+/// fraction of the cost (0..1). Fractions may add up to less than 1; the
+/// rest is not sorted.
+///
+/// 1. Parts bought with the cost and fitted on a build line: each piece's
+///    share (its unit cost, or an equal part) goes to that line's system.
+/// 2. Otherwise the Work done records that use the cost: each one's share
+///    of the cost, split equally over the systems of the parts it fitted
+///    or took off.
+Map<String, Map<String, double>> costSystems(
+  Car car,
+  List<Cost> costs,
+  List<Job> jobs,
+  List<BuildItem> buildLines,
+  List<Item> allItems,
+) {
+  final build = {for (final b in buildLines) b.id: b};
+  final items = {for (final i in allItems) i.id: i};
+  final jobsById = {for (final j in jobs) j.id: j};
+  // Fitted by a Work done: item id -> build line.
+  final fittedBy = <String, BuildItem>{};
+  for (final j in jobs) {
+    for (final p in j.parts) {
+      final b = build[p.slot];
+      if (p.act == 'fitted' && p.item.isNotEmpty && b != null) {
+        fittedBy[p.item] = b;
+      }
+    }
+  }
+  final bought = <String, List<Item>>{};
+  for (final i in allItems) {
+    if (i.costCar == car.id && i.cost.isNotEmpty) {
+      bought.putIfAbsent(i.cost, () => []).add(i);
+    }
+  }
+  final out = <String, Map<String, double>>{};
+  for (final c in costs) {
+    if (c.type == CostType.purchase) continue;
+    final whole = (c.tutar ?? 0).toDouble();
+    final m = <String, double>{};
+    void add(String sys, double f) => m[sys] = (m[sys] ?? 0) + f;
+    final pieces = bought[c.id] ?? const <Item>[];
+    final withUnit = whole > 0 && pieces.every((i) => i.unitCost != null);
+    for (final i in pieces) {
+      final b = build[i.slot] ?? fittedBy[i.id];
+      if (b == null) continue;
+      add(b.system, withUnit ? i.unitCost! / whole : 1 / pieces.length);
+    }
+    if (m.isEmpty) {
+      // A garage part charged to this car by a Work done: 'gjob:<job>:…'.
+      final charged = c.id.startsWith('gjob:') ? c.id.split(':')[1] : '';
+      for (final j in [
+        if (charged.isNotEmpty) ?jobsById[charged],
+        if (charged.isEmpty) ...jobs,
+      ]) {
+        final share = charged.isNotEmpty
+            ? 1.0
+            : whole == 0
+            ? 0.0
+            : (jobShares(j.data, (_) => whole)[c.id] ?? 0) / whole;
+        if (share <= 0) continue;
+        final sys = jobSystems(j, build, items);
+        for (final s in sys) {
+          add(s, share / sys.length);
+        }
+      }
+    }
+    final total = m.values.fold(0.0, (a, b) => a + b);
+    if (total > 1) m.updateAll((_, v) => v / total);
+    if (m.isNotEmpty) out[c.id] = m;
+  }
+  return out;
+}
+
+/// One cost's part in a system (or not sorted).
+class SystemCost {
+  final Cost cost;
+  final double value; // car's currency
+  final double fraction; // of the cost
+  SystemCost(this.cost, this.value, this.fraction);
+}
+
+class SystemsReport {
+  final bySystem = <String, List<SystemCost>>{};
+  final notSorted = <SystemCost>[];
+  double total = 0;
+  double sum(List<SystemCost> l) => l.fold(0.0, (a, b) => a + b.value);
+}
+
+/// Spending in [period] (purchase left out) by system; [type] null = both
+/// maintenance and restoration.
+SystemsReport systemsReport(
+  Car car,
+  List<Cost> costs,
+  Map<String, Map<String, double>> systemsOf,
+  Money m,
+  ReportPeriod period, {
+  CostType? type,
+}) {
+  final r = SystemsReport();
+  for (final c in costs) {
+    if (c.type == CostType.purchase) continue;
+    if (type != null && c.type != type) continue;
+    if (!isDay(c.tarih) || !period.has(c.tarih, m.today)) continue;
+    final v = valueOf(c, car, m)?.inCur(car.currency);
+    if (v == null) continue;
+    r.total += v;
+    final sys = systemsOf[c.id] ?? const {};
+    var used = 0.0;
+    sys.forEach((s, f) {
+      used += f;
+      r.bySystem.putIfAbsent(s, () => []).add(SystemCost(c, v * f, f));
+    });
+    if (used < .995) r.notSorted.add(SystemCost(c, v * (1 - used), 1 - used));
+  }
+  for (final l in [...r.bySystem.values, r.notSorted]) {
+    l.sort((a, b) => b.value.compareTo(a.value));
+  }
+  return r;
+}
