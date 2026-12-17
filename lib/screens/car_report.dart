@@ -245,6 +245,16 @@ class _CarReportViewState extends State<CarReportView> {
           ),
         ),
         const Divider(height: 1, indent: 16, endIndent: 16),
+        ListTile(
+          key: const ValueKey('report-parts'),
+          title: const Text('Projects and parts money'),
+          trailing: const Icon(Icons.chevron_right, color: PL.muted),
+          onTap: () => openPage(
+            context,
+            CarPartsReport(car: car, costs: widget.costs, initial: period),
+          ),
+        ),
+        const Divider(height: 1, indent: 16, endIndent: 16),
       ],
     );
   }
@@ -855,4 +865,279 @@ class _CarSystemsReportState extends State<CarSystemsReport> {
       ),
     );
   }
+}
+
+/// Projects (a tag such as V8) on their own, and the parts at what was
+/// paid: fitted on the car, and in hand (step 3).
+class CarPartsReport extends StatefulWidget {
+  final Car car;
+
+  /// The car's costs plus garage costs charged to it (as on the report).
+  final List<Cost> costs;
+  final ReportPeriod initial;
+  const CarPartsReport({
+    super.key,
+    required this.car,
+    required this.costs,
+    this.initial = const ReportPeriod.all(),
+  });
+  @override
+  State<CarPartsReport> createState() => _CarPartsReportState();
+}
+
+class _CarPartsReportState extends State<CarPartsReport> {
+  late ReportPeriod period = widget.initial;
+  final openProjects = <String>{};
+  bool showFitted = false;
+
+  static const _projectColors = [PL.orange, PL.yellow, PL.purple, PL.blue];
+
+  @override
+  Widget build(BuildContext context) {
+    final st = StoreScope.of(context);
+    final car = st.car(widget.car.id) ?? widget.car;
+    final cur = car.currency;
+    final m = st.money;
+    final jobs = st.jobsOf(car.id);
+    final byProject = projectCosts(car, widget.costs, m, period);
+    final projects = byProject.keys.where((k) => k.isNotEmpty).toList()..sort();
+    double sum(String p) =>
+        (byProject[p] ?? const []).fold(0.0, (a, b) => a + b.$2);
+    final total = byProject.keys.fold(0.0, (a, p) => a + sum(p));
+    final parts = partsMoney(car, st.items, st.costsOf(car.id), st.gcosts, m);
+    Color colorOf(String p) => p.isEmpty
+        ? PL.red
+        : _projectColors[projects.indexOf(p) % _projectColors.length];
+
+    Widget partLine(PartMoney g) {
+      final i = g.first;
+      final n = g.items.length;
+      final what = [
+        if (i.partNo.isNotEmpty) i.partNo,
+        i.state == 'Fitted' ? '' : i.state,
+        if (!g.known && g.value == 0) 'no purchase recorded',
+      ].where((x) => x.isNotEmpty).join(' · ');
+      return ListTile(
+        dense: true,
+        title: Text(
+          '${i.name.isEmpty ? '(no name)' : i.name}${n > 1 ? ' ×$n' : ''}',
+        ),
+        subtitle: what.isEmpty ? null : Text(what),
+        trailing: Text(
+          g.known || g.value > 0 ? cm(g.value, cur) : '–',
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+      );
+    }
+
+    return Scaffold(
+      appBar: AppBar(title: Text('Projects and parts · ${car.name}')),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 40),
+        children: [
+          const SizedBox(height: 6),
+          periodChips(
+            reportYears(widget.costs, jobs),
+            period,
+            (p) => setState(() => period = p),
+          ),
+          Container(
+            key: const ValueKey('projects-hero'),
+            margin: const EdgeInsets.symmetric(horizontal: 16),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: PL.surface2,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: PL.surface),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Stat(
+                  cm(total, cur),
+                  period.isAll
+                      ? 'Spent since buying · $cur'
+                      : 'Spent · ${period.label}',
+                  size: 32,
+                ),
+                if (projects.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Text(
+                      'No project tags on this car\'s costs. A tag such as '
+                      'V8 (in a cost, under More) keeps a project apart.',
+                      style: TextStyle(color: PL.muted, fontSize: 12),
+                    ),
+                  )
+                else if (total > 0) ...[
+                  const SizedBox(height: 12),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(7),
+                    child: SizedBox(
+                      height: 14,
+                      child: Row(
+                        children: [
+                          for (final p in ['', ...projects])
+                            if (sum(p) > 0)
+                              Expanded(
+                                flex: (sum(p) / total * 1000).round().clamp(
+                                  1,
+                                  1000,
+                                ),
+                                child: Container(color: colorOf(p)),
+                              ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 16,
+                    runSpacing: 4,
+                    children: [
+                      for (final p in ['', ...projects])
+                        Text.rich(
+                          TextSpan(
+                            children: [
+                              WidgetSpan(
+                                alignment: PlaceholderAlignment.middle,
+                                child: Container(
+                                  width: 9,
+                                  height: 9,
+                                  margin: const EdgeInsets.only(right: 6),
+                                  decoration: BoxDecoration(
+                                    color: colorOf(p),
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              ),
+                              TextSpan(
+                                text: p.isEmpty
+                                    ? 'Rest of the car '
+                                    : '$p project ',
+                              ),
+                              TextSpan(
+                                text: cm(sum(p), cur),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+          for (final p in projects) ...[
+            SectionTitle('$p: biggest costs'),
+            for (final (c, v) in byProject[p]!.take(
+              openProjects.contains(p) ? 999 : 5,
+            ))
+              ListTile(
+                dense: true,
+                title: Text(c.item.isEmpty ? '(no name)' : c.item),
+                subtitle: Text(fmtD(c.tarih)),
+                trailing: Text(
+                  cm(v, cur),
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                onTap: c.id.contains(':')
+                    ? null
+                    : () => openPage(context, CostEditor(car: car, cost: c)),
+              ),
+            if (!openProjects.contains(p) && byProject[p]!.length > 5)
+              TextButton(
+                onPressed: () => setState(() => openProjects.add(p)),
+                child: Text(
+                  '${byProject[p]!.length - 5} more · '
+                  '${cm(byProject[p]!.skip(5).fold<double>(0.0, (a, b) => a + b.$2), cur)}',
+                ),
+              ),
+          ],
+          const SectionTitle('Parts money'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: InkWell(
+                    key: const ValueKey('parts-fitted'),
+                    onTap: () => setState(() => showFitted = !showFitted),
+                    child: _box(
+                      cm(parts.total(parts.fitted), cur),
+                      'Fitted on the car · ${_pieces(parts.fitted)}',
+                      PL.green,
+                      PL.surface,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _box(
+                    cm(parts.total(parts.inHand), cur),
+                    'In hand, not fitted · ${_pieces(parts.inHand)}',
+                    PL.yellow,
+                    PL.yellow,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+            child: Text(
+              'In hand, not fitted',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+          if (parts.inHand.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16),
+              child: Text('None.', style: TextStyle(color: PL.muted)),
+            ),
+          for (final g in parts.inHand) partLine(g),
+          if (showFitted) ...[
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 14, 16, 4),
+              child: Text(
+                'Fitted on the car',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+            for (final g in parts.fitted) partLine(g),
+          ],
+          const Padding(
+            padding: EdgeInsets.fromLTRB(18, 14, 18, 0),
+            child: Text(
+              'Parts are valued at what you paid, at the purchase date: a '
+              'piece\'s share when one purchase bought several. Parts that '
+              'came with the car have no purchase. Read from Parts & spares; '
+              'nothing new to fill in. Tap the fitted total to list them.',
+              style: TextStyle(color: PL.muted, fontSize: 12),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _pieces(List<PartMoney> l) {
+    final n = l.fold<int>(0, (a, g) => a + g.items.length);
+    return n == 1 ? '1 piece' : '$n pieces';
+  }
+
+  Widget _box(String value, String label, Color color, Color border) =>
+      Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: PL.surface2,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: border),
+        ),
+        child: Stat(value, label, size: 22, color: color),
+      );
 }
