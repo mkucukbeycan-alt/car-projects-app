@@ -31,7 +31,8 @@ bool looksLikeFact(BuildItem b) => !b.isFact && _factWords.hasMatch(b.name);
 
 /// Words of a line that is a whole unit other parts are fitted on.
 final _unitWords = RegExp(
-  r'engine|motor|\bv ?[68]\b|\bsbf\b|\b\d{3,4} ?(cc|ci)\b|gearbox|'
+  r'engine(?! ?(bay|compartment|cover|lid))|motor|\bv ?[68]\b|\bsbf\b|'
+  r'\b\d{3,4} ?(cc|ci)\b|gearbox|'
   r'transmission|toploader|şanzıman|rear axle|axle assembly|'
   r'differential|diferansiyel',
   caseSensitive: false,
@@ -101,7 +102,11 @@ String unitSystem(BuildItem u) {
   if (RegExp(r'axle|differential|diferansiyel').hasMatch(n)) {
     return 'Driveline';
   }
-  if (RegExp(r'engine|motor|\bv ?[68]\b|\bsbf\b|\d (cc|ci)\b').hasMatch(n)) {
+  // "Engine bay" is a body area, not an engine (owner 2026-12-17).
+  if (RegExp(
+    r'engine(?! ?(bay|compartment|cover|lid))|motor|\bv ?[68]\b|\bsbf\b|'
+    r'\d (cc|ci)\b',
+  ).hasMatch(n)) {
     return 'Engine';
   }
   return u.system;
