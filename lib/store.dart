@@ -3013,6 +3013,49 @@ class Store extends ChangeNotifier {
     return s;
   }
 
+  /// Makes [i] a spare linked to off-car line [pos] (owner 2026-12-17):
+  /// In stock, still on the line, its fitting cancelled in its history with
+  /// a note. Purchase, cost, photos and where it is kept stay.
+  Future<SyncState> spareOnLine(Item i, String car, BuildItem pos) {
+    final f = i.fitted ? lastFitId(i) : '';
+    final s = _commit([
+      (b) => b.update(itemsRef.doc(i.id), {
+        'state': 'In stock',
+        'slot': '',
+        if (f.isNotEmpty)
+          'history': FieldValue.arrayUnion([
+            partEvent(
+              id: 'r${DateTime.now().microsecondsSinceEpoch}',
+              act: 'reversed',
+              date:
+                  '${i.history.firstWhere((m) => m['id'] == f)['date'] ?? ''}',
+              corrects: f,
+              note: 'marked fitted by mistake: a spare for ${pos.name}',
+            ),
+          ]),
+      }),
+      (b) => b.update(buildRef(car).doc(pos.id), {
+        'items': FieldValue.arrayUnion([i.id]),
+      }),
+    ], what: 'Spare: ${i.name}');
+    logChange(
+      car,
+      'Part: ${i.name} is a spare for ${pos.name}, not on the car',
+      group: 'Inventory',
+    );
+    return s;
+  }
+
+  /// Line [pos] is on the car after all: Installed (owner 2026-12-17).
+  Future<SyncState> lineOnCar(String car, BuildItem pos) {
+    final s = _commit([
+      (b) =>
+          b.update(buildRef(car).doc(pos.id), {'place': 'Fitted', 'fate': ''}),
+    ], what: 'Installed: ${pos.name}');
+    logChange(car, '${pos.name} is on the car (Installed)', group: pos.unit);
+    return s;
+  }
+
   /// Undoes [linkSpare].
   Future<SyncState> unlinkSpare(Item i, String car, BuildItem pos) => _commit([
     (b) => b.update(buildRef(car).doc(pos.id), {

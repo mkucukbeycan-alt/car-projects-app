@@ -504,3 +504,47 @@ List<BuildItem> carFacts(List<BuildItem> lines) {
       if (b.isFact && (b.on.isEmpty || !ids.contains(b.on))) b,
   ];
 }
+
+/// A physical part whose state does not match its line: marked Fitted on
+/// a line that is off the car, or Removed on a line kept as a spare
+/// (owner 2026-12-17: LED headlights, taillights, grille brackets fitted
+/// before "Link a spare" existed).
+class StateMismatch {
+  final Item item;
+  final BuildItem line;
+  const StateMismatch(this.item, this.line);
+
+  /// Marked Removed (not Fitted): "It's on the car" does not apply.
+  bool get removed => item.state == 'Removed';
+
+  String get label => removed
+      ? 'marked Removed, line is a spare'
+      : 'marked fitted, line is off the car';
+}
+
+/// Every [StateMismatch] on [lines]. Parts fitted on an engine or gearbox
+/// (Item.on) are fitted there, and are left out.
+List<StateMismatch> stateMismatches(
+  List<BuildItem> lines,
+  Iterable<Item> items,
+) {
+  final byId = {for (final i in items) i.id: i};
+  final out = <StateMismatch>[];
+  for (final b in lines) {
+    if (!b.isPart || b.place == 'Fitted') continue;
+    final ids = {
+      ...b.items,
+      for (final i in items)
+        if (i.slot == b.id) i.id,
+    };
+    for (final id in ids) {
+      final i = byId[id];
+      if (i == null || i.on.isNotEmpty) continue;
+      final keep = const ['', 'Waiting to be fitted', 'Keep as spare'];
+      if (i.fitted || (i.state == 'Removed' && keep.contains(b.fate))) {
+        out.add(StateMismatch(i, b));
+      }
+    }
+  }
+  return out;
+}

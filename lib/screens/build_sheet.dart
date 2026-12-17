@@ -1271,7 +1271,22 @@ class _BuildItemPageState extends State<BuildItemPage> {
             help: 'File names on your computer, e.g. V6/20250521_120630.jpg',
             lines: 2,
           ),
-          if (id != null) ..._fitted(context, st, car, id!),
+          if (id != null)
+            ..._fitted(
+              context,
+              st,
+              car,
+              id!,
+              // The form holds the line's state: change it here and save,
+              // or Save would write the old state back.
+              onCar: () {
+                setState(() {
+                  place = 'Fitted';
+                  fate = '';
+                });
+                _save(st);
+              },
+            ),
           SectionTitle('Photos (${ph.length})'),
           Wrap(
             spacing: 8,
@@ -1355,7 +1370,13 @@ class _BuildItemPageState extends State<BuildItemPage> {
 
 /// The physical parts fitted in build sheet position [id] (ADR-1): the
 /// position says what the car has; the item is the object in it.
-List<Widget> _fitted(BuildContext context, Store st, Car car, String id) {
+List<Widget> _fitted(
+  BuildContext context,
+  Store st,
+  Car car,
+  String id, {
+  required VoidCallback onCar,
+}) {
   final pos = st.buildOf(car.id).where((b) => b.id == id).firstOrNull;
   if (pos == null || !pos.isPart) return const [];
   final here = [
@@ -1366,6 +1387,37 @@ List<Widget> _fitted(BuildContext context, Store st, Car car, String id) {
     SectionTitle('Physical part (${here.length})'),
     for (final i in here) ...[
       ItemTile(i),
+      // Marked fitted (or removed) while the line is off the car
+      // (owner 2026-12-17).
+      for (final m in stateMismatches([pos], [i]))
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'This part is ${m.label}.',
+                style: const TextStyle(color: PL.orange),
+              ),
+              Wrap(
+                spacing: 8,
+                children: [
+                  OutlinedButton(
+                    key: Key('make-spare-${i.id}'),
+                    onPressed: () => st.spareOnLine(i, car.id, pos),
+                    child: const Text('Make it a spare'),
+                  ),
+                  if (!m.removed)
+                    OutlinedButton(
+                      key: Key('on-car-${i.id}'),
+                      onPressed: onCar,
+                      child: const Text('It\'s on the car'),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
       if (!i.fitted)
         Align(
           alignment: Alignment.centerRight,
