@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models.dart';
 import '../net_photo.dart';
+import '../photo_viewer.dart';
 import '../photos.dart';
 import '../store.dart';
 import '../systems.dart';
@@ -113,11 +114,13 @@ class ReferenceCard extends StatelessWidget {
   final Car car;
   final LibraryItem item;
   final bool tags;
+  final VoidCallback? onTap; // default: the picture full screen
   const ReferenceCard({
     super.key,
     required this.car,
     required this.item,
     this.tags = true,
+    this.onTap,
   });
   @override
   Widget build(BuildContext context) {
@@ -134,7 +137,7 @@ class ReferenceCard extends StatelessWidget {
         ),
         child: InkWell(
           key: ValueKey('ref-${item.id}'),
-          onTap: () => openLibraryItem(context, item),
+          onTap: onTap ?? () => openLibraryItem(context, item),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -245,6 +248,269 @@ class ReferenceLinkTile extends StatelessWidget {
   }
 }
 
+/// References with the same name together (owner 2026-12-17): several
+/// pictures uploaded at once share their words, so they land as one group.
+/// Unnamed ones stay on their own. Order: as in [items].
+List<List<LibraryItem>> referenceGroups(List<LibraryItem> items) {
+  final by = <String, List<LibraryItem>>{};
+  for (final l in items) {
+    final t = l.title.trim().toLowerCase();
+    by.putIfAbsent(t.isEmpty ? '#${l.id}' : t, () => []).add(l);
+  }
+  return [
+    for (final g in by.values)
+      [...g.where(isRefPicture), ...g.where((l) => !isRefPicture(l))],
+  ];
+}
+
+String _count(List<LibraryItem> g) {
+  final p = g.where(isRefPicture).length;
+  final f = g.where((l) => l.hasFile && !l.isPicture).length;
+  final k = g.length - p - f;
+  String n(int c, String w) => '$c $w${c == 1 ? '' : 's'}';
+  return [
+    if (p > 0) n(p, 'picture'),
+    if (f > 0) n(f, 'file'),
+    if (k > 0) n(k, 'link'),
+  ].join(' · ');
+}
+
+/// A group with pictures: the first as the cover, a stack edge and a count.
+class _GroupCard extends StatelessWidget {
+  final Car car;
+  final List<LibraryItem> group;
+  final bool tags;
+  const _GroupCard({required this.car, required this.group, this.tags = true});
+  @override
+  Widget build(BuildContext context) {
+    final st = StoreScope.of(context);
+    final first = group.first;
+    final parts = {
+      for (final l in group)
+        for (final b in referenceParts(st, car.id, l)) b.name,
+    }.toList();
+    return SizedBox(
+      width: 168,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          // The stack edge: more than one inside.
+          Positioned(
+            left: 6,
+            right: 6,
+            top: -5,
+            height: 20,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: PL.surface,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: PL.border),
+              ),
+            ),
+          ),
+          Material(
+            color: PL.surface2,
+            clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: const BorderSide(color: PL.border),
+            ),
+            child: InkWell(
+              key: ValueKey('ref-group-${first.title.trim().toLowerCase()}'),
+              onTap: () => openPage(
+                context,
+                ReferenceGroupPage(car: car, title: first.title),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    height: 100,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        NetPhoto(
+                          imageUrl: first.thumb.isNotEmpty
+                              ? first.thumb
+                              : first.url,
+                          fit: BoxFit.cover,
+                        ),
+                        Positioned(
+                          right: 6,
+                          bottom: 6,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: .7),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.photo_library_outlined,
+                                  size: 14,
+                                  color: Colors.white,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  '${group.length}',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(9, 6, 9, 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          first.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 13.5),
+                        ),
+                        Text(
+                          _count(group),
+                          style: const TextStyle(color: PL.muted, fontSize: 12),
+                        ),
+                        if (tags) _Tags(first.system, parts),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A group of files and links only: one line with a count.
+class _GroupLine extends StatelessWidget {
+  final Car car;
+  final List<LibraryItem> group;
+  final bool tags;
+  const _GroupLine({required this.car, required this.group, this.tags = true});
+  @override
+  Widget build(BuildContext context) {
+    final st = StoreScope.of(context);
+    final first = group.first;
+    final parts = {
+      for (final l in group)
+        for (final b in referenceParts(st, car.id, l)) b.name,
+    }.toList();
+    return ListTile(
+      key: ValueKey('ref-group-${first.title.trim().toLowerCase()}'),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+      leading: Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+          color: PL.surface,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: const Icon(Icons.folder_outlined, color: PL.yellow),
+      ),
+      title: Text(first.title),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [Text(_count(group)), if (tags) _Tags(first.system, parts)],
+      ),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () =>
+          openPage(context, ReferenceGroupPage(car: car, title: first.title)),
+    );
+  }
+}
+
+/// Everything of [car] named [title]: pictures (swipe through them full
+/// screen), then files and links, and "Add more" with the same name.
+class ReferenceGroupPage extends StatelessWidget {
+  final Car car;
+  final String title;
+  const ReferenceGroupPage({super.key, required this.car, required this.title});
+  @override
+  Widget build(BuildContext context) {
+    final st = StoreScope.of(context);
+    final key = title.trim().toLowerCase();
+    final g = [
+      for (final l in referencesOf(st, car.id))
+        if (l.title.trim().toLowerCase() == key) l,
+    ];
+    final pics = g.where(isRefPicture).toList();
+    final rest = g.where((l) => !isRefPicture(l)).toList();
+    final first = g.firstOrNull;
+    return Scaffold(
+      appBar: AppBar(title: Text(title)),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 40),
+        children: [
+          if (g.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+              child: Text(
+                '${_count(g)} · reference, not photos of ${car.title}',
+                style: const TextStyle(color: PL.muted),
+              ),
+            ),
+          if (pics.isNotEmpty)
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                for (final (i, l) in pics.indexed)
+                  ReferenceCard(
+                    car: car,
+                    item: l,
+                    tags: false,
+                    onTap: () => showPhotosFull(context, [
+                      for (final p in pics) ViewerPhoto(p.url, p.name),
+                    ], index: i),
+                  ),
+              ],
+            ),
+          for (final l in rest)
+            ReferenceLinkTile(car: car, item: l, tags: false),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const ValueKey('ref-group-add'),
+              icon: const Icon(Icons.add),
+              label: const Text('Add more to this group'),
+              onPressed: () => openPage(
+                context,
+                ReferenceEditor(
+                  car: car,
+                  title: title,
+                  system: first?.system ?? '',
+                  partId: first == null
+                      ? null
+                      : referenceParts(st, car.id, first).firstOrNull?.id,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Pictures as cards, then links, then "Add". [partId]: the part page,
 /// where new references start tagged to that part.
 class ReferencesList extends StatelessWidget {
@@ -259,26 +525,40 @@ class ReferencesList extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) {
-    final pics = items.where(isRefPicture).toList();
-    final links = items.where((l) => !isRefPicture(l)).toList();
     final onPart = partId != null;
+    final groups = referenceGroups(items);
+    // A group with a picture is a card; one of files and links a line.
+    final cards = [
+      for (final g in groups)
+        if (g.any(isRefPicture)) g,
+    ];
+    final lines = [
+      for (final g in groups)
+        if (!g.any(isRefPicture)) g,
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (pics.isNotEmpty)
+        if (cards.isNotEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: Wrap(
               spacing: 10,
               runSpacing: 10,
               children: [
-                for (final l in pics)
-                  ReferenceCard(car: car, item: l, tags: !onPart),
+                for (final g in cards)
+                  if (g.length == 1)
+                    ReferenceCard(car: car, item: g.single, tags: !onPart)
+                  else
+                    _GroupCard(car: car, group: g, tags: !onPart),
               ],
             ),
           ),
-        for (final l in links)
-          ReferenceLinkTile(car: car, item: l, tags: !onPart),
+        for (final g in lines)
+          if (g.length == 1)
+            ReferenceLinkTile(car: car, item: g.single, tags: !onPart)
+          else
+            _GroupLine(car: car, group: g, tags: !onPart),
         Align(
           alignment: Alignment.centerLeft,
           child: TextButton.icon(
@@ -305,7 +585,15 @@ class ReferenceEditor extends StatefulWidget {
   final Car car;
   final LibraryItem? item;
   final String? partId; // starts tagged to this part
-  const ReferenceEditor({super.key, required this.car, this.item, this.partId});
+  final String title, system; // a new one's words and system to start with
+  const ReferenceEditor({
+    super.key,
+    required this.car,
+    this.item,
+    this.partId,
+    this.title = '',
+    this.system = '',
+  });
   @override
   State<ReferenceEditor> createState() => _ReferenceEditorState();
 }
@@ -320,9 +608,11 @@ class _ReferenceEditorState extends State<ReferenceEditor> {
     _ => RefType.link,
   };
   bool get picture => type == RefType.picture;
-  late final title = TextEditingController(text: widget.item?.title ?? '');
+  late final title = TextEditingController(
+    text: widget.item?.title ?? widget.title,
+  );
   late final link = TextEditingController(text: widget.item?.link ?? '');
-  late String system = widget.item?.system ?? '';
+  late String system = widget.item?.system ?? widget.system;
   late String part = '';
   List<Uint8List> picked = const [];
   Uint8List? fileBytes;

@@ -113,6 +113,19 @@ void main() {
               system: 'Body & exterior',
             ),
           );
+      // Three angles of one render, saved at once: one group.
+      for (final k in ['b', 'c']) {
+        await lib
+            .doc('r2$k')
+            .set(
+              _ref(
+                'p',
+                'Cobalt blue, silver wheels',
+                pic: 'blue$k',
+                system: 'Body & exterior',
+              ),
+            );
+      }
       await lib
           .doc('r3')
           .set(
@@ -153,6 +166,17 @@ void main() {
         'url': 'https://store/files/bellhousing.dwg',
         'mime': 'application/acad',
         'fileName': 'bellhousing.dwg',
+      });
+      await lib.doc('m5').set({
+        ..._ref(
+          'm',
+          'Toploader bellhousing drawing',
+          system: 'Transmission',
+          parts: ['top'],
+        ),
+        'url': 'https://store/files/bellhousing.dxf',
+        'mime': 'application/dxf',
+        'fileName': 'bellhousing.dxf',
       });
       await lib
           .doc('m1')
@@ -243,7 +267,9 @@ void main() {
     await open(t, (_) => const DocsPage(carId: 'p'));
     expect(find.text('REFERENCES'), findsOneWidget);
     expect(find.text('GT Silver, black wheels'), findsOneWidget);
+    // Same name: one card with a count.
     expect(find.text('Cobalt blue, silver wheels'), findsOneWidget);
+    expect(find.text('3 pictures'), findsOneWidget);
     expect(find.text('Paint code chart, 997'), findsOneWidget);
     expect(find.text('colour-site.com'), findsOneWidget);
     expect(find.text('Colour and trim brochure 2007'), findsOneWidget);
@@ -280,16 +306,56 @@ void main() {
     );
     await t.pumpAndSettle();
     expect(
-      find.text('References (3) · not photos of this car'),
+      find.text('References (4) · not photos of this car'),
       findsOneWidget,
     );
     expect(find.text('Toploader bellhousing drawing'), findsOneWidget);
-    expect(find.text('DWG file'), findsOneWidget);
+    // The DWG and the DXF share a name: one line, opening to both.
+    expect(find.text('2 files'), findsOneWidget);
+    expect(find.text('DWG file'), findsNothing);
     expect(find.text('Toploader tag, where it sits'), findsOneWidget);
     expect(find.text('How to read the Toploader tag'), findsOneWidget);
     expect(find.text('C4 pan shape vs C3'), findsNothing);
     expect(find.text('Add a reference for this part'), findsOneWidget);
     await shot(t, '3-part-page');
+  });
+
+  testWidgets('a group opens to all of it, and takes more', (t) async {
+    await open(t, (_) => const DocsPage(carId: 'p'));
+    await t.tap(
+      find.byKey(const ValueKey('ref-group-cobalt blue, silver wheels')),
+    );
+    await t.pumpAndSettle();
+    expect(
+      find.text('3 pictures · reference, not photos of Porsche 997.1'),
+      findsOneWidget,
+    );
+    expect(find.byType(ReferenceCard), findsNWidgets(3));
+    expect(find.text('Add more to this group'), findsOneWidget);
+    await shot(t, '7-group-page');
+    await t.tap(find.text('Add more to this group'));
+    await t.pumpAndSettle();
+    // Same name and system to start with.
+    expect(find.text('Cobalt blue, silver wheels'), findsOneWidget);
+    final sys = t.widget<ChoiceChip>(
+      find.widgetWithText(ChoiceChip, 'Body & exterior'),
+    );
+    expect(sys.selected, isTrue);
+  });
+
+  test('groups: same name together, unnamed alone, pictures first', () {
+    LibraryItem r(String id, String title, {bool pic = true}) => LibraryItem(
+      id,
+      _ref('p', title, pic: pic ? id : '', link: pic ? '' : 'x.com'),
+    );
+    final g = referenceGroups([
+      r('a', 'Blue'),
+      r('b', ''),
+      r('c', 'blue ', pic: false),
+      r('d', ''),
+      r('e', 'Blue'),
+    ]);
+    expect(g.map((x) => x.map((l) => l.id).join()).toList(), ['aec', 'b', 'd']);
   });
 
   testWidgets('adding a link tagged to a part', (t) async {
