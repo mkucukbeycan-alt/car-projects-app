@@ -15,6 +15,7 @@ import '../photos.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'references.dart';
 import 'spec.dart' show FactoryVsNowPage;
 
 const docIcons = <String, IconData>{
@@ -29,6 +30,7 @@ const docIcons = <String, IconData>{
   'Parts catalogue': Icons.view_list_outlined,
   'Wiring diagram': Icons.electrical_services_outlined,
   'Technical bulletin': Icons.campaign_outlined,
+  referenceKind: Icons.collections_bookmark_outlined,
   'Other': Icons.description_outlined,
 };
 
@@ -95,6 +97,9 @@ const docGroups = [
       'Technical bulletin',
     ],
   ),
+  // Renders, internet pictures and web pages (owner 2026-12-17): kept to
+  // look things up, never facts about the car or its photos.
+  ('References', [referenceKind]),
   ('Other', ['Other']),
 ];
 
@@ -128,11 +133,19 @@ class DocsPage extends StatelessWidget {
             if (all.any((d) => d.kind == k)) k,
         ],
         builder: (q, chip) {
+          final refs = {for (final l in referencesOf(st, car.id)) l.id: l};
           final shown = all
               .where(
                 (d) =>
                     (chip.isEmpty || d.kind == chip) &&
-                    matchesQuery(q, [d.kind, d.title, d.note, d.tarih]),
+                    matchesQuery(q, [
+                      d.kind,
+                      d.title,
+                      d.note,
+                      d.tarih,
+                      if (refs[d.id] case final l?)
+                        ...referenceWords(st, car.id, l),
+                    ]),
               )
               .toList();
           return ListView(
@@ -162,7 +175,32 @@ class DocsPage extends StatelessWidget {
               else if (shown.isEmpty)
                 const Empty('Nothing matches.'),
               for (final (group, kinds) in docGroups)
-                if (shown.any((d) => kinds.contains(d.kind)) ||
+                if (group == 'References')
+                // Always offered (unless filtered away), so the first
+                // one can be added from here.
+                ...[
+                  if (shown.any((d) => d.kind == referenceKind) ||
+                      (q.isEmpty && chip.isEmpty)) ...[
+                    const SectionTitle(
+                      'References',
+                      trailing: Flexible(
+                        child: Text(
+                          'not facts about the car',
+                          textAlign: TextAlign.right,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: PL.muted, fontSize: 12.5),
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: ReferencesList(
+                        car: car,
+                        items: [for (final d in shown) ?refs[d.id]],
+                      ),
+                    ),
+                  ],
+                ] else if (shown.any((d) => kinds.contains(d.kind)) ||
                     (group == 'Technical' &&
                         car.specSheets.isNotEmpty &&
                         chip.isEmpty)) ...[

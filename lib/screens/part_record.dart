@@ -14,6 +14,7 @@ import '../widgets.dart';
 import 'build_sheet.dart';
 import '../tidy_parts.dart';
 import 'car_photos.dart';
+import 'references.dart';
 
 /// Work and changes that name this part: the automatic history, notes and
 /// jobs, newest first. Costs are left out.
@@ -63,6 +64,7 @@ class PartRecordPage extends StatelessWidget {
             .firstOrNull ??
         ph.firstOrNull;
     final hist = partHistory(st, car, b);
+    final refs = referencesOf(st, car.id, partId: b.id);
     final lines = st.buildOf(car.id);
     final unit = lines.where((x) => x.id == b.on).firstOrNull;
     final onIt = linesOn(b.id, lines);
@@ -323,6 +325,17 @@ class PartRecordPage extends StatelessWidget {
                 const SizedBox(height: 6),
                 Text(b.note),
               ],
+              // Renders, internet pictures and web pages tagged to this
+              // part: apart from its own photos (owner 2026-12-17).
+              const Divider(height: 28),
+              Text(
+                refs.isEmpty
+                    ? 'References'
+                    : 'References (${refs.length}) · not photos of this car',
+                style: const TextStyle(color: PL.muted),
+              ),
+              const SizedBox(height: 4),
+              ReferencesList(car: car, items: refs, partId: b.id),
               const Divider(height: 32),
               Row(
                 children: [
