@@ -70,6 +70,7 @@ Future<List<String>> addPhoto(
   Store st,
   Car car, {
   List<String> items = const [],
+  List<String> parts = const [], // physical items (spares) it shows
   String role = 'Condition',
   String system = '',
   String caption = '',
@@ -110,6 +111,7 @@ Future<List<String>> addPhoto(
           'system': system,
           'caption': caption,
           'items': items,
+          if (parts.isNotEmpty) 'parts': parts,
           if (partNo.isNotEmpty) 'partNo': partNo,
           if (note.isNotEmpty) 'note': note,
         }),
@@ -1530,11 +1532,15 @@ class PhotoInbox extends StatefulWidget {
   final Car car;
   final String? tagFor;
   final String tagName;
+
+  /// [tagFor] is a physical item (a spare), filed under the photo's parts.
+  final bool tagPart;
   const PhotoInbox({
     super.key,
     required this.car,
     this.tagFor,
     this.tagName = '',
+    this.tagPart = false,
   });
 
   @override
@@ -1601,11 +1607,20 @@ class _PhotoInboxState extends State<PhotoInbox> {
                               if (tagFor == null) {
                                 openCarPhotos(context, car, list, index: n);
                               } else {
-                                _toggle(st, car, p, tagFor!);
+                                _toggle(
+                                  st,
+                                  car,
+                                  p,
+                                  tagFor!,
+                                  part: widget.tagPart,
+                                );
                               }
                             },
                           ),
-                          if (tagFor != null && p.items.contains(tagFor))
+                          if (tagFor != null &&
+                              (widget.tagPart ? p.parts : p.items).contains(
+                                tagFor,
+                              ))
                             const Positioned(
                               right: 4,
                               top: 4,
@@ -1621,10 +1636,10 @@ class _PhotoInboxState extends State<PhotoInbox> {
   }
 }
 
-void _toggle(Store st, Car car, CarPhoto p, String item) {
-  final items = [...p.items];
-  items.contains(item) ? items.remove(item) : items.add(item);
-  st.updatePhoto(car.id, p.id, {'items': items});
+void _toggle(Store st, Car car, CarPhoto p, String item, {bool part = false}) {
+  final ids = [...(part ? p.parts : p.items)];
+  ids.contains(item) ? ids.remove(item) : ids.add(item);
+  st.updatePhoto(car.id, p.id, {part ? 'parts' : 'items': ids});
 }
 
 class PhotoPage extends StatefulWidget {

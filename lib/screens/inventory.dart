@@ -18,7 +18,7 @@ import '../store.dart';
 import '../sync.dart';
 import '../theme.dart';
 import '../widgets.dart';
-import 'build_sheet.dart' show PhotoPage, PhotoTile;
+import 'build_sheet.dart' show PhotoPage, PhotoTile, PhotoInbox, addPhoto;
 import 'workshop.dart' show ShelfEditor, ShelfTab;
 
 String _where(Store st, Item i) {
@@ -1172,16 +1172,25 @@ List<Widget> _historyOf(Store st, Item i) {
   ];
 }
 
-/// Photos that show this physical part (tagged on the photo page).
+/// Photos that show this physical part, and a button to add one straight
+/// onto it (owner 2026-12-17: no need to add first and tag later).
 List<Widget> _photosOf(BuildContext context, Store st, Item i) {
   final ph = [
     for (final c in st.cars)
       for (final p in st.photosOf(c.id))
         if (p.parts.contains(i.id)) (c, p),
   ];
-  if (ph.isEmpty) return const [];
   return [
     SectionTitle('Photos (${ph.length})'),
+    Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        key: const Key('add-spare-photo'),
+        icon: const Icon(Icons.add_a_photo_outlined),
+        label: const Text('Add a photo'),
+        onPressed: () => addSparePhoto(context, st, i),
+      ),
+    ),
     Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -2274,4 +2283,79 @@ String fitDateOf(Store st, Item i) {
         '';
   }
   return '';
+}
+
+/// The car a photo of spare [i] is filed under: the car it is for, else
+/// the car that paid for it, else the only car, else the owner picks.
+Future<Car?> _photoCar(BuildContext context, Store st, Item i) async {
+  final c = st.car(i.carId) ?? st.car(i.costCar);
+  if (c != null) return c;
+  if (st.cars.length == 1) return st.cars.first;
+  if (st.cars.isEmpty) return null;
+  return showDialog<Car>(
+    context: context,
+    builder: (d) => SimpleDialog(
+      title: const Text('File the photo under which car?'),
+      children: [
+        for (final c in st.cars)
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(d, c),
+            child: Text(c.name),
+          ),
+      ],
+    ),
+  );
+}
+
+/// Adds a photo to spare [i]: from the camera, the phone gallery, or one
+/// already in the app. It is tagged to the spare straight away.
+Future<void> addSparePhoto(BuildContext context, Store st, Item i) async {
+  final pick = await showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    builder: (c) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.photo_camera_outlined),
+            title: const Text('Take a photo'),
+            onTap: () => Navigator.pop(c, 'camera'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.photo_library_outlined),
+            title: const Text('Choose from phone gallery'),
+            onTap: () => Navigator.pop(c, 'gallery'),
+          ),
+          ListTile(
+            key: const Key('spare-from-inbox'),
+            leading: const Icon(Icons.inbox_outlined),
+            title: const Text('Choose from photos in the app'),
+            subtitle: const Text('Photo inbox and car photos'),
+            onTap: () => Navigator.pop(c, 'inbox'),
+          ),
+          const SizedBox(height: 12),
+        ],
+      ),
+    ),
+  );
+  if (pick == null || !context.mounted) return;
+  final car = await _photoCar(context, st, i);
+  if (car == null || !context.mounted) return;
+  if (pick == 'inbox') {
+    await openPage(
+      context,
+      PhotoInbox(car: car, tagFor: i.id, tagName: i.name, tagPart: true),
+    );
+    return;
+  }
+  await addPhoto(
+    context,
+    st,
+    car,
+    parts: [i.id],
+    role: 'Condition',
+    camera: pick == 'camera',
+    many: pick == 'gallery',
+  );
 }

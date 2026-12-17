@@ -1161,7 +1161,8 @@ class CarPhoto {
   final String partNo; // part number seen on the part
   final String note; // what the photo proves
 
-  bool get inInbox => items.isEmpty && system.isEmpty && caption.isEmpty;
+  bool get inInbox =>
+      items.isEmpty && parts.isEmpty && system.isEmpty && caption.isEmpty;
 }
 
 const noteKinds = ['Decision', 'Diagnostic', 'Question', 'Change', 'Note'];
