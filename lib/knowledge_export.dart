@@ -54,6 +54,17 @@ const exportTypes = <String, String>{
   'xlkeys': 'Excel source-key claim',
 };
 
+/// Said on every library record of kind "Reference" (owner 2026-12-17):
+/// a render, internet picture or web page kept to look things up.
+const referenceCaution =
+    'Reference, not a fact about this car: a picture or web page kept to '
+    'look things up (e.g. a colour render or a part-identification site). '
+    'Do not read it as how the car is.';
+
+/// Whether [r] is reference material rather than a record of the car.
+bool isReferenceRecord(ExportRecord r) =>
+    r.col == 'library' && r.data['kind'] == 'Reference';
+
 /// The order of the sections.
 const exportOrder = [
   'car',
@@ -223,7 +234,10 @@ Map<String, Object?> carExport({
     out.add({
       'id': r.id,
       'collection': r.col,
-      'type': exportTypes[r.col] ?? r.col,
+      'type': isReferenceRecord(r)
+          ? 'Reference (not a fact about this car)'
+          : exportTypes[r.col] ?? r.col,
+      if (isReferenceRecord(r)) 'caution': referenceCaution,
       'title': titleOf(r.data),
       'fields': plain(r.data),
       'links': {
@@ -299,6 +313,7 @@ String carExportText(Map<String, Object?> e) {
     b.writeln('### ${r['title']}');
     b.writeln();
     b.writeln('- **id:** `${r['id']}` (${r['collection']})');
+    if (r['caution'] case final String c) b.writeln('- **$c**');
     final f = (r['fields'] as Map).cast<String, Object?>();
     final keys = f.keys.toList()..sort();
     for (final k in keys) {
