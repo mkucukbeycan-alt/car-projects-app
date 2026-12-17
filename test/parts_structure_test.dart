@@ -557,6 +557,47 @@ void main() {
       expect(tidyProposals(st.buildOf('m')), isEmpty);
     });
 
+    testWidgets('parts map: "Not fitted" lines can be opened and deleted', (
+      t,
+    ) async {
+      await open(
+        t,
+        (s) => PartsMapPage(car: mustang(s)),
+        data: () async {
+          final r = await mustangList();
+          await carDoc(r.$1, 'm').collection('build').doc('rad0').set({
+            'name': 'Radiator',
+            'system': 'Engine',
+            'place': 'Not fitted',
+            'note': 'Current V6 cooling-system radiator',
+          });
+          await settleDown();
+          return r;
+        },
+      );
+      final row = find.byKey(const ValueKey('not-fitted-Engine'));
+      await t.scrollUntilVisible(
+        row,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Not fitted (1)'), findsOneWidget);
+      await t.drag(find.byType(Scrollable).first, const Offset(0, -400));
+      await t.pumpAndSettle();
+      await tapIn(t, find.text('Not fitted (1)'));
+      await t.pumpAndSettle();
+      await t.scrollUntilVisible(
+        find.text('Current V6 cooling-system radiator'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Current V6 cooling-system radiator'), findsOneWidget);
+      await shot(t, '14-not-fitted-row');
+      await t.tap(find.text('Current V6 cooling-system radiator'));
+      await t.pumpAndSettle();
+      expect(find.byType(BuildItemPage), findsOneWidget);
+    });
+
     testWidgets('parts map after the check', (t) async {
       final st = await open(t, (s) => PartsMapPage(car: mustang(s)));
       await t.runAsync(() async {

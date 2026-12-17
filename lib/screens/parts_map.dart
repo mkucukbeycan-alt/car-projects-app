@@ -376,6 +376,36 @@ class _SystemCard extends StatelessWidget {
                 offFit: mismatched.contains(b.id),
               ),
           ],
+          // Lines marked "Not fitted" (the car does not have it) are not
+          // parts on the map, but must be reachable to fix or delete
+          // (owner 2026-12-17).
+          if (open)
+            if (lines
+                    .where((b) => b.isAbsent && !b.isFact && b.system == system)
+                    .toList()
+                case final absent when absent.isNotEmpty)
+              ExpansionTile(
+                key: ValueKey('not-fitted-$system'),
+                leading: const Icon(Icons.block, color: PL.muted),
+                title: Text('Not fitted (${absent.length})'),
+                subtitle: const Text('Lines saying this car does not have it'),
+                children: [
+                  for (final b in absent)
+                    ListTile(
+                      contentPadding: const EdgeInsets.only(left: 56, right: 8),
+                      title: Text(b.name),
+                      subtitle: b.note.isEmpty ? null : Text(b.note),
+                      trailing: IconButton(
+                        tooltip: 'Edit or delete',
+                        icon: const Icon(Icons.edit_outlined, size: 20),
+                        onPressed: () =>
+                            openPage(context, BuildItemPage(car: car, item: b)),
+                      ),
+                      onTap: () =>
+                          openPage(context, BuildItemPage(car: car, item: b)),
+                    ),
+                ],
+              ),
           if (open)
             Padding(
               padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
