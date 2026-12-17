@@ -477,13 +477,27 @@ class _JobEditorState extends State<JobEditor> {
       return snack(context, 'Give the job a title.');
     }
     final out = <Map<String, dynamic>>[];
+    final byId = {for (final c in _costs(StoreScope.of(context))) c.id: c};
     for (final l in lines) {
-      if (l.item.text.trim().isEmpty) continue;
+      // A line with no name used to be dropped here with its linked
+      // costs: it now takes the costs' name instead.
+      final name =
+          lineNameFor(l.item.text, [
+            for (final id in l.costIds) byId[id]?.item ?? '',
+          ]) ??
+          (l.costIds.isEmpty ? null : 'Linked costs');
+      if (name == null) {
+        if (l.amount.text.trim().isEmpty) continue;
+        return snack(
+          context,
+          'A line has an amount but no name. Fill in "Part or work".',
+        );
+      }
       final a = parseAmt(l.amount.text);
-      if (a.err) return snack(context, 'Check the amount of "${l.item.text}".');
+      if (a.err) return snack(context, 'Check the amount of "$name".');
       out.add(
         JobLine({
-          'item': l.item.text.trim(),
+          'item': name,
           'tutar': a.v,
           'pb': l.pb,
           'costIds': l.costIds,
@@ -522,7 +536,26 @@ class _JobEditorState extends State<JobEditor> {
       id: j?.id,
       takeFrom: takes,
     );
-    if (!mounted || !linkSaved(context, r)) return;
+    if (!mounted) return;
+    if (!r.ok) {
+      // Refused (e.g. a cost already shared out to another Work done):
+      // say so plainly; the editor stays open with everything kept.
+      await showDialog<void>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: const Text('Not saved'),
+          content: Text(r.message),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(d),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    if (!linkSaved(context, r)) return;
     // Logged without amounts (costs are never logged).
     for (final d in takes.entries) {
       final donor = st.jobsOf(widget.car.id).where((x) => x.id == d.key);
@@ -1054,6 +1087,15 @@ class _JobEditorState extends State<JobEditor> {
           _takenElsewhere(st, c, picking: true),
         ),
         take: (ctx, c) => _takeShare(ctx, st, c),
+        usedBy: (c) => [
+          for (final (job, _) in usesOf(
+            c.id,
+            (c.tutar ?? 0).toDouble(),
+            st.jobsOf(widget.car.id),
+            exceptJob: j?.id ?? '',
+          ))
+            job.title,
+        ],
       ),
     );
     if (picked == null) return;
@@ -1074,8 +1116,13 @@ class _JobEditorState extends State<JobEditor> {
         final others = _takenElsewhere(st, c) - whole; // minus this line
         if (others > 0) l.shares[id] = leftOf(whole, others);
       }
-      if (l.item.text.trim().isEmpty && picked.length == 1) {
-        l.item.text = all.firstWhere((c) => c.id == picked.first).item;
+      if (l.item.text.trim().isEmpty) {
+        l.item.text =
+            lineNameFor('', [
+              for (final id in picked)
+                all.where((c) => c.id == id).firstOrNull?.item ?? '',
+            ]) ??
+            '';
       }
       l.amount.clear();
     });
@@ -1521,11 +1568,15 @@ class _CostPicker extends StatefulWidget {
 
   /// For a cost used in full elsewhere: take part of it (true when taken).
   final Future<bool> Function(BuildContext, Cost) take;
+
+  /// Titles of the other Work done records that already use a cost.
+  final List<String> Function(Cost) usedBy;
   const _CostPicker({
     required this.costs,
     required this.chosen,
     required this.left,
     required this.take,
+    required this.usedBy,
   });
   @override
   State<_CostPicker> createState() => _CostPickerState();
@@ -1576,6 +1627,10 @@ class _CostPickerState extends State<_CostPicker> {
                       final free = widget.left(c);
                       final mine = sel.contains(c.id);
                       final full = !mine && free <= 0 && whole > 0;
+                      final users = widget.usedBy(c);
+                      final by = users.isEmpty
+                          ? 'other Work done'
+                          : users.map((t) => '“$t”').join(', ');
                       return CheckboxListTile(
                         value: mine,
                         onChanged: full
@@ -1593,9 +1648,9 @@ class _CostPickerState extends State<_CostPicker> {
                             fmtD(c.tarih),
                             amt(c.tutar, c.pb),
                             if (full)
-                              'used in full by other Work done · tap to take part'
+                              'used in full by $by · tap to take part'
                             else if (cents(free) < cents(whole))
-                              '${amt(free, c.pb)} still free',
+                              '${amt(free, c.pb)} still free (rest used by $by)',
                           ].join(' · '),
                         ),
                       );
