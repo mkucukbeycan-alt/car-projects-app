@@ -29,6 +29,11 @@ class _TidyPartsPageState extends State<TidyPartsPage> {
   final picked = <String, String>{}; // line id -> system the owner chose
   bool busy = false;
 
+  /// Parts marked fitted on off-car lines: item id -> 'spare' or 'car';
+  /// [skip] holds the unticked ones (owner 2026-12-17).
+  final choice = <String, String>{};
+  final skip = <String>{};
+
   @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
@@ -36,6 +41,7 @@ class _TidyPartsPageState extends State<TidyPartsPage> {
     final lines = st.buildOf(car.id);
     final all = tidyProposals(lines);
     final doubles = doubleCounts(lines);
+    final offFit = stateMismatches(lines, st.items);
     final ticked = [
       for (final p in all)
         if (!unticked.contains(p.line.id)) p,
@@ -104,7 +110,7 @@ class _TidyPartsPageState extends State<TidyPartsPage> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
             child: Text(
-              all.isEmpty && doubles.isEmpty
+              all.isEmpty && doubles.isEmpty && offFit.isEmpty
                   ? 'Nothing to check: every line is a part, pieces sit on '
                         'their unit and nothing is under the old Drivetrain.'
                   : 'These lines look out of place. Nothing moves until you '
@@ -130,6 +136,7 @@ class _TidyPartsPageState extends State<TidyPartsPage> {
             'Drivetrain is now three groups. Pick the right one for each.',
             of(TidyKind.refile),
           ),
+          if (offFit.isNotEmpty) ..._offFit(st, car, offFit),
           if (doubles.isNotEmpty) ...[
             SectionTitle('Possible double counts (${doubles.length})'),
             const Padding(
@@ -210,6 +217,110 @@ class _TidyPartsPageState extends State<TidyPartsPage> {
         ],
       ),
     );
+  }
+
+  List<Widget> _offFit(Store st, Car car, List<StateMismatch> list) {
+    final ticked = [
+      for (final m in list)
+        if (!skip.contains(m.item.id)) m,
+    ];
+    return [
+      SectionTitle('Physical part does not match its line (${list.length})'),
+      const Padding(
+        padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
+        child: Text(
+          'Make it a spare: the part goes to In stock and stays linked to '
+          'the line; its fitting is cancelled in its history, nothing is '
+          'deleted. It\'s on the car: the line becomes Installed instead. '
+          'Nothing changes until you press Fix.',
+          style: TextStyle(color: PL.muted),
+        ),
+      ),
+      for (final m in list)
+        Builder(
+          builder: (context) {
+            final id = m.item.id;
+            final on = !skip.contains(id);
+            final c = m.removed ? 'spare' : (choice[id] ?? 'spare');
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CheckboxListTile(
+                  key: ValueKey('fix-$id'),
+                  value: on,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  onChanged: (v) => setState(
+                    () => v == true ? skip.remove(id) : skip.add(id),
+                  ),
+                  title: Text(m.item.name),
+                  subtitle: Text(
+                    'on ${m.line.name} (${m.line.where}) · ${m.label}',
+                    style: TextStyle(color: on ? PL.orange : PL.muted),
+                  ),
+                ),
+                if (on && !m.removed)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(56, 0, 16, 6),
+                    child: Wrap(
+                      spacing: 8,
+                      children: [
+                        ChoiceChip(
+                          key: ValueKey('spare-$id'),
+                          label: const Text('Make it a spare'),
+                          selected: c == 'spare',
+                          onSelected: (_) =>
+                              setState(() => choice[id] = 'spare'),
+                        ),
+                        ChoiceChip(
+                          key: ValueKey('car-$id'),
+                          label: const Text('It\'s on the car'),
+                          selected: c == 'car',
+                          onSelected: (_) => setState(() => choice[id] = 'car'),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+        child: FilledButton.icon(
+          key: const Key('fix-offfit'),
+          icon: const Icon(Icons.build_outlined),
+          label: Text(
+            ticked.isEmpty ? 'Nothing ticked' : 'Fix ${ticked.length} ticked',
+          ),
+          onPressed: ticked.isEmpty || busy
+              ? null
+              : () async {
+                  setState(() => busy = true);
+                  final done = <String>{};
+                  await Future.wait([
+                    for (final m in ticked)
+                      if (!m.removed && choice[m.item.id] == 'car')
+                        if (done.add(m.line.id))
+                          st.lineOnCar(car.id, m.line)
+                        else
+                          Future.value()
+                      else
+                        st.spareOnLine(m.item, car.id, m.line),
+                  ]);
+                  if (!mounted) return;
+                  setState(() => busy = false);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        'Fixed ${ticked.length}. "Fit a part I have…" on a '
+                        'line fits a part again.',
+                      ),
+                    ),
+                  );
+                },
+        ),
+      ),
+    ];
   }
 
   Widget _row(TidyProposal p) {

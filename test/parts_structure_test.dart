@@ -894,5 +894,113 @@ void main() {
       expect(line.items.toSet(), {'rim1', 'rim2', 'rim3'});
       expect(st.item('rim2')!.state, 'In stock');
     });
+
+    Future<(FakeFirebaseFirestore, Store)> offFitData() async {
+      final r = await mustangList();
+      final b = carDoc(r.$1, 'm').collection('build');
+      await b.doc('hl').set({
+        'name': 'Headlights LED conversion',
+        'system': 'Electrical',
+        'place': 'Off the car',
+        'fate': 'Waiting to be fitted',
+        'items': ['blk'],
+      });
+      await b.doc('hls').set({
+        'name': 'Spare headlights',
+        'system': 'Electrical',
+        'place': 'Off the car',
+        'fate': 'Keep as spare',
+        'items': ['chr', 'tyre'],
+      });
+      for (final (id, name, state) in [
+        ('blk', 'LED Headlights Black', 'Fitted'),
+        ('chr', 'LED Headlights Chrome', 'Fitted'),
+        ('tyre', 'Tyre #3', 'Removed'),
+      ]) {
+        await col(r.$1, 'inventory').doc(id).set({
+          'name': name,
+          'state': state,
+          'carId': 'm',
+          'createdAt': '2026-12-01',
+          'history': [
+            {'id': 'f$id', 'act': 'fitted', 'date': '2026-12-10', 'car': 'm'},
+          ],
+        });
+      }
+      await settleDown();
+      return r;
+    }
+
+    testWidgets('parts marked fitted on off-car lines: check page fixes', (
+      t,
+    ) async {
+      final st = await open(
+        t,
+        (s) => TidyPartsPage(car: mustang(s)),
+        data: offFitData,
+      );
+      expect(
+        stateMismatches(st.buildOf('m'), st.items).map((m) => m.item.id),
+        containsAll(['blk', 'chr', 'tyre']),
+      );
+      final black = find.byKey(const ValueKey('car-blk'));
+      await t.scrollUntilVisible(
+        black,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      // The Move bar at the bottom can cover it: press it directly.
+      t.widget<ChoiceChip>(black).onSelected!(true);
+      await t.pumpAndSettle();
+      expect(t.widget<ChoiceChip>(black).selected, isTrue);
+      await shot(t, '13-fitted-off-car');
+      final fix = find.byKey(const Key('fix-offfit'));
+      await t.scrollUntilVisible(
+        fix,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      t.widget<FilledButton>(fix).onPressed!();
+      await settle(t);
+      await settle(t);
+      // Black pair: the line is on the car now; the part stays fitted.
+      expect(st.buildOf('m').firstWhere((b) => b.id == 'hl').place, 'Fitted');
+      expect(st.item('blk')!.state, 'Fitted');
+      // Chrome pair: a spare, still on its line, fitting reversed.
+      final chr = st.item('chr')!;
+      expect(chr.state, 'In stock');
+      expect(
+        st.buildOf('m').firstWhere((b) => b.id == 'hls').items,
+        contains('chr'),
+      );
+      expect(
+        effectiveEvents(chr.history).where((e) => e.act == 'fitted'),
+        isEmpty,
+      );
+      expect(st.item('tyre')!.state, 'In stock');
+      expect(stateMismatches(st.buildOf('m'), st.items), isEmpty);
+    });
+
+    testWidgets('line page: make a fitted part a spare', (t) async {
+      final st = await open(
+        t,
+        (s) => BuildItemPage(
+          car: mustang(s),
+          item: s.buildOf('m').firstWhere((b) => b.id == 'hls'),
+        ),
+        data: offFitData,
+      );
+      final b = find.byKey(const Key('make-spare-chr'));
+      await t.scrollUntilVisible(
+        b,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.byKey(const Key('on-car-chr')), findsOneWidget);
+      expect(find.byKey(const Key('on-car-tyre')), findsNothing);
+      t.widget<OutlinedButton>(b).onPressed!();
+      await settle(t);
+      expect(st.item('chr')!.state, 'In stock');
+    });
   });
 }

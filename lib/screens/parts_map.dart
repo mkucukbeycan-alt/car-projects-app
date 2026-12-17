@@ -49,7 +49,12 @@ class _PartsMapPageState extends State<PartsMapPage> {
     final lines = st.buildOf(car.id);
     final groups = {for (final g in groupForMap(lines)) g.system: g};
     final facts = carFacts(lines);
-    final checks = tidyProposals(lines).length + doubleCounts(lines).length;
+    final offFit = stateMismatches(lines, st.items);
+    final checks =
+        tidyProposals(lines).length +
+        doubleCounts(lines).length +
+        offFit.length;
+    final mismatched = {for (final m in offFit) m.line.id};
     final doubled = {
       for (final d in doubleCounts(lines))
         for (final b in d.lines) b.id,
@@ -120,6 +125,7 @@ class _PartsMapPageState extends State<PartsMapPage> {
                   group: groups[s],
                   lines: lines,
                   doubled: doubled,
+                  mismatched: mismatched,
                   count: count(s),
                   open: open == s,
                   onTap: () => setState(() => open = open == s ? null : s),
@@ -237,6 +243,7 @@ class _SystemCard extends StatelessWidget {
   final SystemGroup? group;
   final List<BuildItem> lines;
   final Set<String> doubled;
+  final Set<String> mismatched;
   final int count;
   final bool open;
   final VoidCallback onTap;
@@ -250,6 +257,7 @@ class _SystemCard extends StatelessWidget {
     required this.group,
     required this.lines,
     required this.doubled,
+    required this.mismatched,
     required this.count,
     required this.open,
     required this.onTap,
@@ -305,6 +313,7 @@ class _SystemCard extends StatelessWidget {
                 u,
                 0,
                 doubled.contains(u.id),
+                offFit: mismatched.contains(u.id),
                 unit: true,
                 onIt: allLinesOn(u.id, lines).length,
                 expanded: openUnits.contains(u.id),
@@ -312,7 +321,14 @@ class _SystemCard extends StatelessWidget {
               ),
               if (openUnits.contains(u.id)) ...[
                 for (final (x, depth) in treeLinesOn(u.id, lines))
-                  _line(context, car, x, depth, doubled.contains(x.id)),
+                  _line(
+                    context,
+                    car,
+                    x,
+                    depth,
+                    doubled.contains(x.id),
+                    offFit: mismatched.contains(x.id),
+                  ),
                 Padding(
                   padding: const EdgeInsets.only(left: 52),
                   child: Align(
@@ -351,7 +367,14 @@ class _SystemCard extends StatelessWidget {
                 ),
               ),
             for (final b in g.loose)
-              _line(context, car, b, 0, doubled.contains(b.id)),
+              _line(
+                context,
+                car,
+                b,
+                0,
+                doubled.contains(b.id),
+                offFit: mismatched.contains(b.id),
+              ),
           ],
           if (open)
             Padding(
@@ -382,6 +405,7 @@ Widget _line(
   BuildItem b,
   int depth,
   bool doubled, {
+  bool offFit = false,
   bool unit = false,
   int onIt = 0,
   bool expanded = false,
@@ -425,8 +449,9 @@ Widget _line(
         if (physical > 0) '$physical physical part${physical == 1 ? '' : 's'}',
         if (onIt > 0) '$onIt on it',
         if (doubled) 'counted twice?',
+        if (offFit) 'part marked fitted, line is off the car',
       ].join(' · '),
-      style: TextStyle(color: doubled ? PL.orange : PL.muted),
+      style: TextStyle(color: doubled || offFit ? PL.orange : PL.muted),
     ),
     onTap: () => openPage(context, PartRecordPage(car: car, itemId: b.id)),
     // Edit straight from the map (owner 2026-12-15: "Where is the pencil").
