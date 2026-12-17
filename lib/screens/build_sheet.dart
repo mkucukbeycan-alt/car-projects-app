@@ -1241,30 +1241,36 @@ class _BuildItemPageState extends State<BuildItemPage> {
                 style: TextStyle(color: PL.yellow, fontSize: 12),
               ),
             ),
-          const Text('Installation status'),
+          const Text('Status'),
           const SizedBox(height: 6),
           ChoiceRow(
-            buildWhere,
-            place,
-            (v) => setState(() => place = v),
-            labels: const {
-              'Fitted': 'Installed',
-              'Off the car': 'Removed / spare',
-            },
+            key: const Key('part-status'),
+            lineStatuses,
+            partStatusOf(place, fate),
+            (v) => setState(() {
+              final (p, f) = placeFateOf(v, fate);
+              place = p;
+              fate = f;
+            }),
           ),
-          if (place == 'Not fitted')
-            const Padding(
-              padding: EdgeInsets.only(bottom: 12),
+          if (_statusHelp[partStatusOf(place, fate)] case final h?)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
               child: Text(
-                'The car does not have this part (e.g. an option it never '
-                'had). Use Verification to say how sure you are.',
-                style: TextStyle(color: PL.muted, fontSize: 12),
+                h,
+                style: const TextStyle(color: PL.muted, fontSize: 12),
               ),
             ),
-          if (place == 'Off the car') ...[
+          if (partStatusOf(place, fate) == 'Taken off') ...[
             const Text('What happens to it'),
             const SizedBox(height: 6),
-            ChoiceRow(buildFates, fate, (v) => setState(() => fate = v)),
+            ChoiceRow(
+              key: const Key('taken-off-fate'),
+              takenOffFates.keys.toList(),
+              takenOffFates.containsKey(fate) ? fate : '',
+              (v) => setState(() => fate = v),
+              labels: takenOffFates,
+            ),
           ],
           tf(note, 'What it is / notes', lines: 4),
           tf(
@@ -2189,3 +2195,13 @@ class _PasteBuildPageState extends State<PasteBuildPage> {
     );
   }
 }
+
+/// A line under the Status row saying what the choice means.
+const _statusHelp = {
+  'Bought, waiting to fit': 'Bought (or taken off) and going on this car.',
+  'Spare (keep)': 'Kept for later, no plan to fit it now.',
+  'Taken off': 'An old part that came off the car.',
+  "Car doesn't have it":
+      'Not a part, a note that the car has none (e.g. an option it never '
+      'had). It is not shown as a part on the map.',
+};

@@ -434,6 +434,28 @@ void main() {
     expect(doubleCounts(lines).where((d) => d.sameUnit), isEmpty);
   });
 
+  test('one Status list: same stored place and fate, plain words', () {
+    BuildItem l(String place, [String fate = '']) =>
+        bi('x', {'name': 'X', 'place': place, 'fate': fate});
+    expect(l('Fitted').status, 'On the car');
+    expect(
+      l('Off the car', 'Waiting to be fitted').status,
+      'Bought, waiting to fit',
+    );
+    expect(l('Off the car', 'Keep as spare').status, 'Spare (keep)');
+    expect(l('Spare').status, 'Spare (keep)');
+    expect(l('Off the car').status, 'Taken off');
+    expect(l('Off the car', 'Gone').status, 'Taken off: thrown away');
+    expect(l('Not fitted').status, "Car doesn't have it");
+    // Every choice stores what the old choices stored.
+    for (final s in lineStatuses) {
+      final (p, f) = placeFateOf(s, '');
+      expect(partStatusOf(p, f), s);
+    }
+    expect(placeFateOf('Taken off', 'For sale'), ('Off the car', 'For sale'));
+    expect(placeFateOf('Taken off', 'Keep as spare'), ('Off the car', ''));
+  });
+
   group('one engine on two lines (V8 assembly and block)', () {
     test('flagged as one unit twice; its pieces wait for the merge', () async {
       final (_, st) = await withV8();
@@ -596,6 +618,47 @@ void main() {
       await t.tap(find.text('Current V6 cooling-system radiator'));
       await t.pumpAndSettle();
       expect(find.byType(BuildItemPage), findsOneWidget);
+    });
+
+    testWidgets('part editor: one Status row; only "Taken off" asks more', (
+      t,
+    ) async {
+      final st = await open(
+        t,
+        (s) => BuildItemPage(
+          car: mustang(s),
+          item: s.buildOf('m').firstWhere((b) => b.id == 'rad'),
+        ),
+      );
+      final status = find.byKey(const Key('part-status'));
+      await t.scrollUntilVisible(
+        status,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.drag(find.byType(Scrollable).first, const Offset(0, -200));
+      await t.pumpAndSettle();
+      expect(find.text('Installation status'), findsNothing);
+      expect(find.byKey(const Key('taken-off-fate')), findsNothing);
+      await tapIn(t, find.text('Taken off'));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('taken-off-fate')), findsOneWidget);
+      expect(find.text('Thrown away'), findsOneWidget);
+      await shot(t, '15-status-taken-off');
+      await tapIn(t, find.text('Bought, waiting to fit'));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('taken-off-fate')), findsNothing);
+      await shot(t, '16-status-bought');
+      await t.scrollUntilVisible(
+        find.text('Save'),
+        400,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.pumpAndSettle();
+      await t.tap(find.text('Save'));
+      await settle(t);
+      final r = st.buildOf('m').firstWhere((b) => b.id == 'rad');
+      expect((r.place, r.fate), ('Off the car', 'Waiting to be fitted'));
     });
 
     testWidgets('parts map after the check', (t) async {

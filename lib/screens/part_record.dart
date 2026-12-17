@@ -84,8 +84,7 @@ class PartRecordPage extends StatelessWidget {
       if (b.fittedOn.isNotEmpty) ('Installation date', fmtD(b.fittedOn)),
       if (b.removedOn.isNotEmpty) ('Removal date', fmtD(b.removedOn)),
       if (!b.isFact) ('Originality', b.originality),
-      if (!b.isFact)
-        ('Installation', b.where == 'Fitted' ? 'Installed' : b.where),
+      if (!b.isFact) ('Status', b.status),
       ('Verification', b.confidence),
       if (b.catRef.isNotEmpty) ('Catalogue', b.catRef),
       for (final i in st.items.where((i) => b.items.contains(i.id)))
@@ -309,7 +308,7 @@ class PartRecordPage extends StatelessWidget {
                       subtitle: Text(
                         [
                           x.number,
-                          if (!x.isFact) x.where,
+                          if (!x.isFact) x.status,
                         ].where((t) => t.isNotEmpty).join(' · '),
                       ),
                       trailing: const Icon(Icons.chevron_right),
@@ -545,7 +544,7 @@ Future<void> pickUnitFor(
               ListTile(
                 leading: Icon(systemIcons[unitSystem(u)] ?? Icons.settings),
                 title: Text(u.name),
-                subtitle: Text([unitSystem(u), u.where].join(' · ')),
+                subtitle: Text([unitSystem(u), u.status].join(' · ')),
                 onTap: () => Navigator.pop(c, u),
               ),
             if (others.isNotEmpty)
@@ -639,7 +638,7 @@ Future<void> pickMergeInto(
                   [
                     x.system,
                     x.number,
-                    if (!x.isFact) x.where,
+                    if (!x.isFact) x.status,
                   ].where((t) => t.isNotEmpty).join(' · '),
                 ),
                 onTap: () => Navigator.pop(c, x),
