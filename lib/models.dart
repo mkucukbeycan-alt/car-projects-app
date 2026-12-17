@@ -1445,6 +1445,7 @@ const allDocKinds = [
   'Parts catalogue',
   'Wiring diagram',
   'Technical bulletin',
+  referenceKind,
   'Other',
 ];
 
@@ -1501,6 +1502,11 @@ const libraryKinds = [
   'Other',
 ];
 
+/// A picture or web page kept to look things up (a colour render, a
+/// part-identification site): reference material, never a fact about the
+/// car and never one of its photos (owner 2026-12-17).
+const referenceKind = 'Reference';
+
 /// A manual, parts catalogue or other reference in the garage library:
 /// a PDF or picture stored here, or a link to it on the web. It can be
 /// linked to cars and a system; with no car it belongs to the garage.
@@ -1550,6 +1556,9 @@ class LibraryItem {
   bool get isPdf => mime == 'application/pdf';
   bool get hasFile => url.isNotEmpty;
   String get name => title.isEmpty ? kind : title;
+
+  /// Reference material (picture or link), not a fact about the car.
+  bool get isReference => kind == referenceKind;
 
   /// Names of deleted cars it was linked to (kept when a car is deleted).
   List<String> get formerCars => [
