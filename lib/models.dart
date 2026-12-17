@@ -77,6 +77,10 @@ class Car {
   final List<SpecLine> spec; // factory spec against what is on the car now
   final List<SpecSheet> specSheets; // photos of the factory spec sheet
 
+  /// A few short lines every AI must know about this car, written by the
+  /// owner (AI support, 2026-12-17), e.g. "Converted to rear-wheel drive".
+  final String aiFacts;
+
   Car(this.id, Map<String, dynamic> m)
     : data = m,
       name = _s(m['name']),
@@ -108,6 +112,7 @@ class Car {
       ord = (m['ord'] as num?) ?? 0,
       importFile = _s(m['importFile']),
       importedAt = _s(m['importedAt']),
+      aiFacts = _s(m['aiFacts']),
       spec = [
         if (m['spec'] is List)
           for (final x in m['spec'] as List)
@@ -1219,7 +1224,10 @@ class CarPhoto {
 }
 
 const noteKinds = ['Decision', 'Diagnostic', 'Question', 'Change', 'Note'];
-const noteStatuses = ['Open', 'Settled'];
+
+/// Rejected (AI support, 2026-12-17): an idea that was dropped, kept so no
+/// AI suggests it again (vision doc: rejected hypotheses are history).
+const noteStatuses = ['Open', 'Settled', 'Rejected'];
 
 /// The car's notebook: decisions and why, diagnostic findings, open
 /// questions and plain notes, often summarised from AI chats.
@@ -1237,6 +1245,11 @@ class NoteEntry {
   final String from; // where it came from: ChatGPT, Gemini, me…
   final String src;
 
+  /// When the owner approved it, for a line brought back from an AI chat
+  /// (YYYY-MM-DD); '' for entries he wrote himself.
+  final String approved;
+  bool get rejected => status == 'Rejected';
+
   NoteEntry(this.id, Map<String, dynamic> m)
     : kind = noteKinds.contains(_s(m['kind'])) ? _s(m['kind']) : 'Note',
       tarih = _s(m['tarih']),
@@ -1253,6 +1266,7 @@ class NoteEntry {
           : 'Settled',
       from = _s(m['from']),
       src = _s(m['src']),
+      approved = _s(m['approved']),
       system = systemName(_s(m['system']), _noteWords(m)).isNotEmpty
           ? systemName(_s(m['system']), _noteWords(m))
           : systemOf(_s(m['group']), _s(m['title'])),

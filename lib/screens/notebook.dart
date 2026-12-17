@@ -25,6 +25,7 @@ import 'readiness_view.dart';
 import 'job_photos.dart' show JobPhotos;
 import 'wish_done.dart';
 import 'wish_review.dart';
+import 'ask_ai.dart';
 
 Color noteColor(String kind) => switch (kind) {
   'Decision' => PL.blue,
@@ -33,6 +34,9 @@ Color noteColor(String kind) => switch (kind) {
   'Change' => PL.purple,
   _ => PL.muted,
 };
+
+/// Rejected ideas (AI support, 2026-12-17).
+const rejectedColor = Color(0xFFFF8A80);
 
 // ---------------- notebook ----------------
 
@@ -57,6 +61,7 @@ const _views = [
   ('inv', 'Under investigation'),
   ('open', 'To do'),
   ('Decision', 'Decisions'),
+  ('Rejected', 'Rejected'),
   ('Diagnostic', 'Diagnostics'),
   ('Question', 'Questions'),
   ('Change', 'History'),
@@ -87,7 +92,11 @@ class _NotebookTabState extends State<NotebookTab> {
       ? all.where((n) => n.open).length
       : v.isEmpty
       ? all.length
-      : all.where((n) => n.kind == v).length;
+      : all.where((n) => _inView(n, v)).length;
+
+  /// Rejected ideas have their own view, not under Decisions.
+  bool _inView(NoteEntry n, String v) =>
+      v == 'Rejected' ? n.rejected : n.kind == v && !n.rejected;
 
   @override
   Widget build(BuildContext context) {
@@ -105,7 +114,7 @@ class _NotebookTabState extends State<NotebookTab> {
               ? n.open
               : v.isEmpty
               ? true
-              : n.kind == v,
+              : _inView(n, v),
         )
         .where((n) => _match(n, q))
         .toList();
@@ -173,20 +182,28 @@ class _NotebookTabState extends State<NotebookTab> {
         ),
         Expanded(
           child: list.isEmpty
-              ? Empty(
-                  all.isEmpty
-                      ? 'Nothing in the notebook yet. Add a decision or a '
-                            'finding with the + button, or paste a vehicle '
-                            'record.'
-                      : q.isNotEmpty
-                      ? 'Nothing matches "$q".'
-                      : v == 'open'
-                      ? 'Nothing open. Well done.'
-                      : 'Nothing here yet.',
+              ? ListView(
+                  children: [
+                    AiCard(car: car),
+                    Empty(
+                      all.isEmpty
+                          ? 'Nothing in the notebook yet. Add a decision or a '
+                                'finding with the + button, or paste a vehicle '
+                                'record.'
+                          : q.isNotEmpty
+                          ? 'Nothing matches "$q".'
+                          : v == 'open'
+                          ? 'Nothing open. Well done.'
+                          : 'Nothing here yet.',
+                    ),
+                  ],
                 )
               : ListView(
                   padding: const EdgeInsets.only(bottom: 96),
-                  children: v == 'open' ? _bySystem(list) : _byMonth(list),
+                  children: [
+                    AiCard(car: car),
+                    ...(v == 'open' ? _bySystem(list) : _byMonth(list)),
+                  ],
                 ),
         ),
       ],
@@ -293,11 +310,17 @@ class _NoteTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final sub = n.kind == 'Decision' ? n.why : n.outcome;
+    final color = n.rejected ? rejectedColor : noteColor(n.kind);
     final meta = [
-      n.kind == 'Change' ? 'History' : n.kind,
+      n.rejected
+          ? 'Rejected'
+          : n.kind == 'Change'
+          ? 'History'
+          : n.kind,
       if (n.tarih.isNotEmpty && n.open) fmtD(n.tarih),
       if (n.confidence == 'Hypothesis') 'not confirmed',
       if (n.from.isNotEmpty && n.from != 'app') n.from,
+      if (n.approved.isNotEmpty) 'approved by you ${fmtD(n.approved)}',
       if (n.also.isNotEmpty) 'also ${n.also.join(', ')}',
     ].join(' · ');
     return InkWell(
@@ -315,10 +338,7 @@ class _NoteTile extends StatelessWidget {
               child: Container(
                 width: 8,
                 height: 8,
-                decoration: BoxDecoration(
-                  color: noteColor(n.kind),
-                  shape: BoxShape.circle,
-                ),
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
               ),
             ),
             Expanded(
@@ -345,7 +365,7 @@ class _NoteTile extends StatelessWidget {
                     padding: const EdgeInsets.only(top: 4),
                     child: Text(
                       [if (n.task) 'Task', meta].join(' · '),
-                      style: TextStyle(fontSize: 11, color: noteColor(n.kind)),
+                      style: TextStyle(fontSize: 11, color: color),
                     ),
                   ),
                 ],
@@ -1516,6 +1536,28 @@ class _WishEditorState extends State<WishEditor> {
       appBar: AppBar(
         title: Text(w == null ? 'Add to wishlist' : 'Wishlist'),
         actions: [
+          if (w != null)
+            IconButton(
+              tooltip: 'Ask an AI about this',
+              icon: const Icon(Icons.auto_awesome),
+              onPressed: () => openPage(
+                context,
+                AskAiPage(
+                  car: widget.car,
+                  system: systemOf('', '${w!.title} ${w!.parts}') == 'General'
+                      ? null
+                      : systemOf('', '${w!.title} ${w!.parts}'),
+                  from: 'Wishlist: ${w!.title}',
+                  focus: [
+                    'Wishlist line: ${w!.title}',
+                    if (w!.must) 'Must do',
+                    if (w!.why.isNotEmpty) 'Why: ${w!.why}',
+                    if (w!.parts.isNotEmpty) 'Parts: ${w!.parts}',
+                    if (w!.note.isNotEmpty) 'Note: ${w!.note}',
+                  ].join('\n'),
+                ),
+              ),
+            ),
           if (w != null)
             IconButton(
               tooltip: 'Delete',

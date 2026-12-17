@@ -31,6 +31,7 @@ import 'jobs.dart';
 import 'knowledge_export.dart';
 import 'maint.dart';
 import 'notebook.dart';
+import 'ask_ai.dart';
 import 'photos_tab.dart';
 import 'plan_page.dart';
 import 'search.dart';
@@ -206,6 +207,11 @@ class _VehiclePageState extends State<VehiclePage> {
             ],
           ),
           actions: [
+            IconButton(
+              tooltip: 'Ask an AI',
+              icon: const Icon(Icons.auto_awesome),
+              onPressed: () => openPage(context, AskAiPage(car: car)),
+            ),
             IconButton(
               tooltip: 'Search',
               icon: const Icon(Icons.search),
@@ -609,7 +615,7 @@ class KnowledgeView extends StatelessWidget {
         tile(
           Icons.edit_note,
           'Notebook',
-          '${notes.where((n) => n.kind == 'Decision').length} decisions · '
+          '${notes.where((n) => n.kind == 'Decision' && !n.rejected).length} decisions · '
               '${notes.length} entries',
           () => _NotebookPage(carId: car.id),
         ),
