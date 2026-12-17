@@ -8,6 +8,7 @@
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart' show FieldValue;
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models.dart';
@@ -20,7 +21,8 @@ import '../widgets.dart';
 import 'inventory.dart' show pickBuildPosition;
 import 'library.dart' show openLibraryItem;
 
-/// The car's references, pictures first, then links, each by name.
+/// The car's references, pictures first, then PDFs and links, each by
+/// name.
 List<LibraryItem> referencesOf(Store st, String carId, {String? partId}) {
   final out = [
     for (final l in st.library)
@@ -30,10 +32,20 @@ List<LibraryItem> referencesOf(Store st, String carId, {String? partId}) {
         l,
   ];
   out.sort((a, b) {
-    final p = (a.hasFile ? 0 : 1).compareTo(b.hasFile ? 0 : 1);
+    final p = (isRefPicture(a) ? 0 : 1).compareTo(isRefPicture(b) ? 0 : 1);
     return p != 0 ? p : a.name.toLowerCase().compareTo(b.name.toLowerCase());
   });
   return out;
+}
+
+/// A stored picture (shown as a card); files and links are lines.
+bool isRefPicture(LibraryItem l) => l.isPicture;
+
+/// "PDF", "DWG file": what kind of file a reference holds.
+String fileKind(LibraryItem l) {
+  if (l.isPdf) return 'PDF';
+  final n = l.fileName;
+  return n.contains('.') ? '${n.split('.').last.toUpperCase()} file' : 'File';
 }
 
 /// The build sheet lines of [carId] a reference is tagged to.
@@ -182,7 +194,7 @@ class _EditButton extends StatelessWidget {
   );
 }
 
-/// A reference link as a line: tap to open the page.
+/// A reference link or file as a line: tap to open (or download) it.
 class ReferenceLinkTile extends StatelessWidget {
   final Car car;
   final LibraryItem item;
@@ -197,7 +209,9 @@ class ReferenceLinkTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final parts = referenceParts(st, car.id, item).map((b) => b.name).toList();
-    final host = linkHost(item.link);
+    final file = item.hasFile;
+    final pdf = item.isPdf;
+    final host = file ? fileKind(item) : linkHost(item.link);
     return ListTile(
       key: ValueKey('ref-${item.id}'),
       contentPadding: const EdgeInsets.symmetric(horizontal: 4),
@@ -208,7 +222,14 @@ class ReferenceLinkTile extends StatelessWidget {
           color: PL.surface,
           borderRadius: BorderRadius.circular(10),
         ),
-        child: const Icon(Icons.link, color: PL.blue),
+        child: Icon(
+          pdf
+              ? Icons.picture_as_pdf_outlined
+              : file
+              ? Icons.insert_drive_file_outlined
+              : Icons.link,
+          color: pdf ? PL.red : (file ? PL.yellow : PL.blue),
+        ),
       ),
       title: Text(item.title.isEmpty ? host : item.title),
       subtitle: Column(
@@ -238,8 +259,8 @@ class ReferencesList extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) {
-    final pics = items.where((l) => l.hasFile).toList();
-    final links = items.where((l) => !l.hasFile).toList();
+    final pics = items.where(isRefPicture).toList();
+    final links = items.where((l) => !isRefPicture(l)).toList();
     final onPart = partId != null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -266,7 +287,7 @@ class ReferencesList extends StatelessWidget {
             label: Text(
               onPart
                   ? 'Add a reference for this part'
-                  : 'Add a reference picture or link',
+                  : 'Add a reference picture, file or link',
             ),
             onPressed: () =>
                 openPage(context, ReferenceEditor(car: car, partId: partId)),
@@ -277,9 +298,9 @@ class ReferencesList extends StatelessWidget {
   }
 }
 
-/// Adds or edits one reference. A new one can take several pictures at
-/// once: each is saved as its own reference with the same words, system
-/// and part.
+/// Adds or edits one reference: a picture, a file (PDF, DWG or any other
+/// kind, owner 2026-12-17) or a link. A new one can take several pictures at once: each is saved as
+/// its own reference with the same words, system and part.
 class ReferenceEditor extends StatefulWidget {
   final Car car;
   final LibraryItem? item;
@@ -289,13 +310,23 @@ class ReferenceEditor extends StatefulWidget {
   State<ReferenceEditor> createState() => _ReferenceEditorState();
 }
 
+enum RefType { picture, file, link }
+
 class _ReferenceEditorState extends State<ReferenceEditor> {
-  late bool picture = widget.item == null || widget.item!.hasFile;
+  late RefType type = switch (widget.item) {
+    null => RefType.picture,
+    final l when l.isPicture => RefType.picture,
+    final l when l.hasFile => RefType.file,
+    _ => RefType.link,
+  };
+  bool get picture => type == RefType.picture;
   late final title = TextEditingController(text: widget.item?.title ?? '');
   late final link = TextEditingController(text: widget.item?.link ?? '');
   late String system = widget.item?.system ?? '';
   late String part = '';
   List<Uint8List> picked = const [];
+  Uint8List? fileBytes;
+  String fileName = '';
   bool busy = false;
 
   @override
@@ -327,16 +358,44 @@ class _ReferenceEditorState extends State<ReferenceEditor> {
     setState(() => picked = widget.item == null ? got : [got.first]);
   }
 
+  /// Any kind of file: PDF, DWG drawing, spreadsheet… (owner 2026-12-17).
+  Future<void> _pickFile() async {
+    final f = await FilePicker.pickFile();
+    if (f == null) return;
+    final bytes = await f.xFile.readAsBytes();
+    if (!mounted) return;
+    if (bytes.length >= 25 * 1024 * 1024) {
+      snack(
+        context,
+        'Files up to 25 MB can be stored. For a bigger one, add a web link '
+        '(e.g. OneDrive or Google Drive) instead.',
+      );
+      return;
+    }
+    setState(() {
+      fileBytes = bytes;
+      fileName = f.name;
+      if (title.text.trim().isEmpty) {
+        title.text = f.name.replaceAll(RegExp(r'\.[A-Za-z0-9]{1,5}$'), '');
+      }
+    });
+  }
+
   Future<void> _save() async {
     final st = StoreScope.of(context);
     final l = widget.item;
     final car = widget.car;
     final web = link.text.trim();
-    if (picture && picked.isEmpty && (l == null || !l.hasFile)) {
+    if (picture && picked.isEmpty && (l == null || !l.isPicture)) {
       snack(context, 'Choose a picture first.');
       return;
     }
-    if (!picture && web.isEmpty) {
+    final file = type == RefType.file;
+    if (file && fileBytes == null && (l == null || !l.hasFile || l.isPicture)) {
+      snack(context, 'Choose the file first.');
+      return;
+    }
+    if (type == RefType.link && web.isEmpty) {
       snack(context, 'Paste the web address first.');
       return;
     }
@@ -351,12 +410,12 @@ class _ReferenceEditorState extends State<ReferenceEditor> {
       ...?l?.data, // keeps dates, links and other cars
       'kind': referenceKind,
       'title': title.text.trim(),
-      'link': picture ? '' : web,
+      'link': type == RefType.link ? web : '',
       'cars': l == null ? [car.id] : l.cars,
       'system': system,
       'parts': parts,
     };
-    if (!picture) {
+    if (type == RefType.link) {
       base
         ..['url'] = ''
         ..['thumb'] = ''
@@ -364,7 +423,29 @@ class _ReferenceEditorState extends State<ReferenceEditor> {
     }
     setState(() => busy = true);
     try {
-      if (picture && picked.isNotEmpty) {
+      if (file && fileBytes != null) {
+        // PDFs and pictures go where they always went; any other kind
+        // (DWG…) is kept as it is under library/files/.
+        final mime = mimeFor(fileName);
+        final String u, t;
+        if (mime == 'application/pdf' || mime.startsWith('image/')) {
+          (u, t) = await uploadLibraryFile(
+            st.uid,
+            fileBytes!,
+            pdf: mime == 'application/pdf',
+          );
+        } else {
+          u = await uploadLibraryAnyFile(st.uid, fileBytes!, fileName, mime);
+          t = '';
+        }
+        st.saveDoc(st.libraryRef, {
+          ...base,
+          'url': u,
+          'thumb': t,
+          'mime': mime.startsWith('image/') ? 'image/jpeg' : mime,
+          'fileName': fileName,
+        }, id: l?.id);
+      } else if (picture && picked.isNotEmpty) {
         for (final (i, bytes) in picked.indexed) {
           final (u, t) = await uploadLibraryFile(st.uid, bytes, pdf: false);
           st.saveDoc(st.libraryRef, {
@@ -388,6 +469,8 @@ class _ReferenceEditorState extends State<ReferenceEditor> {
         ? title.text.trim()
         : picture
         ? (picked.length > 1 ? '${picked.length} pictures' : 'a picture')
+        : file
+        ? fileName
         : linkHost(web);
     st.logChange(
       car.id,
@@ -420,7 +503,8 @@ class _ReferenceEditorState extends State<ReferenceEditor> {
     final l = widget.item;
     final car = widget.car;
     final partLine = st.buildOf(car.id).where((b) => b.id == part).firstOrNull;
-    final had = l != null && l.hasFile;
+    final had = l != null && isRefPicture(l);
+    final hadFile = l != null && l.hasFile && !l.isPicture;
     return Scaffold(
       appBar: AppBar(
         title: Text(l == null ? 'Add a reference' : 'Reference'),
@@ -437,30 +521,37 @@ class _ReferenceEditorState extends State<ReferenceEditor> {
         padding: const EdgeInsets.all(16),
         children: [
           if (l == null)
-            SegmentedButton<bool>(
+            SegmentedButton<RefType>(
               segments: const [
                 ButtonSegment(
-                  value: true,
+                  value: RefType.picture,
                   icon: Icon(Icons.image_outlined),
                   label: Text('Picture'),
                 ),
                 ButtonSegment(
-                  value: false,
+                  value: RefType.file,
+                  icon: Icon(Icons.attach_file),
+                  label: Text('File'),
+                ),
+                ButtonSegment(
+                  value: RefType.link,
                   icon: Icon(Icons.link),
                   label: Text('Link'),
                 ),
               ],
-              selected: {picture},
-              onSelectionChanged: (v) => setState(() => picture = v.first),
+              selected: {type},
+              onSelectionChanged: (v) => setState(() => type = v.first),
             ),
           const SizedBox(height: 6),
-          Text(
-            picture
-                ? 'A render, screenshot or internet picture. It is kept '
-                      'apart from ${car.title}\'s own photos.'
-                : 'A web page you look things up on.',
-            style: const TextStyle(color: PL.muted, fontSize: 12.5),
-          ),
+          Text(switch (type) {
+            RefType.picture =>
+              'A render, screenshot or internet picture. It is kept '
+                  'apart from ${car.title}\'s own photos.',
+            RefType.file =>
+              'A PDF, DWG drawing or any other file, up to 25 MB. Files '
+                  'the app can\'t show open in another app or download.',
+            RefType.link => 'A web page you look things up on.',
+          }, style: const TextStyle(color: PL.muted, fontSize: 12.5)),
           const SizedBox(height: 14),
           if (picture) ...[
             if (picked.isNotEmpty)
@@ -510,14 +601,50 @@ class _ReferenceEditorState extends State<ReferenceEditor> {
               onPressed: busy ? null : _pick,
             ),
             const SizedBox(height: 16),
+          ] else if (type == RefType.file) ...[
+            if (fileBytes != null || hadFile)
+              Card(
+                child: ListTile(
+                  leading: const Icon(
+                    Icons.insert_drive_file_outlined,
+                    color: PL.yellow,
+                  ),
+                  title: Text(
+                    fileBytes != null ? fileName : '${fileKind(l!)} attached',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    fileBytes != null
+                        ? '${(fileBytes!.length / 1024 / 1024).toStringAsFixed(1)} MB'
+                        : 'Tap to open',
+                  ),
+                  onTap: fileBytes == null && l != null
+                      ? () => openLibraryItem(context, l)
+                      : null,
+                ),
+              ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              key: const ValueKey('ref-pick-file'),
+              icon: const Icon(Icons.upload_file),
+              label: Text(
+                fileBytes != null || hadFile
+                    ? 'Choose another file'
+                    : 'Choose a file (PDF, DWG…)',
+              ),
+              onPressed: busy ? null : _pickFile,
+            ),
+            const SizedBox(height: 16),
           ] else
             tf(link, 'Web address', kb: TextInputType.url),
           tf(
             title,
             'What is it',
-            help: picture
-                ? 'e.g. GT Silver with black wheels'
-                : 'e.g. How to read the Toploader tag',
+            help: switch (type) {
+              RefType.picture => 'e.g. GT Silver with black wheels',
+              RefType.file => 'e.g. 997 colour and trim brochure',
+              RefType.link => 'e.g. How to read the Toploader tag',
+            },
           ),
           const Text('System (optional)'),
           const SizedBox(height: 6),

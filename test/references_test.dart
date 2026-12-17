@@ -7,6 +7,7 @@
 import 'package:carprojects/knowledge_export.dart';
 import 'package:carprojects/models.dart';
 import 'package:carprojects/net_photo.dart';
+import 'package:carprojects/photos.dart' show mimeFor;
 import 'package:carprojects/screens/docs.dart';
 import 'package:carprojects/screens/part_record.dart';
 import 'package:carprojects/screens/references.dart';
@@ -132,6 +133,27 @@ void main() {
               system: 'Body & exterior',
             ),
           );
+      await lib.doc('r5').set({
+        ..._ref(
+          'p',
+          'Colour and trim brochure 2007',
+          system: 'Body & exterior',
+        ),
+        'url': 'https://store/brochure.pdf',
+        'mime': 'application/pdf',
+        'fileName': 'brochure-2007.pdf',
+      });
+      await lib.doc('m4').set({
+        ..._ref(
+          'm',
+          'Toploader bellhousing drawing',
+          system: 'Transmission',
+          parts: ['top'],
+        ),
+        'url': 'https://store/files/bellhousing.dwg',
+        'mime': 'application/acad',
+        'fileName': 'bellhousing.dwg',
+      });
       await lib
           .doc('m1')
           .set(
@@ -202,6 +224,19 @@ void main() {
     expect(LibraryItem('y', {'kind': 'Workshop manual'}).isReference, isFalse);
     expect(linkHost('https://www.colour-site.com/997'), 'colour-site.com');
     expect(linkHost('parts-site.com/x'), 'parts-site.com');
+    // Any file kind can be a reference; only pictures show in the app.
+    final dwg = LibraryItem('d', {
+      ..._ref('m', 'Drawing'),
+      'url': 'https://store/x.dwg',
+      'mime': mimeFor('bellhousing.DWG'),
+      'fileName': 'bellhousing.DWG',
+    });
+    expect(dwg.isPicture, isFalse);
+    expect(fileKind(dwg), 'DWG file');
+    expect(mimeFor('a.pdf'), 'application/pdf');
+    expect(mimeFor('a.xyz'), 'application/octet-stream');
+    expect(mimeFor('a.dwg').startsWith('image/'), isFalse);
+    expect(LibraryItem('p', _ref('p', 'Render', pic: 'a')).isPicture, isTrue);
   });
 
   testWidgets('Documents: References group, pictures then links', (t) async {
@@ -211,6 +246,8 @@ void main() {
     expect(find.text('Cobalt blue, silver wheels'), findsOneWidget);
     expect(find.text('Paint code chart, 997'), findsOneWidget);
     expect(find.text('colour-site.com'), findsOneWidget);
+    expect(find.text('Colour and trim brochure 2007'), findsOneWidget);
+    expect(find.text('PDF'), findsOneWidget);
     // The manual stays under Technical; the Mustang's references are not here.
     expect(find.text('997 Workshop manual vol. 2'), findsOneWidget);
     expect(find.text('Toploader tag, where it sits'), findsNothing);
@@ -243,9 +280,11 @@ void main() {
     );
     await t.pumpAndSettle();
     expect(
-      find.text('References (2) · not photos of this car'),
+      find.text('References (3) · not photos of this car'),
       findsOneWidget,
     );
+    expect(find.text('Toploader bellhousing drawing'), findsOneWidget);
+    expect(find.text('DWG file'), findsOneWidget);
     expect(find.text('Toploader tag, where it sits'), findsOneWidget);
     expect(find.text('How to read the Toploader tag'), findsOneWidget);
     expect(find.text('C4 pan shape vs C3'), findsNothing);
@@ -281,6 +320,21 @@ void main() {
     expect(l.hasFile, isFalse);
     // Never a car photo.
     expect(st.photosOf('m'), isEmpty);
+  });
+
+  testWidgets('a file reference: any kind, up to 25 MB', (t) async {
+    await open(t, (st) => ReferenceEditor(car: st.car('m')!));
+    await t.tap(find.text('File'));
+    await t.pumpAndSettle();
+    expect(find.text('Choose a file (PDF, DWG…)'), findsOneWidget);
+    expect(
+      find.textContaining('DWG drawing or any other file'),
+      findsOneWidget,
+    );
+    await t.tap(find.byKey(const ValueKey('ref-save')));
+    await t.pumpAndSettle();
+    expect(find.text('Choose the file first.'), findsOneWidget);
+    await shot(t, '5-add-file');
   });
 
   test('the knowledge export marks references as not facts', () {

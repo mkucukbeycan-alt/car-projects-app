@@ -32,11 +32,13 @@ IconData libraryIcon(LibraryItem l) => !l.hasFile
     ? Icons.link
     : l.isPdf
     ? Icons.picture_as_pdf_outlined
-    : Icons.image_outlined;
+    : l.isPicture
+    ? Icons.image_outlined
+    : Icons.insert_drive_file_outlined;
 
 /// Opens the file (PDF outside the app, picture full screen) or the link.
 Future<void> openLibraryItem(BuildContext context, LibraryItem l) async {
-  if (l.hasFile && !l.isPdf) {
+  if (l.isPicture) {
     showPhotoFull(context, l.url, l.name);
     return;
   }
