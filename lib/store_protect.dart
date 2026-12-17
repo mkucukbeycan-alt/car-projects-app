@@ -530,10 +530,17 @@ extension ProtectedStore on Store {
         }
         if (!fits(amount, others, mine)) {
           final name = '${cs.data()!['item'] ?? 'a cost'}';
+          final titles = [
+            for (final x in jobsOf(car))
+              if (users.contains(x.id) && x.title.trim().isNotEmpty)
+                '“${x.title.trim()}”',
+          ];
           problems.add(
-            '“$name” is already shared out to other Work done records '
+            '“$name” is already shared out to '
+            '${titles.isEmpty ? 'other Work done records' : titles.join(', ')} '
             '(${leftOf(amount, others).toStringAsFixed(2)} left of '
-            '${amount.toStringAsFixed(2)} ${cs.data()!['pb'] ?? ''})',
+            '${amount.toStringAsFixed(2)} ${cs.data()!['pb'] ?? ''}). '
+            'Take part of it in Link expenses, or unlink it there first',
           );
         }
       }

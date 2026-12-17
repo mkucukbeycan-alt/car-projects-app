@@ -133,3 +133,20 @@ Map<String, dynamic> withShare(
   }
   return {...jobData, 'lines': lines};
 }
+
+/// The name a Work done line is saved under. A line left without a name
+/// but linked to ledger costs takes the costs' name (one name when they
+/// share it, else the first plus how many more), so its links are never
+/// dropped on save. Null: the line has no name to take.
+String? lineNameFor(String typed, List<String> linkedCostNames) {
+  final t = typed.trim();
+  if (t.isNotEmpty) return t;
+  final names = <String>[
+    for (final n in linkedCostNames)
+      if (n.trim().isNotEmpty) n.trim(),
+  ];
+  if (names.isEmpty) return null;
+  final distinct = names.toSet().toList();
+  if (distinct.length == 1) return distinct.first;
+  return '${distinct.first} + ${distinct.length - 1} more';
+}
