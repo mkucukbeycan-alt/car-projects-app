@@ -223,6 +223,7 @@ class _VehiclePageState extends State<VehiclePage> {
               onSelected: (v) => switch (v) {
                 'present' => startPresentation(context, st, car),
                 'import' => openPage(context, ImportPage(carId: car.id)),
+                'spec' => openPage(context, SpecEditor(car: car)),
                 _ => openPage(context, CarEditor(car: car)),
               },
               itemBuilder: (_) => const [
@@ -230,7 +231,14 @@ class _VehiclePageState extends State<VehiclePage> {
                   value: 'present',
                   child: Text('Present (no costs, no notes)'),
                 ),
-                PopupMenuItem(value: 'edit', child: Text('Edit car')),
+                PopupMenuItem(
+                  value: 'edit',
+                  child: Text('Edit car (name, year, colour, plate)'),
+                ),
+                PopupMenuItem(
+                  value: 'spec',
+                  child: Text('Edit engine, gearbox, body, drive'),
+                ),
                 PopupMenuItem(
                   value: 'import',
                   child: Text('Import Excel into this car'),

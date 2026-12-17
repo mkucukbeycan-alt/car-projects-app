@@ -15,6 +15,8 @@ import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'build_sheet.dart';
+import 'car_editor.dart' show CarEditor;
+import 'spec.dart' show SpecEditor;
 import 'vehicle.dart';
 import 'docs.dart';
 import 'jobs.dart';
@@ -190,6 +192,18 @@ class IdPanel extends StatelessWidget {
               style: const TextStyle(fontSize: 14, color: PL.yellow),
             ),
           ],
+          // Owner 2026-12-17: the car's details could not be changed from
+          // the simple Home; the facts are now a door to both editors.
+          const SizedBox(height: 4),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              style: TextButton.styleFrom(padding: EdgeInsets.zero),
+              icon: const Icon(Icons.edit, size: 18),
+              label: const Text('Edit car details'),
+              onPressed: () => editCarDetails(context, car),
+            ),
+          ),
         ] else ...[
           const SizedBox(height: 10),
           ?projectBar(st.wishOf(car.id), size: 13.5),
@@ -200,7 +214,7 @@ class IdPanel extends StatelessWidget {
         ],
       ],
     );
-    return Container(
+    final panel = Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: PL.surface,
@@ -232,7 +246,60 @@ class IdPanel extends StatelessWidget {
         },
       ),
     );
+    if (!compact) return panel;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => editCarDetails(context, car),
+        child: panel,
+      ),
+    );
   }
+}
+
+/// What can be changed about the car itself, in two places: the car record
+/// (name, year, colour, plate, km, photo) and the spec lines (engine,
+/// gearbox, body, drive, factory and now). Opened from the Home facts.
+Future<void> editCarDetails(BuildContext context, Car car) async {
+  final pick = await showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    builder: (c) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text(
+              'Change car details',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.directions_car_outlined),
+            title: const Text('Name, year, colour, plate, km, photo'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.pop(c, 'car'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.alt_route),
+            title: const Text('Engine, gearbox, body, drive'),
+            subtitle: const Text('As it left the factory and as it is now'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.pop(c, 'spec'),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    ),
+  );
+  if (!context.mounted || pick == null) return;
+  openPage(
+    context,
+    pick == 'spec' ? SpecEditor(car: car) : CarEditor(car: car),
+  );
 }
 
 class _Hero extends StatelessWidget {
