@@ -180,6 +180,43 @@ Future<(String, String)> _uploadPaper(
   return (await a.getDownloadURL(), '');
 }
 
+/// Stores any other file for the garage library (a DWG drawing, a
+/// spreadsheet) as it is, under library/files/, the one place the
+/// storage rules accept every file type (owner 2026-12-17).
+Future<String> uploadLibraryAnyFile(
+  String uid,
+  Uint8List bytes,
+  String name,
+  String mime,
+) async {
+  final id = 'f${DateTime.now().millisecondsSinceEpoch}';
+  final safe = name.replaceAll(RegExp(r'[^A-Za-z0-9._-]+'), '_');
+  final a = FirebaseStorage.instance.ref('users/$uid/library/files/$id/$safe');
+  await a
+      .putData(bytes, SettableMetadata(contentType: mime))
+      .timeout(const Duration(minutes: 5));
+  return a.getDownloadURL();
+}
+
+/// A content type for a file name; unknown kinds are plain bytes.
+String mimeFor(String name) {
+  final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
+  return switch (ext) {
+    'pdf' => 'application/pdf',
+    'jpg' || 'jpeg' => 'image/jpeg',
+    'png' => 'image/png',
+    'dwg' => 'application/acad',
+    'dxf' => 'application/dxf',
+    'xlsx' =>
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'docx' =>
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'zip' => 'application/zip',
+    'txt' => 'text/plain',
+    _ => 'application/octet-stream',
+  };
+}
+
 /// Picks several pictures from the gallery; returns their bytes.
 Future<List<Uint8List>> pickPhotos() async {
   final fs = await ImagePicker().pickMultiImage();

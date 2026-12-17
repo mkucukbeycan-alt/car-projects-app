@@ -1556,6 +1556,13 @@ class LibraryItem {
 
   bool get isPdf => mime == 'application/pdf';
   bool get hasFile => url.isNotEmpty;
+
+  /// A stored picture (shown in the app); other files (PDF, DWG…) are
+  /// opened or downloaded outside it.
+  bool get isPicture => hasFile && (mime.isEmpty || mime.startsWith('image/'));
+
+  /// The file's own name, for files other than pictures and PDFs.
+  String get fileName => _s(data['fileName']);
   String get name => title.isEmpty ? kind : title;
 
   /// Reference material (picture or link), not a fact about the car.
