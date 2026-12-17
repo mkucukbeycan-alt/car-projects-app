@@ -4,8 +4,9 @@
 // Home · Work plan · Maintenance · Investigations · Knowledge · Parts ·
 // Photos · Documents · Finances (private).
 //
-// Phone: one compact row (current section ▾, Home, All sections) opening a
-// 3 × 3 sheet (owner's choice B). Wide screen: the sections as a list
+// Phone: one compact row (current section, Home) under the title; the
+// 3 × 3 sheet of sections (owner's choice B) opens from "Sections" in the
+// bottom bar or by sliding that bar up. Wide screen: the sections as a list
 // beside the content. The global bar (Garage · Search · Add · Settings) is
 // on this page too; Add preselects this car.
 //
@@ -260,7 +261,16 @@ class _VehiclePageState extends State<VehiclePage> {
         floatingActionButton: _fab(context, car),
         bottomNavigationBar: wide
             ? null
-            : GlobalBar(car: car, searchKind: searchKind),
+            : GlobalBar(
+                car: car,
+                searchKind: searchKind,
+                onSections: () => showSections(
+                  context,
+                  current: section,
+                  onPick: open,
+                  all: all,
+                ),
+              ),
         body: wide
             ? Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -391,7 +401,73 @@ class _VehiclePageState extends State<VehiclePage> {
   }
 }
 
-/// Phone: the current section (a label), a Home shortcut and All sections.
+/// Phone: the 3 × 3 sheet of all sections. It opens from "Sections" in
+/// the bottom bar, or by sliding the bottom bar up (owner 2026-12-17: the
+/// button was out of thumb reach at the top left).
+Future<void> showSections(
+  BuildContext context, {
+  required VSection current,
+  required void Function(VSection, [int]) onPick,
+  bool all = true,
+}) async {
+  final s = await showModalBottomSheet<VSection>(
+    context: context,
+    showDragHandle: true,
+    builder: (c) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+        child: GridView.count(
+          crossAxisCount: 3,
+          shrinkWrap: true,
+          mainAxisSpacing: 8,
+          crossAxisSpacing: 8,
+          childAspectRatio: 1.25,
+          children: [
+            for (final x in sectionsFor(all))
+              InkWell(
+                key: ValueKey('section-${x.name}'),
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => Navigator.of(c).pop(x),
+                child: Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: x == current ? PL.red : PL.border,
+                      width: x == current ? 2 : 1,
+                    ),
+                  ),
+                  alignment: Alignment.center,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        x.icon,
+                        size: 26,
+                        color: x == current ? PL.text : PL.muted,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        x.labelIn(all),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: x == current ? PL.text : PL.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (s != null) onPick(s);
+}
+
+/// Phone: where you are (the current section, a label) and a Home
+/// shortcut. All sections lives in the bottom bar.
 class SectionPicker extends StatelessWidget {
   final VSection current;
   final void Function(VSection, [int]) onPick;
@@ -403,63 +479,6 @@ class SectionPicker extends StatelessWidget {
     this.all = true,
   });
 
-  Future<void> _sheet(BuildContext context) async {
-    final s = await showModalBottomSheet<VSection>(
-      context: context,
-      showDragHandle: true,
-      builder: (c) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-          child: GridView.count(
-            crossAxisCount: 3,
-            shrinkWrap: true,
-            mainAxisSpacing: 8,
-            crossAxisSpacing: 8,
-            childAspectRatio: 1.25,
-            children: [
-              for (final x in sectionsFor(all))
-                InkWell(
-                  key: ValueKey('section-${x.name}'),
-                  borderRadius: BorderRadius.circular(10),
-                  onTap: () => Navigator.of(c).pop(x),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: x == current ? PL.red : PL.border,
-                        width: x == current ? 2 : 1,
-                      ),
-                    ),
-                    alignment: Alignment.center,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          x.icon,
-                          size: 26,
-                          color: x == current ? PL.text : PL.muted,
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          x.labelIn(all),
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: x == current ? PL.text : PL.muted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (s != null) onPick(s);
-  }
-
   @override
   Widget build(BuildContext context) => Container(
     height: 48,
@@ -469,8 +488,6 @@ class SectionPicker extends StatelessWidget {
     ),
     child: Row(
       children: [
-        // Where you are: a label only. The sheet opens from All sections,
-        // so there are not two buttons doing the same (owner UAT V-27).
         Expanded(
           child: Row(
             children: [
@@ -495,11 +512,6 @@ class SectionPicker extends StatelessWidget {
             icon: const Icon(Icons.dashboard_outlined, size: 18),
             label: const Text('Home'),
           ),
-        TextButton.icon(
-          onPressed: () => _sheet(context),
-          icon: const Icon(Icons.apps, size: 18),
-          label: const Text('All sections'),
-        ),
       ],
     ),
   );

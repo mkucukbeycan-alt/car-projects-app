@@ -275,7 +275,7 @@ void main() {
         find.byType(LogoBadge).evaluate().length,
         lessThanOrEqualTo(1),
       ); // app bar only
-      await t.tap(find.text('All sections'));
+      await t.tap(find.text('Sections'));
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('section-photos')));
       await t.pumpAndSettle();
@@ -401,7 +401,7 @@ void main() {
       expect(find.byType(VehiclePage), findsOneWidget);
       expect(find.byKey(const ValueKey('block-mustDo')), findsOneWidget);
       expect(find.text('Replace AOS'), findsOneWidget);
-      await t.tap(find.text('All sections'));
+      await t.tap(find.text('Sections'));
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('section-parts')));
       await t.pumpAndSettle();
@@ -482,7 +482,7 @@ void main() {
     ) async {
       final st = demoStore();
       await show(t, st, const VehiclePage(carId: 'p'));
-      await t.tap(find.text('All sections'));
+      await t.tap(find.text('Sections'));
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('section-investigations')));
       await t.pumpAndSettle();
@@ -509,14 +509,14 @@ void main() {
         await show(t, st, const VehiclePage(carId: 'p'));
         for (final s in sectionsFor(all)) {
           if (s == VSection.finances) continue;
-          await t.tap(find.text('All sections'));
+          await t.tap(find.text('Sections'));
           await t.pumpAndSettle();
           await t.tap(find.byKey(ValueKey('section-${s.name}')));
           await t.pumpAndSettle();
           expect(find.textContaining('412'), findsNothing, reason: s.label);
         }
       }
-      await t.tap(find.text('All sections'));
+      await t.tap(find.text('Sections'));
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('section-finances')));
       await t.pumpAndSettle();
@@ -564,14 +564,14 @@ void main() {
     testWidgets('Back closes the sections sheet, then a section returns '
         'to the car Home, then Home leaves the car', (t) async {
       await openCar(t, demoStore());
-      await t.tap(find.text('All sections'));
+      await t.tap(find.text('Sections'));
       await t.pumpAndSettle();
       expect(find.byKey(const ValueKey('section-photos')), findsOneWidget);
       await back(t);
       expect(find.byKey(const ValueKey('section-photos')), findsNothing);
       expect(find.byType(VehiclePage), findsOneWidget);
 
-      await t.tap(find.text('All sections'));
+      await t.tap(find.text('Sections'));
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('section-maintenance')));
       await t.pumpAndSettle();
@@ -586,7 +586,7 @@ void main() {
 
     testWidgets('search from a car starts on that car and section', (t) async {
       await openCar(t, demoStore());
-      await t.tap(find.text('All sections'));
+      await t.tap(find.text('Sections'));
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('section-maintenance')));
       await t.pumpAndSettle();

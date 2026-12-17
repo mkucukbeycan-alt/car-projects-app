@@ -90,7 +90,7 @@ void main() {
   ) async {
     final st = await _simple(t);
     await _open(t, st, const VehiclePage(carId: 'p'));
-    await t.tap(find.text('All sections'));
+    await t.tap(find.text('Sections'));
     await t.pumpAndSettle();
     for (final s in sectionsFor(false)) {
       expect(find.byKey(ValueKey('section-${s.name}')), findsOneWidget);
@@ -117,7 +117,7 @@ void main() {
       await settleDown();
     });
     await t.pumpAndSettle();
-    await t.tap(find.text('All sections'));
+    await t.tap(find.text('Sections'));
     await t.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('section-investigations')),

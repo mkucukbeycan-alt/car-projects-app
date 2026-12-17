@@ -68,54 +68,84 @@ class GlobalBar extends StatelessWidget {
   final Car? car;
   final bool onHome;
   final String searchKind;
+
+  /// Inside a car: opens the car's sections. Adds "Sections" to the bar
+  /// next to Garage, and sliding the bar up opens them too.
+  final VoidCallback? onSections;
   const GlobalBar({
     super.key,
     this.selected = -1,
     this.car,
     this.onHome = false,
     this.searchKind = '',
+    this.onSections,
   });
 
   @override
-  Widget build(BuildContext context) => NavigationBarTheme(
-    data: NavigationBarThemeData(
-      backgroundColor: const Color(0xFF121315),
-      indicatorColor: Colors.transparent,
-      labelTextStyle: WidgetStateProperty.resolveWith(
-        (s) => TextStyle(
-          fontSize: 12,
-          color: s.contains(WidgetState.selected) && selected >= 0
-              ? PL.red
-              : PL.muted,
-          fontWeight: s.contains(WidgetState.selected) && selected >= 0
-              ? FontWeight.w600
-              : FontWeight.w400,
-        ),
-      ),
-    ),
-    child: NavigationBar(
-      // A page above the home has no current destination: nothing is red.
-      selectedIndex: selected < 0 ? 0 : selected,
-      onDestinationSelected: (i) => onNavSlot(
-        context,
-        i,
-        car: car,
-        onHome: onHome,
-        searchKind: searchKind,
-      ),
-      destinations: [
-        for (final (i, (a, b, l)) in _items.indexed)
-          NavigationDestination(
-            icon: Icon(a, color: PL.muted),
-            selectedIcon: Icon(
-              selected < 0 && i == 0 ? a : b,
-              color: selected < 0 ? PL.muted : PL.red,
+  Widget build(BuildContext context) {
+    final sections = onSections;
+    final bar = _bar(context, sections);
+    if (sections == null) return bar;
+    return GestureDetector(
+      key: const ValueKey('global-bar-slide'),
+      behavior: HitTestBehavior.translucent,
+      onVerticalDragEnd: (d) {
+        if ((d.primaryVelocity ?? 0) < -200) sections();
+      },
+      child: bar,
+    );
+  }
+
+  Widget _bar(BuildContext context, VoidCallback? sections) =>
+      NavigationBarTheme(
+        data: NavigationBarThemeData(
+          backgroundColor: const Color(0xFF121315),
+          indicatorColor: Colors.transparent,
+          labelTextStyle: WidgetStateProperty.resolveWith(
+            (s) => TextStyle(
+              fontSize: 12,
+              color: s.contains(WidgetState.selected) && selected >= 0
+                  ? PL.red
+                  : PL.muted,
+              fontWeight: s.contains(WidgetState.selected) && selected >= 0
+                  ? FontWeight.w600
+                  : FontWeight.w400,
             ),
-            label: l,
           ),
-      ],
-    ),
-  );
+        ),
+        child: NavigationBar(
+          // A page above the home has no current destination: nothing is red.
+          selectedIndex: selected < 0 ? 0 : selected,
+          onDestinationSelected: (i) {
+            if (sections != null && i == 1) return sections();
+            onNavSlot(
+              context,
+              sections != null && i > 1 ? i - 1 : i,
+              car: car,
+              onHome: onHome,
+              searchKind: searchKind,
+            );
+          },
+          destinations: [
+            for (final (i, (a, b, l)) in _items.indexed) ...[
+              NavigationDestination(
+                icon: Icon(a, color: PL.muted),
+                selectedIcon: Icon(
+                  selected < 0 && i == 0 ? a : b,
+                  color: selected < 0 ? PL.muted : PL.red,
+                ),
+                label: l,
+              ),
+              if (i == 0 && sections != null)
+                const NavigationDestination(
+                  key: ValueKey('nav-sections'),
+                  icon: Icon(Icons.apps, color: PL.text),
+                  label: 'Sections',
+                ),
+            ],
+          ],
+        ),
+      );
 }
 
 /// The rail (wide screens).

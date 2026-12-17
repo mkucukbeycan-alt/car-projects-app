@@ -652,28 +652,14 @@ class _CarEditorState extends State<CarEditor> {
             padding: EdgeInsets.only(top: 4, bottom: 16),
             child: Text(
               'Each payment is converted at the rate of the day it was paid. '
-              'Deposit interest uses the TCMB monthly rates once they are '
-              'loaded (Settings > Exchange rates); the yearly rate below is '
-              'used only until then.',
+              'Deposit interest uses the TCMB monthly rates '
+              '(Settings > Exchange rates).',
               style: TextStyle(fontSize: 12),
             ),
           ),
-          Row(
-            children: [
-              Expanded(
-                child: field(
-                  faiz,
-                  'Deposit interest / year',
-                  kb: dec,
-                  suffix: '%',
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: field(stopaj, 'Stopaj', kb: dec, suffix: '%'),
-              ),
-            ],
-          ),
+          // The yearly fallback rate is hidden now that the TCMB monthly
+          // rates are loaded (owner 2026-12-17); the stored value stays.
+          field(stopaj, 'Stopaj', kb: dec, suffix: '%'),
           field(
             projects,
             'Projects',

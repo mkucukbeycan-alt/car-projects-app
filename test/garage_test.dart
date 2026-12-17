@@ -270,7 +270,7 @@ void main() {
       await t.pumpWidget(const SizedBox());
       await _show(t, st, const VehiclePage(carId: 'c1'));
       for (final s in sectionsFor(all)) {
-        await t.tap(find.text('All sections'));
+        await t.tap(find.text('Sections'));
         await t.pumpAndSettle();
         for (final x in sectionsFor(all)) {
           expect(find.byKey(ValueKey('section-${x.name}')), findsOneWidget);
@@ -294,6 +294,35 @@ void main() {
       const CarPage(carId: 'c1', initialTab: 3, initialLog: 2),
     );
     expect(find.text('Work done (0)'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Sections sits in the bottom bar and opens by sliding up', (
+    t,
+  ) async {
+    // Owner 2026-12-17: All sections moves from the top to the bottom bar.
+    final st = _store();
+    _phone(t);
+    await _show(t, st, const VehiclePage(carId: 'c1'));
+    expect(find.text('All sections'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('Sections'),
+      ),
+      findsOneWidget,
+    );
+    // Slide the bar up: the sheet opens.
+    await t.fling(find.byType(NavigationBar), const Offset(0, -200), 1000);
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('section-parts')), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('section-parts')));
+    await t.pumpAndSettle();
+    expect(find.text('Parts'), findsWidgets);
+    // The other bar buttons still do their own thing (Add = quick add).
+    await t.tap(find.text('Add'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Adding to'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 
