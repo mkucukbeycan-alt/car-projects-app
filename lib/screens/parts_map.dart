@@ -28,6 +28,33 @@ const systemSpots = <String, (double, double)>{
   'General': (.95, .12),
 };
 
+/// Whether the car's engine sits behind the rear axle (owner 2026-12-17:
+/// the 911's engine is at the back, not under the bonnet).
+bool rearEngined(Car c) {
+  final s = '${c.make} ${c.model} ${c.name} ${c.generation}'.toLowerCase();
+  if (s.contains('porsche')) {
+    return RegExp(
+      r'\b(356|911|912|930|964|993|996|997|991|992)',
+    ).hasMatch(s);
+  }
+  if (s.contains('beetle') || s.contains('käfer') || s.contains('kafer')) {
+    return true;
+  }
+  return false;
+}
+
+/// The spots for this car: on a rear-engined car the engine goes over the
+/// engine lid at the back and Body & exterior takes the front spot. The
+/// battery (Electrical) stays at the front, where the 911 keeps it.
+Map<String, (double, double)> systemSpotsFor(Car c) {
+  if (!rearEngined(c)) return systemSpots;
+  return {
+    ...systemSpots,
+    'Engine': systemSpots['Body & exterior']!,
+    'Body & exterior': systemSpots['Engine']!,
+  };
+}
+
 class PartsMapPage extends StatefulWidget {
   final Car car;
   const PartsMapPage({super.key, required this.car});
@@ -60,6 +87,7 @@ class _PartsMapPageState extends State<PartsMapPage> {
         for (final b in d.lines) b.id,
     };
     int count(String s) => groups[s]?.count(lines) ?? 0;
+    final spots = systemSpotsFor(car);
     return Scaffold(
       appBar: AppBar(title: Text('Parts map · ${car.title}')),
       body: Center(
@@ -80,7 +108,7 @@ class _PartsMapPageState extends State<PartsMapPage> {
                         ),
                       ),
                       for (final s in systems)
-                        if (systemSpots[s] case (final x, final y))
+                        if (spots[s] case (final x, final y))
                           Positioned(
                             left: (box.maxWidth * x - 22).clamp(
                               0,

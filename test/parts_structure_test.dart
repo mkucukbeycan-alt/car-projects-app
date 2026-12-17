@@ -1150,4 +1150,25 @@ void main() {
       expect(st.item('chr')!.state, 'In stock');
     });
   });
+
+  // Owner 2026-12-17: the 911's engine is at the back, so on the parts map
+  // the Engine spot and the Body & exterior spot change places.
+  test('rear-engined cars show the engine at the back', () {
+    final porsche = Car('p', {
+      'make': 'Porsche',
+      'model': '911',
+      'name': "07' Porsche 911 (997.1) Carrera 4S Cabriolet",
+      'generation': '997.1',
+    });
+    final mustang = Car('m', {'make': 'Ford', 'name': 'Mustang II'});
+    expect(rearEngined(porsche), isTrue);
+    expect(rearEngined(mustang), isFalse);
+    expect(rearEngined(Car('c', {'make': 'Porsche', 'model': 'Cayenne'})),
+        isFalse);
+    final p = systemSpotsFor(porsche);
+    expect(p['Engine'], systemSpots['Body & exterior']);
+    expect(p['Body & exterior'], systemSpots['Engine']);
+    expect(p['Electrical'], systemSpots['Electrical']);
+    expect(systemSpotsFor(mustang), systemSpots);
+  });
 }
