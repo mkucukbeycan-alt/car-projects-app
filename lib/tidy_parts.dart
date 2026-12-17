@@ -95,6 +95,15 @@ final _boltOn = <String, RegExp>{
 /// The system a unit line belongs to, by its name first (a "V6 Engine
 /// assembly" filed under Drivetrain is still an engine).
 String unitSystem(BuildItem u) {
+  final s = unitByName(u);
+  return s.isEmpty ? u.system : s;
+}
+
+/// What [u]'s name says it is: 'Engine', 'Transmission' or 'Driveline',
+/// or '' when the name names no such unit. Only these can be one unit
+/// recorded twice: a "Fuel system" filed under Engine with parts on it is
+/// not an engine (owner 2026-12-17).
+String unitByName(BuildItem u) {
   final n = u.name.toLowerCase();
   if (RegExp(r'gearbox|transmission|toploader|şanzıman').hasMatch(n)) {
     return 'Transmission';
@@ -105,11 +114,11 @@ String unitSystem(BuildItem u) {
   // "Engine bay" is a body area, not an engine (owner 2026-12-17).
   if (RegExp(
     r'engine(?! ?(bay|compartment|cover|lid))|motor|\bv ?[68]\b|\bsbf\b|'
-    r'\d (cc|ci)\b',
+    r'\d (cc|ci)\b|\b(289|302|351)\b|cologne|windsor',
   ).hasMatch(n)) {
     return 'Engine';
   }
-  return u.system;
+  return '';
 }
 
 /// The unit [b] is most likely a piece of, among [units] in the same
@@ -332,7 +341,8 @@ bool sameUnit(BuildItem a, BuildItem b) {
   // twice ("Gearbox assembly" and "Transmission casing", owner
   // 2026-12-15). Not the driveline: an axle and its differential are two.
   if (a.place == 'Fitted' &&
-      (unitSystem(a) == 'Engine' || unitSystem(a) == 'Transmission')) {
+      unitByName(a) == unitByName(b) &&
+      (unitByName(a) == 'Engine' || unitByName(a) == 'Transmission')) {
     return true;
   }
   final na = _alnum(a.number), nb = _alnum(b.number);

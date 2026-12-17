@@ -411,6 +411,29 @@ void main() {
     expect(doubleCounts(lines).where((d) => d.sameUnit), isEmpty);
   });
 
+  test('a "Fuel system" in the Engine group is not a second engine', () {
+    final lines = [
+      bi('fs', {'name': 'Fuel system', 'system': 'Engine', 'place': 'Fitted'}),
+      bi('tank', {'name': 'Fuel tank', 'on': 'fs', 'place': 'Fitted'}),
+      bi('ex', {
+        'name': 'Exhaust system',
+        'system': 'Engine',
+        'place': 'Fitted',
+      }),
+      bi('muf', {'name': 'Muffler', 'on': 'ex', 'place': 'Fitted'}),
+      bi('v6', {
+        'name': 'V6 Engine assembly',
+        'system': 'Engine',
+        'place': 'Fitted',
+      }),
+      bi('pump', {'name': 'Oil pump', 'on': 'v6', 'place': 'Fitted'}),
+    ];
+    expect(sameUnit(lines.first, lines[4]), isFalse);
+    expect(sameUnit(lines[2], lines[4]), isFalse);
+    expect(sameUnit(lines.first, lines[2]), isFalse);
+    expect(doubleCounts(lines).where((d) => d.sameUnit), isEmpty);
+  });
+
   group('one engine on two lines (V8 assembly and block)', () {
     test('flagged as one unit twice; its pieces wait for the merge', () async {
       final (_, st) = await withV8();
