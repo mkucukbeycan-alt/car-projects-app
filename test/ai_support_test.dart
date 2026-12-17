@@ -8,6 +8,7 @@ import 'package:carprojects/ai_brief.dart';
 import 'package:carprojects/models.dart';
 import 'package:carprojects/screens/ask_ai.dart';
 import 'package:carprojects/screens/notebook.dart' show NotebookTab;
+import 'package:carprojects/net_photo.dart';
 import 'package:carprojects/store.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/services.dart';
@@ -109,6 +110,41 @@ Future<(FakeFirebaseFirestore, Store)> _garage() async {
     'status': 'Settled',
     'from': 'app',
   });
+  // In the workshop, not tied to a car (owner: the Megafuse was missed).
+  await col(db, 'inventory').doc('fuse').set({
+    'name': 'Megafuse 80 A',
+    'carId': '',
+    'state': 'In stock',
+    'location': 'Workshop drawer 2',
+  });
+  await col(db, 'shelf').doc('colourlock').set({
+    'name': 'Colourlock leather cleaner',
+    'kind': 'Consumable',
+    'qty': '1 bottle',
+  });
+  final photos = p.collection('photos');
+  await photos.doc('ph1').set({
+    'url': 'https://x/aos.jpg',
+    'thumb': 'https://x/aos_t.jpg',
+    'tarih': '2026-11-02',
+    'role': 'Part number',
+    'partNo': '997.107.023',
+    'note': 'Box of the Kayser AOS',
+    'system': 'Engine',
+    'items': ['aos'],
+  });
+  await photos.doc('ph2').set({
+    'url': 'https://x/pump.jpg',
+    'tarih': '2026-10-01',
+    'role': 'Condition',
+    'system': 'Engine',
+  });
+  await photos.doc('ph3').set({
+    'url': 'https://x/seat.jpg',
+    'tarih': '2026-12-01',
+    'role': 'Condition',
+    'system': 'Interior',
+  });
   final st = Store('u', db: db)
     ..syncWait = const Duration(milliseconds: 300)
     ..serverGet = (q) => q.get();
@@ -137,10 +173,22 @@ String _brief(
     wishes: st.wishOf('p'),
     maint: st.maintOf('p'),
     notes: st.notesOf('p'),
+    workshop: st.items,
+    shelf: st.shelf,
+    photos: st.photosOf('p'),
   ),
 );
 
 Future<Store> _ui(WidgetTester t) async {
+  NetPhoto.debugBuilder = (url, fit) => Container(
+    color: url.contains('aos')
+        ? const Color(0xFF8D6E63)
+        : url.contains('pump')
+        ? const Color(0xFF546E7A)
+        : const Color(0xFF6D4C41),
+    child: const Center(child: Icon(Icons.photo, color: Colors.white54)),
+  );
+  addTearDown(() => NetPhoto.debugBuilder = null);
   if (shots) {
     await t.runAsync(() async {
       await pf.loadFonts();
@@ -205,6 +253,15 @@ void main() {
       final (_, st) = await _garage();
       final b = _brief(st, question: 'Which parts do I still need?');
       expect(b, startsWith('RULES FOR THIS CHAT'));
+      expect(b, contains('1. Give a direct answer first'));
+      expect(b, contains('use your own knowledge'));
+      // The workshop and the shelf count as in hand.
+      expect(b, contains('IN MY WORKSHOP, NOT TIED TO A CAR (2'));
+      expect(b, contains('- Megafuse 80 A · in hand · Workshop drawer 2'));
+      expect(b, contains('Colourlock leather cleaner'));
+      // What the photos show, told in words.
+      expect(b, contains('WHAT MY PHOTOS SHOW (1'));
+      expect(b, contains('part no. seen: 997.107.023 · Box of the Kayser'));
       expect(b, contains('"not recorded"'));
       expect(b, contains('Porsche 911 Carrera 4S Cabriolet 997.1 2007'));
       expect(b, contains('95,000 km on'));
@@ -246,6 +303,8 @@ void main() {
       expect(e, contains('ENGINE: ON THE CAR NOW (2)'));
       expect(e, isNot(contains('Door trim')));
       expect(e, contains('THIS CHAT STARTS FROM\nWishlist line: AOS'));
+      expect(e, isNot(contains('Megafuse')));
+      expect(_brief(st, system: 'Electrical'), contains('Megafuse 80 A'));
       final i = _brief(st, system: 'Interior');
       expect(i, contains('Door trim'));
       expect(i, isNot(contains('Air-oil separator')));
@@ -488,6 +547,76 @@ Rejected - 8 mm rear spacers
       st.notesOf('p').where((n) => n.title == 'Car facts for AI updated'),
       hasLength(1),
     );
+  });
+
+  test(
+    'photo choices: the part own photos first, then part numbers, newest',
+    () async {
+      final (_, st) = await _garage();
+      final all = st.photosOf('p');
+      expect(aiPhotoChoices(all, system: 'Engine').map((p) => p.id), [
+        'ph1',
+        'ph2',
+      ]);
+      expect(aiPhotoChoices(all).map((p) => p.id), ['ph1', 'ph3', 'ph2']);
+      expect(
+        aiPhotoChoices(all, system: 'Interior', part: 'aos').map((p) => p.id),
+        ['ph1', 'ph3'],
+      );
+    },
+  );
+
+  testWidgets('send with photos: the files and the photo list in the text', (
+    t,
+  ) async {
+    final st = await _ui(t);
+    final fetched = <String>[];
+    String? sharedText;
+    var sharedFiles = <String>[];
+    aiPhotoBytes = (url) async {
+      fetched.add(url);
+      return Uint8List.fromList([1, 2, 3]);
+    };
+    aiShare = (text, files) async {
+      sharedText = text;
+      sharedFiles = [for (final f in files) '${f.mimeType}'];
+    };
+    await _open(
+      t,
+      st,
+      AskAiPage(
+        car: st.car('p')!,
+        system: 'Engine',
+        part: 'aos',
+        from: 'Air-oil separator',
+      ),
+    );
+    // The part's own photo is ticked already.
+    expect(find.text('1 of 10'), findsOneWidget);
+    expect(find.text('Send with 1 photo'), findsOneWidget);
+    expect(find.text('Copy text only'), findsOneWidget);
+    await t.tap(
+      find
+          .descendant(
+            of: find.byKey(const Key('ai-photos')),
+            matching: find.byType(GestureDetector),
+          )
+          .at(1),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('Send with 2 photos'), findsOneWidget);
+    await _shot(t, '6-photos');
+    await t.ensureVisible(find.byKey(const Key('ai-send')));
+    await t.tap(find.byKey(const Key('ai-send')));
+    await t.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await t.pumpAndSettle();
+    expect(fetched, ['https://x/aos.jpg', 'https://x/pump.jpg']);
+    expect(sharedFiles, ['image/jpeg', 'image/jpeg']);
+    expect(sharedText, contains('PHOTOS ATTACHED TO THIS MESSAGE (2'));
+    expect(sharedText, contains('1. 02.11.2026 · Part number · part no. seen'));
+    expect(sharedText, contains('2. 01.10.2026 · Condition'));
   });
 
   test('an old entry with no status still reads as Settled', () {

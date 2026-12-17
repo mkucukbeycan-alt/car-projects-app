@@ -196,6 +196,7 @@ class PartRecordPage extends StatelessWidget {
                 car: car,
                 system: b.system,
                 from: b.name,
+                part: b.id,
                 focus: [
                   'Part: ${b.unit.isEmpty || b.unit == b.name ? b.name : '${b.unit}: ${b.name}'}',
                   if (b.number.isNotEmpty) 'Number: ${b.number}',
