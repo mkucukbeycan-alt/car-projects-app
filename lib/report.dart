@@ -345,3 +345,123 @@ SystemsReport systemsReport(
   }
   return r;
 }
+
+// ---- Projects and parts money (step 3, owner 2026-12-16: parts at what
+// was paid, not fitted shown separately) ----
+
+/// Spending (purchase left out) in [period] by project tag; '' is the
+/// rest of the car. Each list is biggest first.
+Map<String, List<(Cost, double)>> projectCosts(
+  Car car,
+  List<Cost> costs,
+  Money m,
+  ReportPeriod period,
+) {
+  final out = <String, List<(Cost, double)>>{};
+  for (final c in costs) {
+    if (c.type == CostType.purchase) continue;
+    if (!isDay(c.tarih) || !period.has(c.tarih, m.today)) continue;
+    final v = valueOf(c, car, m)?.inCur(car.currency);
+    if (v == null) continue;
+    out.putIfAbsent(c.project, () => []).add((c, v));
+  }
+  for (final l in out.values) {
+    l.sort((a, b) => b.$2.compareTo(a.$2));
+  }
+  return out;
+}
+
+/// One group of identical parts in the parts money.
+class PartMoney {
+  final List<Item> items;
+  final double value; // car's currency, at the purchase date
+  final bool known; // every piece has a purchase it came from
+  PartMoney(this.items, this.value, this.known);
+  Item get first => items.first;
+}
+
+class PartsMoney {
+  final fitted = <PartMoney>[];
+  final inHand = <PartMoney>[];
+  double total(List<PartMoney> l) => l.fold(0.0, (a, b) => a + b.value);
+}
+
+/// What one piece cost, in the car's currency at the purchase date: its
+/// unit cost, else an equal part of its purchase; null when the purchase
+/// is not known (it came with the car, or was added by hand).
+double? pieceValue(
+  Item i,
+  Car car,
+  Map<String, Cost> costsById,
+  Map<String, GarageCost> gcostsById,
+  Map<String, int> piecesOfCost,
+  Money m,
+) {
+  final garage = i.costCar == garageLedger;
+  final gc = garage ? gcostsById[i.cost] : null;
+  final c = garage ? null : costsById[i.cost];
+  final date = c?.tarih ?? gc?.tarih ?? '';
+  if (!isDay(date)) return null;
+  double? amount;
+  var pb = i.pb;
+  if (i.unitCost != null) {
+    amount = i.unitCost;
+  } else {
+    final whole = c?.tutar ?? gc?.tutar;
+    final n = piecesOfCost[i.cost] ?? 1;
+    if (whole != null) amount = whole / n;
+    pb = c?.pb ?? gc?.pb ?? pb;
+  }
+  if (amount == null) return null;
+  return m.convert(amount, pb.isEmpty ? 'TL' : pb, car.currency, date);
+}
+
+/// The car's parts at what was paid: fitted on the car, and in hand (in
+/// stock, taken off, ordered or for sale). Identical pieces are one line.
+PartsMoney partsMoney(
+  Car car,
+  List<Item> allItems,
+  List<Cost> costs,
+  List<GarageCost> gcosts,
+  Money m,
+) {
+  final costsById = {for (final c in costs) c.id: c};
+  final gById = {for (final g in gcosts) g.id: g};
+  final pieces = <String, int>{};
+  for (final i in allItems) {
+    if (i.cost.isNotEmpty) pieces[i.cost] = (pieces[i.cost] ?? 0) + 1;
+  }
+  final fitted = <String, List<Item>>{};
+  final hand = <String, List<Item>>{};
+  for (final i in allItems) {
+    final mine = i.carId == car.id || (i.carId.isEmpty && i.costCar == car.id);
+    if (!mine) continue;
+    final key = '${i.name.toLowerCase()}|${i.partNo.toLowerCase()}|${i.cost}';
+    if (i.state == 'Fitted') {
+      fitted.putIfAbsent(key, () => []).add(i);
+    } else if ([...itemStockStates, 'Ordered'].contains(i.state)) {
+      hand.putIfAbsent(key, () => []).add(i);
+    }
+  }
+  PartMoney group(List<Item> l) {
+    var v = 0.0;
+    var known = true;
+    for (final i in l) {
+      final x = pieceValue(i, car, costsById, gById, pieces, m);
+      if (x == null) {
+        known = false;
+      } else {
+        v += x;
+      }
+    }
+    return PartMoney(l, v, known);
+  }
+
+  final r = PartsMoney();
+  r.fitted.addAll(fitted.values.map(group));
+  r.inHand.addAll(hand.values.map(group));
+  for (final l in [r.fitted, r.inHand]) {
+    l.sort((a, b) => b.value.compareTo(a.value));
+  }
+  return r;
+}

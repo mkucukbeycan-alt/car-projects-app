@@ -137,8 +137,67 @@ final _jobsWithParts = [
   }),
 ];
 
+// A V8 project cost, kept apart from the rest of the car.
+final _v8 = Cost('v8', {
+  'item': 'Toploader gearbox',
+  'tutar': 45000,
+  'pb': 'TL',
+  'tarih': '2026-10-01',
+  'type': 'restoration',
+  'project': 'V8',
+});
+
 void main() {
   final m = Money(_rates, today: '2026-12-16');
+
+  group('projects and parts money', () {
+    test('a project on its own, the rest of the car apart', () {
+      final p = projectCosts(
+        _car,
+        [..._costs, _v8],
+        m,
+        const ReportPeriod.all(),
+      );
+      expect(p.keys.toSet(), {'', 'V8'});
+      expect(p['V8']!.single.$2, closeTo(900, .01)); // 45,000 / 50
+      expect(p['']!.any((x) => x.$1.id == 'buy'), isFalse); // car apart
+      expect(p['']!.first.$1.id, 's25'); // biggest first: 80,000 TL in 2025
+      final y25 = projectCosts(
+        _car,
+        [..._costs, _v8],
+        m,
+        const ReportPeriod.year('2025'),
+      );
+      expect(y25.containsKey('V8'), isFalse);
+    });
+
+    test('parts at what was paid: fitted and in hand apart', () {
+      final r = partsMoney(_car, _items, _costs, const [], m);
+      expect(r.total(r.fitted), closeTo(500, .01)); // 25,000 TL / 50
+      expect(r.total(r.inHand), closeTo(500, .01)); // the spare strut
+      expect(r.inHand.single.first.id, 's2');
+      // The pads have no purchase: listed, value not known.
+      final pads = r.fitted.firstWhere((g) => g.first.id == 'pad1');
+      expect(pads.known, isFalse);
+      expect(pads.value, 0);
+    });
+
+    test('without a unit cost a piece gets an equal part of its purchase', () {
+      final two = [
+        for (final id in ['a', 'b'])
+          Item(id, {
+            'name': 'Mount',
+            'state': id == 'a' ? 'Fitted' : 'In stock',
+            'carId': id == 'a' ? 'p' : '',
+            'costCar': 'p',
+            'cost': 'struts',
+          }),
+      ];
+      final r = partsMoney(_car, two, _costs, const [], m);
+      expect(r.total(r.fitted), closeTo(500, .01)); // 50,000 TL / 2 / 50
+      expect(r.total(r.inHand), closeTo(500, .01));
+    });
+  });
 
   group('by system', () {
     final sys = costSystems(_car, _costs, _jobsWithParts, _build, _items);
@@ -247,9 +306,13 @@ void main() {
   });
 
   group('screens', () {
-    Future<Store> open(WidgetTester t, Widget Function(Store) page) async {
+    Future<Store> open(
+      WidgetTester t,
+      Widget Function(Store) page, {
+      List<Cost> extra = const [],
+    }) async {
       if (shots) await t.runAsync(pf.loadFonts);
-      t.view.physicalSize = Size(1236, shots ? 3600 : 4200);
+      t.view.physicalSize = Size(1236, shots ? 3600 : 4800);
       t.view.devicePixelRatio = 3;
       addTearDown(t.view.reset);
       late Store st;
@@ -268,7 +331,7 @@ void main() {
           'faiz': .35,
           'ord': 1,
         });
-        for (final c in _costs) {
+        for (final c in [..._costs, ...extra]) {
           await carDoc(db, 'p').collection('costs').doc(c.id).set(c.data);
         }
         for (final j in _jobsWithParts) {
@@ -424,6 +487,33 @@ void main() {
             t.getTopLeft(find.text('Brake pads')).dy,
         isTrue,
       );
+    });
+
+    testWidgets('Projects and parts money: V8 apart, parts by state', (
+      t,
+    ) async {
+      await open(
+        t,
+        (_) => const VehiclePage(carId: 'p', section: VSection.finances),
+        extra: [_v8],
+      );
+      await t.ensureVisible(find.byKey(const ValueKey('report-parts')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('report-parts')));
+      await t.pumpAndSettle();
+      expect(find.textContaining('V8 project'), findsOneWidget);
+      expect(find.text('V8: BIGGEST COSTS'), findsOneWidget);
+      expect(find.text('Toploader gearbox'), findsOneWidget);
+      expect(find.text('PARTS MONEY'), findsOneWidget);
+      expect(find.textContaining('Fitted on the car · 2 pieces'), findsOne);
+      expect(find.textContaining('In hand, not fitted · 1 piece'), findsOne);
+      expect(find.text('Bilstein B4'), findsOneWidget);
+      expect(find.text('Brembo pads'), findsNothing);
+      await t.tap(find.byKey(const ValueKey('parts-fitted')));
+      await t.pumpAndSettle();
+      expect(find.text('Brembo pads'), findsOneWidget);
+      expect(find.text('Bilstein B4'), findsNWidgets(2));
+      await shot(t, '5-projects-parts');
     });
   });
 }
