@@ -898,6 +898,51 @@ const makerLabels = {
   'Not known': 'Not known',
 };
 
+/// The one Status list of the part editor (owner 2026-12-17: "Removed /
+/// spare" read as taken off, so bought parts were filed there too). Each
+/// is a stored place + fate: nothing stored changes, only the words.
+const lineStatuses = [
+  'On the car',
+  'Bought, waiting to fit',
+  'Spare (keep)',
+  'Taken off',
+  'Ordered',
+  'Planned',
+  "Car doesn't have it",
+];
+
+/// What happens to a part taken off the car: stored fate -> shown words.
+const takenOffFates = {
+  '': 'Keep for now',
+  'For sale': 'For sale',
+  'Sold': 'Sold',
+  'Gone': 'Thrown away',
+};
+
+/// The Status shown for stored [place] and [fate].
+String partStatusOf(String place, String fate) => switch (place) {
+  'Fitted' => 'On the car',
+  'Ordered' || 'Planned' => place,
+  'Not fitted' => "Car doesn't have it",
+  'Spare' => 'Spare (keep)',
+  _ => switch (fate) {
+    'Waiting to be fitted' => 'Bought, waiting to fit',
+    'Keep as spare' => 'Spare (keep)',
+    _ => 'Taken off',
+  },
+};
+
+/// The stored place + fate for Status [s]; [fate] is kept when it is a
+/// taken-off fate and [s] is 'Taken off'.
+(String, String) placeFateOf(String s, String fate) => switch (s) {
+  'On the car' => ('Fitted', ''),
+  'Bought, waiting to fit' => ('Off the car', 'Waiting to be fitted'),
+  'Spare (keep)' => ('Off the car', 'Keep as spare'),
+  'Taken off' => ('Off the car', takenOffFates.containsKey(fate) ? fate : ''),
+  "Car doesn't have it" => ('Not fitted', ''),
+  _ => (s, ''),
+};
+
 /// What happens to a part that is off the car.
 const buildFates = [
   'Waiting to be fitted',
@@ -1056,6 +1101,14 @@ class BuildItem {
 
   /// "Fitted", "Off the car", or "Off the car: For sale".
   String get where => fate.isEmpty ? place : '$place: $fate';
+
+  /// The Status in plain words, as the editor offers it: "On the car",
+  /// "Bought, waiting to fit", "Taken off: for sale"…
+  String get status {
+    final s = partStatusOf(place, fate);
+    if (s != 'Taken off' || fate.isEmpty) return s;
+    return 'Taken off: ${(takenOffFates[fate] ?? fate).toLowerCase()}';
+  }
 
   bool get changed =>
       (maker != 'Original' && maker != 'Not known') ||

@@ -151,7 +151,7 @@ List<Hit> _search(Store st, String q) {
               c.title,
               if (unit != null) 'on ${unit.name}',
               b.number,
-              if (!b.isFact) b.where,
+              if (!b.isFact) b.status,
             ].where((x) => x.isNotEmpty).join(' · '),
             () => PartRecordPage(car: c, itemId: b.id),
             c.id,

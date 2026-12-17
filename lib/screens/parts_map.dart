@@ -450,7 +450,7 @@ Widget _line(
       : st.buildOf(car.id).where((x) => x.id == b.on).firstOrNull;
   final where = host != null && b.place == 'Fitted' && host.place != 'Fitted'
       ? 'Fitted on ${host.name}'
-      : b.where;
+      : b.status;
   return ListTile(
     dense: true,
     contentPadding: EdgeInsets.only(left: 16.0 + depth * 24, right: 12),
