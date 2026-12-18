@@ -1111,7 +1111,9 @@ class _BuildItemPageState extends State<BuildItemPage> {
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final car = widget.car;
-    final ph = id == null ? <CarPhoto>[] : st.photosOfItem(car.id, id!);
+    final ph = id == null
+        ? <CarPhoto>[]
+        : st.byDate(st.photosOfItem(car.id, id!));
     final sys = system ?? systemOf(unit.text, name.text);
     final units = {
       for (final x in st.buildOf(car.id))
@@ -1382,7 +1384,10 @@ class _BuildItemPageState extends State<BuildItemPage> {
                 _save(st);
               },
             ),
-          SectionTitle('Photos (${ph.length})'),
+          SectionTitle(
+            'Photos (${ph.length})',
+            trailing: ph.length > 1 ? const PhotoOrderButton() : null,
+          ),
           Wrap(
             spacing: 8,
             runSpacing: 8,

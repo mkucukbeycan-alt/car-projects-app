@@ -13,6 +13,7 @@ import '../theme.dart';
 import '../tidy_car.dart' show dismissedOf;
 import '../widgets.dart';
 import 'build_sheet.dart' show BuildItemPage, PhotoPage;
+import 'car_photos.dart' show PhotoOrderButton;
 
 /// Asks for a sub-level's name and note. Returns (name, note), or null.
 Future<(String, String)?> subLevelDialog(
@@ -362,9 +363,12 @@ class _FolderPhotos extends StatelessWidget {
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final g = st.subLevelsOf(car.id).where((x) => x.id == folderId).firstOrNull;
-    final ph = st.photosOfItem(car.id, folderId);
+    final ph = st.byDate(st.photosOfItem(car.id, folderId));
     return Scaffold(
-      appBar: AppBar(title: Text(g?.name ?? 'Photos')),
+      appBar: AppBar(
+        title: Text(g?.name ?? 'Photos'),
+        actions: const [PhotoOrderButton()],
+      ),
       body: GridView.count(
         crossAxisCount: 3,
         padding: const EdgeInsets.all(4),

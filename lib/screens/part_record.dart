@@ -426,7 +426,10 @@ class PartRecordPage extends StatelessWidget {
   void _photos(BuildContext context, Store st, BuildItem b) => openPage(
     context,
     Scaffold(
-      appBar: AppBar(title: Text('Photos · ${b.name}')),
+      appBar: AppBar(
+        title: Text('Photos · ${b.name}'),
+        actions: const [PhotoOrderButton()],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         icon: const Icon(Icons.add_a_photo_outlined),
         label: const Text('Add photo'),
@@ -436,7 +439,7 @@ class PartRecordPage extends StatelessWidget {
       body: ListenableBuilder(
         listenable: st,
         builder: (context, _) {
-          final ph = st.photosOfItem(car.id, b.id);
+          final ph = st.byDate(st.photosOfItem(car.id, b.id));
           if (ph.isEmpty) {
             return const Empty('No photos of this part yet.');
           }

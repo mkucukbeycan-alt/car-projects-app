@@ -1,5 +1,6 @@
 // Records kept in Firestore under users/{uid}/garage/{carId}. Field names
 // follow the diecast app where they mean the same thing (tarih, tutar, pb).
+import 'hdate.dart';
 import 'location.dart';
 import 'systems.dart';
 
@@ -1157,6 +1158,22 @@ String photoRoleOf(String r) =>
 
 /// A photo of a car. It can show several build sheet items; one with no
 /// items is in the inbox, waiting to be tagged.
+/// [ps] by when each scene was taken, else uploaded: newest first, or
+/// oldest first. Equal dates keep upload order (newest upload first).
+List<CarPhoto> sortPhotosByDate(
+  Iterable<CarPhoto> ps, {
+  bool oldestFirst = false,
+}) {
+  final out = [...ps];
+  int cmp(CarPhoto a, CarPhoto b) {
+    final c = histSortKey(b.when).compareTo(histSortKey(a.when));
+    return c != 0 ? c : b.tarih.compareTo(a.tarih);
+  }
+
+  out.sort((a, b) => oldestFirst ? cmp(b, a) : cmp(a, b));
+  return out;
+}
+
 class CarPhoto {
   final String id;
   final String url;
