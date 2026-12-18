@@ -18,6 +18,7 @@ import 'maint.dart';
 import 'notebook.dart';
 import 'photos_tab.dart';
 import 'review_strip.dart' show reviewPageOf;
+import 'tidy_car_page.dart';
 import 'vehicle.dart' show VSection;
 
 /// One memo for the app: a snapshot of one car's records rebuilds only
@@ -68,6 +69,7 @@ class DashboardView extends StatelessWidget {
         const SizedBox(height: 10),
         _Actions(car: car, actions: d.actions),
         const SizedBox(height: 10),
+        _TidyCard(car: car),
         if (blocks.isEmpty)
           const Padding(
             padding: EdgeInsets.all(24),
@@ -311,6 +313,33 @@ class _Block extends StatelessWidget {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Tidy up (owner 2026-12-18): shown only when the car's own records
+/// suggest something to link, add or merge.
+class _TidyCard extends StatelessWidget {
+  final Car car;
+  const _TidyCard({required this.car});
+
+  @override
+  Widget build(BuildContext context) {
+    final n = tidyCountOf(StoreScope.of(context), car);
+    if (n == 0) return const SizedBox.shrink();
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ListTile(
+        key: const ValueKey('tidy-card'),
+        leading: const Icon(Icons.cleaning_services_outlined, color: PL.yellow),
+        title: const Text('Tidy up this car'),
+        subtitle: Text(
+          '$n suggestion${n == 1 ? '' : 's'} from your own records. '
+          'Nothing changes until you tick.',
+        ),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => openPage(context, TidyCarPage(carId: car.id)),
       ),
     );
   }

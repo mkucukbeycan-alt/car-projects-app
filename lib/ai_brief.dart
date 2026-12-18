@@ -12,6 +12,7 @@
 import 'format.dart' show fmtD;
 import 'models.dart';
 import 'systems.dart';
+import 'tidy_car.dart' show factText, normNo;
 
 /// The AIs offered on the Ask page, with the page each one opens.
 const aiChats = <String, String>{
@@ -271,9 +272,16 @@ String aiBrief({
     for (final p in data.fitted) {
       line(_part(p));
     }
-    if (data.facts.isNotEmpty) {
+    // Facts already copied into the car's facts card (Tidy up, owner
+    // 2026-12-18) are not told twice.
+    final card = normNo(car.aiFacts);
+    final facts = [
+      for (final p in data.facts)
+        if (card.isEmpty || !card.contains(normNo(factText(p)))) p,
+    ];
+    if (facts.isNotEmpty) {
       head('${about.toUpperCase()}: RECORDED FACTS');
-      for (final p in data.facts) {
+      for (final p in facts) {
         line(_join([p.name, p.number, p.note]));
       }
     }

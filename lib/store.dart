@@ -1445,6 +1445,34 @@ class Store extends ChangeNotifier {
     return s;
   }
 
+  /// Tidy up (owner 2026-12-18): adds [add] (stored need maps) to the
+  /// parts planned-work item [w] needs, keeping the ones it has.
+  Future<SyncState> addWishNeeds(
+    String car,
+    WishItem w,
+    List<Map<String, dynamic>> add,
+  ) {
+    final s = _commit([
+      (x) => x.update(wishRef(car).doc(w.id), {
+        'needs': [for (final n in w.needs) n.toMap(), ...add],
+      }),
+    ], what: 'Adding parts to ${w.title}');
+    logChange(
+      car,
+      'Wishlist: ${w.title} needs ${add.map((n) => n['name']).join(', ')}',
+      group: 'Wishlist',
+    );
+    return s;
+  }
+
+  /// Tidy up: remembers that the owner answered suggestion [key] of [car]
+  /// "not the same" (or "leave it"), so it is not offered again.
+  Future<SyncState> dismissTidy(String car, String key) => _commit([
+    (x) => x.update(carsRef.doc(car), {
+      'tidyDismissed': FieldValue.arrayUnion([key]),
+    }),
+  ], what: 'Saving your answer');
+
   /// Starts a restoration project (ADR-11): one package marked as a
   /// project, with [milestones] (title, days) as its tasks. One batch.
   Future<SyncState> startProject(
