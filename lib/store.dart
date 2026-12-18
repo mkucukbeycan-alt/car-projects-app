@@ -407,6 +407,21 @@ class Store extends ChangeNotifier {
     return garageSettingsRef.set({'showAll': on}, SetOptions(merge: true));
   }
 
+  /// Order of the photos on a part, a folder and a Work done (owner
+  /// 2026-12-18: "better to view by date, ascending or descending"). By
+  /// when each was taken, else uploaded; newest first unless switched.
+  bool get photosOldestFirst => garageSettings['photosOldest'] == true;
+
+  Future<void> setPhotosOldestFirst(bool on) {
+    garageSettings = {...garageSettings, 'photosOldest': on};
+    notifyListeners();
+    return garageSettingsRef.set({'photosOldest': on}, SetOptions(merge: true));
+  }
+
+  /// [ps] in the chosen date order (see [photosOldestFirst]).
+  List<CarPhoto> byDate(Iterable<CarPhoto> ps) =>
+      sortPhotosByDate(ps, oldestFirst: photosOldestFirst);
+
   String _legacyCurrency = 'USD';
   final _legacySubs = <StreamSubscription>[];
   bool carsLoaded = false;

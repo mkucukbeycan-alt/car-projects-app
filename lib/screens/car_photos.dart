@@ -305,3 +305,26 @@ Future<void> undoPhotoEdit(
 
 String _what(CarPhoto p) =>
     p.caption.isEmpty ? 'a photo of ${fmtD(p.tarih)}' : 'photo "${p.caption}"';
+
+/// Switches the photo lists of a part, a folder and a Work done between
+/// newest first and oldest first (by when taken, else uploaded). The
+/// choice is kept for the garage, so every such list follows it.
+class PhotoOrderButton extends StatelessWidget {
+  const PhotoOrderButton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final st = StoreScope.of(context);
+    final old = st.photosOldestFirst;
+    return TextButton.icon(
+      key: const ValueKey('photo-order'),
+      style: TextButton.styleFrom(
+        visualDensity: VisualDensity.compact,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+      ),
+      onPressed: () => st.setPhotosOldestFirst(!old),
+      icon: Icon(old ? Icons.arrow_upward : Icons.arrow_downward, size: 18),
+      label: Text(old ? 'Oldest first' : 'Newest first'),
+    );
+  }
+}

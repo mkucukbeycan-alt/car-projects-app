@@ -11,7 +11,7 @@ import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'build_sheet.dart' show addPhoto;
-import 'car_photos.dart' show openCarPhotos;
+import 'car_photos.dart' show PhotoOrderButton, openCarPhotos;
 
 /// The Photos section of the Work done editor.
 class JobPhotos extends StatelessWidget {
@@ -53,58 +53,66 @@ class JobPhotos extends StatelessWidget {
     if (picked != null && picked.isNotEmpty) onChanged([...ids, ...picked]);
   }
 
+  Widget _addMenu(BuildContext context) => PopupMenuButton<String>(
+    key: const ValueKey('job-photos-add'),
+    tooltip: 'Add photos',
+    onSelected: (v) => switch (v) {
+      'camera' => _add(context, camera: true),
+      'gallery' => _add(context, camera: false),
+      _ => _link(context),
+    },
+    itemBuilder: (_) => const [
+      PopupMenuItem(
+        value: 'camera',
+        child: ListTile(
+          leading: Icon(Icons.photo_camera_outlined),
+          title: Text('Take photo'),
+        ),
+      ),
+      PopupMenuItem(
+        value: 'gallery',
+        child: ListTile(
+          leading: Icon(Icons.photo_library_outlined),
+          title: Text('From phone gallery'),
+        ),
+      ),
+      PopupMenuItem(
+        value: 'link',
+        child: ListTile(
+          leading: Icon(Icons.add_link),
+          title: Text('Choose from car photos'),
+        ),
+      ),
+    ],
+    child: const Padding(
+      padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.add_a_photo_outlined, color: PL.red, size: 20),
+          SizedBox(width: 6),
+          Text('Add', style: TextStyle(color: PL.red)),
+        ],
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final byId = {for (final p in st.photosOf(car.id)) p.id: p};
-    final shown = [for (final id in ids) ?byId[id]];
+    final shown = st.byDate([for (final id in ids) ?byId[id]]);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SectionTitle(
           'Photos',
-          trailing: PopupMenuButton<String>(
-            key: const ValueKey('job-photos-add'),
-            tooltip: 'Add photos',
-            onSelected: (v) => switch (v) {
-              'camera' => _add(context, camera: true),
-              'gallery' => _add(context, camera: false),
-              _ => _link(context),
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                value: 'camera',
-                child: ListTile(
-                  leading: Icon(Icons.photo_camera_outlined),
-                  title: Text('Take photo'),
-                ),
-              ),
-              PopupMenuItem(
-                value: 'gallery',
-                child: ListTile(
-                  leading: Icon(Icons.photo_library_outlined),
-                  title: Text('From phone gallery'),
-                ),
-              ),
-              PopupMenuItem(
-                value: 'link',
-                child: ListTile(
-                  leading: Icon(Icons.add_link),
-                  title: Text('Choose from car photos'),
-                ),
-              ),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (shown.length > 1) const PhotoOrderButton(),
+              _addMenu(context),
             ],
-            child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.add_a_photo_outlined, color: PL.red, size: 20),
-                  SizedBox(width: 6),
-                  Text('Add', style: TextStyle(color: PL.red)),
-                ],
-              ),
-            ),
           ),
         ),
         if (shown.isEmpty)
