@@ -51,6 +51,7 @@ import 'part_history.dart';
 import 'assembly.dart';
 import 'location.dart' show locOfPosition;
 import 'sub_levels.dart';
+import 'tidy_car.dart' show noteWithFacts;
 import 'tidy_parts.dart';
 import 'integrity.dart'
     show
@@ -1052,6 +1053,68 @@ class Store extends ChangeNotifier {
         car,
         'Merged ${gone.name} into ${keep.name} (one part, recorded twice)',
         group: keep.unit,
+      );
+    }
+    return s;
+  }
+
+  /// Tidy up (owner 2026-12-18): facts about one unit move into [unit]'s
+  /// note and their own lines go, in one batch. Photos and Factory vs Now
+  /// evidence that pointed at a fact point at the unit instead.
+  Future<SyncState> moveFactsToUnit(
+    String car,
+    BuildItem unit,
+    List<BuildItem> facts,
+  ) async {
+    final gone = {for (final f in facts) f.id};
+    if (gone.isEmpty || gone.contains(unit.id)) return SyncState.confirmed;
+    String sw(Object? x) => gone.contains('$x') ? unit.id : '$x';
+    List<String> swap(List<String> ids) =>
+        {for (final x in ids) sw(x)}.toList();
+    final c = this.car(car);
+    final spec = c?.data['spec'];
+    final s = await _commit([
+      (b) => b.set(buildRef(car).doc(unit.id), {
+        'note': noteWithFacts(unit.note, facts),
+      }, SetOptions(merge: true)),
+      for (final ph in photosOf(car))
+        if (ph.items.any(gone.contains) || ph.roles.keys.any(gone.contains))
+          (b) => b.update(photosRef(car).doc(ph.id), {
+            'items': swap(ph.items),
+            'roles': {
+              for (final e in ph.roles.entries)
+                if (!gone.contains(e.key) || !ph.roles.containsKey(unit.id))
+                  sw(e.key): e.value,
+            },
+          }),
+      if (spec is List &&
+          spec.any(
+            (l) =>
+                l is Map &&
+                ((l['parts'] as List?) ?? const []).any(
+                  (x) => gone.contains('$x'),
+                ),
+          ))
+        (b) => b.update(carsRef.doc(car), {
+          'spec': [
+            for (final l in spec)
+              if (l is Map && l['parts'] is List)
+                {
+                  ...l,
+                  'parts': swap([for (final x in l['parts'] as List) '$x']),
+                }
+              else
+                l,
+          ],
+        }),
+      for (final f in facts) (b) => b.delete(buildRef(car).doc(f.id)),
+    ], what: 'Moving facts into ${unit.name}');
+    if (s != SyncState.failed) {
+      logChange(
+        car,
+        'Facts moved into the note of ${unit.name}: '
+        '${facts.map((f) => f.name).join(', ')}',
+        group: unit.unit,
       );
     }
     return s;

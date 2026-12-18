@@ -101,6 +101,146 @@ void main() {
     });
   });
 
+  group('1b. facts about one unit (owner 2026-12-18)', () {
+    final lines = [
+      _line('v6', {
+        'name': 'V6 Engine assembly',
+        'unit': 'Engine — Current 2.8L Cologne V6',
+        'place': 'Fitted',
+        'system': 'Engine',
+        'note': 'Rebuilt 2025',
+      }),
+      _line('v6pump', {
+        'name': 'Ford V6 water pump',
+        'unit': 'Engine — Current 2.8L Cologne V6',
+        'place': 'Fitted',
+        'system': 'Engine',
+        'on': 'v6',
+      }),
+      _line('v8', {
+        'name': 'V8 Engine assembly',
+        'unit': 'Engine — Future 302 V8 conversion',
+        'place': 'Off the car',
+        'system': 'Engine',
+      }),
+      _line('top', {
+        'name': 'Gearbox — Toploader Manual 3-spd',
+        'number': 'RAN-BM',
+        'place': 'Off the car',
+        'system': 'Transmission',
+      }),
+      _line('rad', {
+        'name': 'Gearbox — RAD (SR4) Manual 4-spd',
+        'place': 'Fitted',
+        'system': 'Transmission',
+      }),
+      _line('crank', {
+        'name': 'Crankshaft balance',
+        'number': '2MA',
+        'note': 'Believed to require 28-oz external imbalance',
+        'kind': 'fact',
+        'place': 'Off the car',
+        'on': 'v8',
+      }),
+      _line('marks', {
+        'name': 'Engine markings',
+        'number': '24 G / E / 4 74',
+        'unit': 'Engine — Current 2.8L Cologne V6',
+        'kind': 'fact',
+        'place': 'Fitted',
+        'system': 'Engine',
+      }),
+      _line('donor', {
+        'name': 'Gearbox donor identification',
+        'number': 'RAN-BM',
+        'unit': 'Gearbox — Future V8 drivetrain',
+        'kind': 'fact',
+        'place': 'Off the car',
+        'system': 'Transmission',
+      }),
+      _line('trans', {
+        'name': 'Transmission identification',
+        'number': '13-32-066-903',
+        'unit': 'Gearbox — Current 4-speed manual',
+        'kind': 'fact',
+        'place': 'Fitted',
+        'system': 'Transmission',
+      }),
+      _line('orig', {
+        'name': 'Original factory drivetrain',
+        'note': 'Believed to be 2.8L V6 with 4-speed manual',
+        'unit': 'Vehicle identity and history',
+        'kind': 'fact',
+        'place': 'Off the car',
+        'system': 'Driveline',
+      }),
+      _line('paint', {
+        'name': 'Exterior paint',
+        'note': 'Full repaint',
+        'kind': 'fact',
+        'place': 'Fitted',
+      }),
+    ];
+    test('engines and gearboxes are units, their pumps are not', () {
+      expect(unitLines(lines).map((u) => u.id), ['v6', 'v8', 'top', 'rad']);
+    });
+    test('each unit fact names its unit, or asks', () {
+      final u = {
+        for (final x in unitFactSuggestions(_car(), lines))
+          x.fact.id: x.sure?.id ?? '?',
+      };
+      expect(u, {
+        'crank': 'v8', // it sits on the V8
+        'marks': 'v6', // same detail as the V6
+        'donor': 'top', // same number as the Toploader
+        'trans': '?', // an old gearbox name: the owner picks
+      });
+    });
+    test('car-wide facts stay for Car facts for AI', () {
+      expect(factSuggestions(_car(), lines).map((f) => f.line.id), [
+        'orig',
+        'paint',
+      ]);
+    });
+    test('the note gains each fact once', () {
+      final f = lines.firstWhere((l) => l.id == 'crank');
+      expect(
+        noteWithFacts('Rebuilt 2025', [f]),
+        'Rebuilt 2025\nCrankshaft balance: 2MA · Believed to require 28-oz '
+        'external imbalance',
+      );
+      expect(noteWithFacts(noteWithFacts('', [f]), [f]), factText(f));
+    });
+    test('the AI text tells a unit with its note', () {
+      final text = aiBrief(
+        car: _car(),
+        data: BriefData(
+          system: null,
+          build: [
+            ...lines.where((l) => l.id != 'crank'),
+            _line('v8', {
+              'name': 'V8 Engine assembly',
+              'place': 'Off the car',
+              'system': 'Engine',
+              'note': 'Crankshaft balance: 2MA',
+            }),
+          ],
+          items: const [],
+          jobs: const [],
+          wishes: const [],
+          maint: const [],
+          notes: const [],
+        ),
+        parts: const BriefParts(),
+      );
+      expect(
+        text,
+        contains('V8 Engine assembly · notes: Crankshaft balance: 2MA'),
+      );
+      expect(text, isNot(contains('Ford V6 water pump · notes')));
+    });
+  });
+
   group('2. same spare in two lists', () {
     final lines = [
       _line('box', {
@@ -406,5 +546,67 @@ void main() {
     });
     await t.pumpAndSettle();
     expect(find.text('Nothing to tidy on this car.'), findsOneWidget);
+  });
+
+  testWidgets('a unit fact moves into the unit note; photos follow', (t) async {
+    t.view.physicalSize = const Size(1200, 4000);
+    t.view.devicePixelRatio = 2;
+    addTearDown(t.view.reset);
+    late FakeFirebaseFirestore db;
+    late Store st;
+    await t.runAsync(() async {
+      db = FakeFirebaseFirestore();
+      final m = carDoc(db, 'm');
+      await m.set({'name': 'Mustang', 'currency': 'USD', 'ord': 1});
+      final b = m.collection('build');
+      await b.doc('v8').set({
+        'name': 'V8 Engine assembly',
+        'place': 'Off the car',
+        'system': 'Engine',
+        'note': 'Rebuilt',
+        'confidence': 'Confirmed',
+      });
+      await b.doc('crank').set({
+        'name': 'Crankshaft balance',
+        'number': '2MA',
+        'kind': 'fact',
+        'place': 'Off the car',
+        'on': 'v8',
+        'confidence': 'Confirmed',
+      });
+      await m.collection('photos').doc('ph').set({
+        'url': 'https://x/crank.jpg',
+        'tarih': '2026-12-01',
+        'items': ['crank'],
+      });
+      st = Store('u', db: db)
+        ..syncWait = const Duration(milliseconds: 300)
+        ..serverGet = (q) => q.get();
+      st.start();
+      await settleDown();
+    });
+    await t.pumpWidget(
+      StoreScope(
+        store: st,
+        child: const MaterialApp(home: TidyCarPage(carId: 'm')),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(
+      find.text('FACTS ABOUT ONE ENGINE, GEARBOX OR AXLE (1)'),
+      findsOneWidget,
+    );
+    expect(find.text('CAR FACTS FOR AI (1)'), findsNothing);
+    await t.tap(find.text('Move (1)'));
+    await t.runAsync(settleDown);
+    await t.pumpAndSettle();
+    await t.runAsync(() async {
+      final m = carDoc(db, 'm');
+      final v8 = (await m.collection('build').doc('v8').get()).data()!;
+      expect(v8['note'], 'Rebuilt\nCrankshaft balance: 2MA');
+      expect((await m.collection('build').doc('crank').get()).exists, isFalse);
+      final ph = (await m.collection('photos').doc('ph').get()).data()!;
+      expect(ph['items'], ['v8']);
+    });
   });
 }
