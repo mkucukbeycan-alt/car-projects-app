@@ -40,7 +40,7 @@ Future<void> quickPhoto(
   final caption = TextEditingController();
   final partNo = TextEditingController(text: part?.number ?? '');
   final note = TextEditingController();
-  final parts = st.buildOf(car.id);
+  final parts = st.buildAllOf(car.id);
   final go = await showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
@@ -553,7 +553,7 @@ class _PhotosTabState extends State<PhotosTab> {
   Widget build(BuildContext context) {
     final car = widget.car;
     final st = StoreScope.of(context);
-    final parts = {for (final b in st.buildOf(car.id)) b.id: b};
+    final parts = {for (final b in st.buildAllOf(car.id)) b.id: b};
     // Photos on Work done or on a wishlist item count as sorted.
     final inJobs = {
       for (final j in st.jobsOf(car.id)) ...j.photos,

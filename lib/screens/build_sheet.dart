@@ -17,12 +17,14 @@ import '../models.dart';
 import '../net_photo.dart';
 import '../photos.dart';
 import '../store.dart';
+import '../sub_levels.dart';
 import '../systems.dart';
 import '../tidy_parts.dart';
 import 'parts_map.dart';
 import 'tidy_parts_page.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'sub_levels_page.dart' show pickFolder;
 import 'notebook.dart' show PasteRecordPage;
 import 'inventory.dart'
     show ItemTile, askWhen, looseOnCar, pickStockFor, pickStockGroupFor;
@@ -960,6 +962,9 @@ class _BuildItemPageState extends State<BuildItemPage> {
   late final catRef = TextEditingController(text: t?.catRef ?? '');
   late String fittedOn = t?.fittedOn ?? '';
   late String removedOn = t?.removedOn ?? '';
+
+  /// The sub-level picked on this page ('' = none), or null: unchanged.
+  String? folder;
   String? id;
 
   @override
@@ -995,7 +1000,7 @@ class _BuildItemPageState extends State<BuildItemPage> {
     // Read fresh: parts may have been fitted while this page was open.
     'items': _fresh?.items ?? b?.items ?? const <String>[],
     'kind': _fresh?.kind ?? t?.kind ?? '',
-    'on': _fresh?.on ?? t?.on ?? '',
+    'on': folder ?? _fresh?.on ?? t?.on ?? '',
   };
 
   BuildItem? get _fresh =>
@@ -1018,6 +1023,75 @@ class _BuildItemPageState extends State<BuildItemPage> {
       );
     }
     return id = st.saveBuild(widget.car.id, _data, id: id);
+  }
+
+  /// The line this part points at now: picked here, else as stored.
+  String get _onNow => folder ?? _fresh?.on ?? t?.on ?? '';
+
+  /// "Where it sits on the map": the main group, or a sub-level of it
+  /// (owner 2026-12-18). A part fitted on a real part (a lens on a
+  /// taillight housing) sits where that part is; it is moved from the
+  /// part's page.
+  Widget _whereOnMap(BuildContext context, Store st, String sys) {
+    final groups = st.subLevelsOf(widget.car.id);
+    final on = _onNow;
+    final f = groups.where((g) => g.id == on).firstOrNull;
+    final host = f == null && on.isNotEmpty
+        ? st.buildOf(widget.car.id).where((x) => x.id == on).firstOrNull
+        : null;
+    if (host != null) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Text(
+          'Fitted on ${host.name}: it sits where that part is on the map.',
+          style: const TextStyle(color: PL.muted),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: InkWell(
+        key: const Key('where-on-map'),
+        onTap: () async {
+          final r = await pickFolder(
+            context,
+            widget.car,
+            sys,
+            current: f?.id ?? '',
+          );
+          if (r == null || !mounted) return;
+          setState(() {
+            folder = r;
+            final g = st
+                .subLevelsOf(widget.car.id)
+                .where((x) => x.id == r)
+                .firstOrNull;
+            if (g != null) system = g.system;
+          });
+        },
+        child: InputDecorator(
+          decoration: const InputDecoration(
+            labelText: 'Where it sits on the map',
+            suffixIcon: Icon(Icons.arrow_drop_down),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                f == null ? systemIcons[sys] : Icons.folder_outlined,
+                size: 20,
+                color: f == null ? PL.muted : PL.yellow,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  f == null ? '$sys (no sub-level)' : folderLabel(f, groups),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -1139,12 +1213,25 @@ class _BuildItemPageState extends State<BuildItemPage> {
           tf(name, 'Part', autofocus: t == null),
           const Text('System'),
           const SizedBox(height: 6),
-          ChoiceRow(systems, sys, (v) => setState(() => system = v)),
+          ChoiceRow(
+            systems,
+            sys,
+            (v) => setState(() {
+              system = v;
+              // A sub-level belongs to one main group.
+              final f = st
+                  .subLevelsOf(car.id)
+                  .where((g) => g.id == _onNow)
+                  .firstOrNull;
+              if (f != null && f.system != v) folder = '';
+            }),
+          ),
           AlsoInSystems(
             main: sys,
             also: also,
             onChanged: () => setState(() {}),
           ),
+          _whereOnMap(context, st, sys),
           tf(
             unit,
             'Detail (optional)',
@@ -1910,7 +1997,7 @@ class _PhotoPageState extends State<PhotoPage> {
     // The picture as it is now: cropped or turned since this page opened.
     final now =
         st.photosOf(widget.car.id).where((x) => x.id == p.id).firstOrNull ?? p;
-    final build = st.buildOf(widget.car.id);
+    final build = st.buildAllOf(widget.car.id);
     final taken = takenSet ?? now.taken;
     return Scaffold(
       appBar: AppBar(

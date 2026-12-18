@@ -982,7 +982,8 @@ class BuildItem {
   final String catRef; // catalogue reference: page, diagram, PET number
   final List<String> items; // physical items fitted here (ADR-1)
   /// 'fact' for a record about the car that is not a part (an engine
-  /// number, a colour it once had), else '' (owner 2026-12-15).
+  /// number, a colour it once had), 'group' for a sub-level of the parts
+  /// map (a folder such as "Lighting", owner 2026-12-18), else ''.
   final String kind;
 
   /// The line this part is fitted on (the V6 engine for its timing
@@ -999,6 +1000,11 @@ class BuildItem {
   /// A fact about the car or about the line it is [on], not a part.
   bool get isFact => kind == 'fact';
 
+  /// A sub-level of the parts map (owner 2026-12-18: "Lighting",
+  /// "Cooling system"): a folder that holds parts, not a part. It has no
+  /// status; its other fields are kept, so it can be a part again.
+  bool get isGroup => kind == 'group';
+
   /// The subcomponent guessed from the detail and name, e.g. "Ignition".
   String get subcomponent => subcomponentOf(system, '$unit $name');
 
@@ -1008,10 +1014,10 @@ class BuildItem {
   /// Known to be absent: the car does not have it (e.g. an option it
   /// never had). A record of a fact, not a physical part: it is never
   /// counted as installed, spare or inventory.
-  bool get isAbsent => place == 'Not fitted';
+  bool get isAbsent => !isGroup && place == 'Not fitted';
 
   /// A physical part (fitted, off the car, ordered or planned).
-  bool get isPart => !isAbsent && !isFact;
+  bool get isPart => !isAbsent && !isFact && !isGroup;
 
   /// Installed, Removed, Spare, Ordered or Planned.
   String get installStatus => switch (place) {
@@ -1047,7 +1053,11 @@ class BuildItem {
            ? systemName(_s(m['system']), _words(m))
            : systemOf(_s(m['unit']), _s(m['name'])),
        also = alsoSystems(m['also'], '', _words(m)),
-       kind = _s(m['kind']) == 'fact' ? 'fact' : '',
+       kind = switch (_s(m['kind'])) {
+         'fact' => 'fact',
+         'group' => 'group',
+         _ => '',
+       },
        on = _s(m['on']),
        oldSystem = namesDrivetrain(m),
        brand = _s(m['brand']),
