@@ -8,6 +8,7 @@ import '../format.dart';
 import '../models.dart';
 import '../net_photo.dart';
 import '../store.dart';
+import '../sub_levels.dart';
 import '../systems.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -68,12 +69,17 @@ class PartRecordPage extends StatelessWidget {
     final refs = referencesOf(st, car.id, partId: b.id);
     final lines = st.buildOf(car.id);
     final unit = lines.where((x) => x.id == b.on).firstOrNull;
+    final groups = st.subLevelsOf(car.id);
+    // The sub-level it is filed in: its own, or its unit's.
+    final folder =
+        folderOf(b, groups) ?? (unit == null ? null : folderOf(unit, groups));
     final onIt = linesOn(b.id, lines);
     final pieces = onIt.where((x) => !x.isFact).toList();
     final idFacts = onIt.where((x) => x.isFact).toList();
     final facts = <(String, String)>[
       if (b.isFact) ('Kind', 'A fact, not a part'),
       if (unit != null) (b.isFact ? 'About' : 'Fitted on', unit.name),
+      if (folder != null) ('Sits in', folderLabel(folder, groups)),
       (
         'System',
         [b.system, if (b.subcomponent.isNotEmpty) b.subcomponent].join(' / '),
@@ -216,7 +222,10 @@ class PartRecordPage extends StatelessWidget {
           PopupMenuButton<String>(
             onSelected: (v) async {
               if (v == 'on') await pickUnitFor(context, st, car, b);
-              if (v == 'off-unit') st.setBuildOn(car.id, b, '');
+              // Off its unit, it stays in the sub-level the unit is in.
+              if (v == 'off-unit') {
+                st.setBuildOn(car.id, b, folder?.id ?? '');
+              }
               if (v == 'fact') st.setBuildFact(car.id, b, !b.isFact);
               if (v == 'merge' && context.mounted) {
                 await pickMergeInto(context, st, car, b);

@@ -1031,6 +1031,10 @@ void main() {
         300,
         scrollable: find.byType(Scrollable).first,
       );
+      // The part editor is longer since "Where it sits on the map"
+      // (v0.50.0): bring the button fully on screen.
+      await t.drag(find.byType(Scrollable).first, const Offset(0, -200));
+      await t.pumpAndSettle();
       await t.tap(link);
       await t.pumpAndSettle();
       await t.tap(find.textContaining('× 3'));

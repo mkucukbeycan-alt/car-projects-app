@@ -50,6 +50,7 @@ import 'job_parts.dart';
 import 'part_history.dart';
 import 'assembly.dart';
 import 'location.dart' show locOfPosition;
+import 'sub_levels.dart';
 import 'tidy_parts.dart';
 import 'integrity.dart'
     show
@@ -465,7 +466,24 @@ class Store extends ChangeNotifier {
   Map<String, List<Job>> get jobsByCar => {
     for (final c in cars) c.id: jobsOf(c.id),
   };
-  List<BuildItem> buildOf(String car) => build[car] ?? const [];
+
+  /// The car's build sheet: parts, facts and "Not fitted" lines. Sub-levels
+  /// (folders of the parts map) are left out, so nothing that counts,
+  /// reports or checks parts sees them; a part in a folder reads as a
+  /// part on the car itself.
+  List<BuildItem> buildOf(String car) => [
+    for (final b in build[car] ?? const <BuildItem>[])
+      if (!b.isGroup) b,
+  ];
+
+  /// Every line of the build sheet, sub-levels too.
+  List<BuildItem> buildAllOf(String car) => build[car] ?? const [];
+
+  /// The sub-levels (folders) of the car's parts map.
+  List<BuildItem> subLevelsOf(String car) => [
+    for (final b in build[car] ?? const <BuildItem>[])
+      if (b.isGroup) b,
+  ];
   List<CarPhoto> photosOf(String car) => photos[car] ?? const [];
   List<NoteEntry> notesOf(String car) => notes[car] ?? const [];
   List<WishItem> wishOf(String car) => wish[car] ?? const [];
@@ -794,9 +812,13 @@ class Store extends ChangeNotifier {
   /// takes the unit's place. Logged.
   void setBuildOn(String car, BuildItem b, String unitId) {
     final u = _buildItem(car, unitId);
+    // Into a sub-level: filed there, under its main group; no place to
+    // take (a folder has no status).
+    final g = u == null ? _subLevel(car, unitId) : null;
     final m = <String, dynamic>{
       'on': unitId,
       if (u != null) ...?carriedWith(b, {'place': u.place, 'fate': u.fate}),
+      if (g != null) 'system': g.system,
     };
     _commit([
       (x) => x.set(buildRef(car).doc(b.id), m, SetOptions(merge: true)),
@@ -806,9 +828,136 @@ class Store extends ChangeNotifier {
       car,
       u != null
           ? '${b.name} is now on ${u.name}'
+          : g != null
+          ? '${b.name} is now in ${g.name}'
           : '${b.name} is no longer on ${from?.name ?? 'another part'}',
       group: b.unit,
     );
+  }
+
+  BuildItem? _subLevel(String car, String id) {
+    if (id.isEmpty) return null;
+    for (final g in subLevelsOf(car)) {
+      if (g.id == id) return g;
+    }
+    return null;
+  }
+
+  /// Adds a sub-level (a folder of the parts map, owner 2026-12-18) under
+  /// main group [system], inside sub-level [inside] ('' = straight under
+  /// the main group). Logged. Returns its id.
+  String addSubLevel(
+    String car,
+    String name,
+    String system, {
+    String inside = '',
+    String note = '',
+  }) {
+    final ord = buildAllOf(car).fold<num>(0, (m, b) => b.ord > m ? b.ord : m);
+    final id = saveDoc(buildRef(car), {
+      'kind': 'group',
+      'name': name.trim(),
+      'system': system,
+      'on': inside,
+      'note': note.trim(),
+      'place': 'Fitted',
+      'ord': ord + 1,
+    });
+    final where = _subLevel(car, inside)?.name ?? system;
+    logChange(car, 'New sub-level ${name.trim()} in $where', group: 'Parts');
+    return id;
+  }
+
+  /// Renames sub-level [g] and sets its note. Logged when the name changes.
+  void editSubLevel(String car, BuildItem g, String name, String note) {
+    _commit([
+      (x) => x.set(buildRef(car).doc(g.id), {
+        'name': name.trim(),
+        'note': note.trim(),
+      }, SetOptions(merge: true)),
+    ], what: 'Saving ${g.name}');
+    if (name.trim() != g.name) {
+      logChange(car, 'Sub-level ${g.name} renamed ${name.trim()}');
+    }
+  }
+
+  /// Moves sub-level [g] under main group [system], inside sub-level
+  /// [inside] ('' = straight under it). When the main group changes,
+  /// the sub-levels and parts filed in it go with it (parts on an engine
+  /// in it keep their own group). Logged.
+  void moveSubLevel(String car, BuildItem g, String system, String inside) {
+    final groups = subLevelsOf(car);
+    final tree = folderTree(g.id, groups);
+    final regroup = system != g.system;
+    _commit([
+      (x) => x.set(buildRef(car).doc(g.id), {
+        'system': system,
+        'on': inside,
+      }, SetOptions(merge: true)),
+      if (regroup)
+        for (final b in buildAllOf(car))
+          if (b.id != g.id && tree.contains(b.on) && b.system != system)
+            (x) => x.set(buildRef(car).doc(b.id), {
+              'system': system,
+            }, SetOptions(merge: true)),
+    ], what: 'Moving ${g.name}');
+    final to = _subLevel(car, inside);
+    logChange(
+      car,
+      'Sub-level ${g.name} moved to '
+      '${to == null ? system : folderLabel(to, groups)}',
+    );
+  }
+
+  /// Deletes sub-level [g]. What was in it (parts and sub-levels) moves up
+  /// to where [g] was; no part is deleted. Logged.
+  Future<SyncState> deleteSubLevel(String car, BuildItem g) async {
+    final s = await _commit([
+      for (final b in buildAllOf(car))
+        if (b.on == g.id && b.id != g.id)
+          (x) => x.set(buildRef(car).doc(b.id), {
+            'on': g.on,
+          }, SetOptions(merge: true)),
+      (x) => x.delete(buildRef(car).doc(g.id)),
+    ], what: 'Deleting ${g.name}');
+    if (s != SyncState.failed) {
+      logChange(
+        car,
+        'Sub-level ${g.name} deleted; what was in it moved up',
+        group: 'Parts',
+      );
+    }
+    return s;
+  }
+
+  /// Makes lines sub-levels ([group] true) or parts again, in one batch.
+  /// Only the kind changes: a line made a part again gets back the status
+  /// and details it had. Logged.
+  Future<SyncState> setSubLevel(
+    String car,
+    List<BuildItem> lines, {
+    required bool group,
+  }) async {
+    if (lines.isEmpty) return SyncState.confirmed;
+    final s = await _commit([
+      for (final b in lines)
+        (x) => x.set(buildRef(car).doc(b.id), {
+          'kind': group ? 'group' : '',
+        }, SetOptions(merge: true)),
+    ], what: group ? 'Making sub-levels' : 'Making parts');
+    if (s != SyncState.failed) {
+      final names = lines.map((b) => b.name).take(6).join(', ');
+      final more = lines.length > 6 ? '…' : '';
+      logChange(
+        car,
+        group
+            ? 'Made sub-levels of the parts map: $names$more'
+            : '${lines.length == 1 ? '$names is' : '$names$more are'} '
+                  'a part again, not a sub-level',
+        group: 'Parts',
+      );
+    }
+    return s;
   }
 
   /// Makes line [b] a fact (not a part) or a part again. Logged.
@@ -964,13 +1113,15 @@ class Store extends ChangeNotifier {
   }
 
   void deleteBuild(String car, BuildItem b) {
-    // What sat on it stays, straight on the car.
+    // What sat on it stays, straight on the car (in the sub-level the
+    // deleted line was in, if any).
     final on = linesOn(b.id, buildOf(car));
+    final folder = _subLevel(car, b.on)?.id ?? '';
     if (on.isNotEmpty) {
       _commit([
         for (final x in on)
           (w) => w.set(buildRef(car).doc(x.id), {
-            'on': '',
+            'on': folder,
           }, SetOptions(merge: true)),
       ], what: 'Deleting ${b.name}');
     }
@@ -1621,7 +1772,7 @@ class Store extends ChangeNotifier {
       for (final x in budgetOf(id)) budgetRef(id).doc(x.id),
       for (final x in maintOf(id)) maintRef(id).doc(x.id),
       for (final x in jobsOf(id)) jobsRef(id).doc(x.id),
-      for (final x in buildOf(id)) buildRef(id).doc(x.id),
+      for (final x in buildAllOf(id)) buildRef(id).doc(x.id),
       for (final x in photosOf(id)) photosRef(id).doc(x.id),
       for (final x in notesOf(id)) notesRef(id).doc(x.id),
       for (final x in wishOf(id)) wishRef(id).doc(x.id),

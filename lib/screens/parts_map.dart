@@ -7,12 +7,14 @@ import 'package:material_ui/material_ui.dart';
 import '../bay_picture.dart';
 import '../models.dart';
 import '../store.dart';
+import '../sub_levels.dart';
 import '../systems.dart';
 import '../theme.dart';
 import '../tidy_parts.dart';
 import '../widgets.dart';
 import 'build_sheet.dart' show BuildItemPage;
 import 'part_record.dart';
+import 'sub_levels_page.dart';
 import 'tidy_parts_page.dart';
 
 /// Where each group sits on the side view (car facing left), as a
@@ -67,12 +69,20 @@ class _PartsMapPageState extends State<PartsMapPage> {
   /// (owner 2026-12-15: group the V8's parts, open to view).
   final openUnits = <String>{};
 
+  /// Sub-levels whose contents are shown; closed by default.
+  final openFolders = <String>{};
+
   @override
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final car = widget.car;
     final lines = st.buildOf(car.id);
-    final groups = {for (final g in groupForMap(lines)) g.system: g};
+    final folders = st.subLevelsOf(car.id);
+    final folderIds = {for (final g in folders) g.id};
+    final groups = {
+      for (final g in groupForMap(lines, inFolders: folderIds)) g.system: g,
+    };
+    final toFold = folderSuggestionCount(st, car);
     final facts = carFacts(lines);
     final offFit = stateMismatches(lines, st.items);
     final checks =
@@ -84,10 +94,25 @@ class _PartsMapPageState extends State<PartsMapPage> {
       for (final d in doubleCounts(lines))
         for (final b in d.lines) b.id,
     };
-    int count(String s) => groups[s]?.count(lines) ?? 0;
+    int count(String s) =>
+        (groups[s]?.count(lines) ?? 0) +
+        [
+          for (final f in topFolders(s, folders))
+            ...partsInFolder(f.id, lines, folders),
+        ].length;
     final spots = systemSpotsFor(car);
     return Scaffold(
-      appBar: AppBar(title: Text('Parts map · ${car.title}')),
+      appBar: AppBar(
+        title: Text('Parts map · ${car.title}'),
+        actions: [
+          IconButton(
+            key: const Key('sub-levels-page'),
+            tooltip: 'Turn lines into sub-levels',
+            icon: const Icon(Icons.create_new_folder_outlined),
+            onPressed: () => openPage(context, SubLevelsPage(car: car)),
+          ),
+        ],
+      ),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 900),
@@ -144,8 +169,36 @@ class _PartsMapPageState extends State<PartsMapPage> {
                     onTap: () => openPage(context, TidyPartsPage(car: car)),
                   ),
                 ),
+              if (toFold > 0)
+                Card(
+                  margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                  child: ListTile(
+                    key: const Key('folders-to-check'),
+                    leading: const Icon(
+                      Icons.create_new_folder_outlined,
+                      color: PL.yellow,
+                    ),
+                    title: Text(
+                      '$toFold line${toFold == 1 ? '' : 's'} look like '
+                      'folders',
+                    ),
+                    subtitle: const Text(
+                      'Blank parts used as sub-levels. Tick which become '
+                      'sub-levels (no status, not counted as a part)',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => openPage(context, SubLevelsPage(car: car)),
+                  ),
+                ),
               for (final s in systems)
                 _SystemCard(
+                  folders: folders,
+                  openFolders: openFolders,
+                  onFolder: (id) => setState(
+                    () => openFolders.contains(id)
+                        ? openFolders.remove(id)
+                        : openFolders.add(id),
+                  ),
                   car: car,
                   system: s,
                   group: groups[s],
@@ -264,6 +317,9 @@ class _Spot extends StatelessWidget {
 }
 
 class _SystemCard extends StatelessWidget {
+  final List<BuildItem> folders;
+  final Set<String> openFolders;
+  final ValueChanged<String> onFolder;
   final Car car;
   final String system;
   final SystemGroup? group;
@@ -276,6 +332,9 @@ class _SystemCard extends StatelessWidget {
   final Set<String> openUnits;
   final ValueChanged<String> onUnit;
   const _SystemCard({
+    required this.folders,
+    required this.openFolders,
+    required this.onFolder,
     required this.openUnits,
     required this.onUnit,
     required this.car,
@@ -289,9 +348,142 @@ class _SystemCard extends StatelessWidget {
     required this.onTap,
   });
 
+  /// An engine, gearbox or axle with, when opened, what sits on it.
+  List<Widget> _unit(BuildContext context, BuildItem u, int depth) => [
+    _line(
+      context,
+      car,
+      u,
+      depth,
+      doubled.contains(u.id),
+      offFit: mismatched.contains(u.id),
+      unit: true,
+      onIt: allLinesOn(u.id, lines).length,
+      expanded: openUnits.contains(u.id),
+      onToggle: () => onUnit(u.id),
+    ),
+    if (openUnits.contains(u.id)) ...[
+      for (final (x, d) in treeLinesOn(u.id, lines))
+        _line(
+          context,
+          car,
+          x,
+          depth + d,
+          doubled.contains(x.id),
+          offFit: mismatched.contains(x.id),
+        ),
+      Padding(
+        padding: EdgeInsets.only(left: 52.0 + depth * 24),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            key: ValueKey('add-on-${u.id}'),
+            icon: const Icon(Icons.add, size: 18),
+            label: Text('Add a part on ${u.name}'),
+            onPressed: () => openPage(
+              context,
+              BuildItemPage(
+                car: car,
+                preset: {
+                  'system': unitSystem(u),
+                  'unit': u.unit,
+                  'on': u.id,
+                  'place': u.place,
+                  'fate': u.fate,
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    ],
+  ];
+
+  /// A sub-level (owner 2026-12-18): a gold folder with no status, only
+  /// what is in it; opened, its sub-levels, units and parts, indented.
+  List<Widget> _folder(BuildContext context, BuildItem f, int depth) {
+    final c = contentsOf(f.id, lines, folders);
+    final parts = partsInFolder(f.id, lines, folders);
+    final isOpen = openFolders.contains(f.id);
+    return [
+      Padding(
+        padding: EdgeInsets.fromLTRB(8.0 + depth * 24, 2, 8, 2),
+        child: Material(
+          color: PL.surface2,
+          borderRadius: BorderRadius.circular(10),
+          clipBehavior: Clip.antiAlias,
+          child: ListTile(
+            key: ValueKey('folder-row-${f.id}'),
+            dense: true,
+            contentPadding: const EdgeInsets.only(left: 10, right: 0),
+            onTap: () => onFolder(f.id),
+            leading: Icon(
+              isOpen ? Icons.folder_open_outlined : Icons.folder_outlined,
+              color: PL.yellow,
+            ),
+            title: Text(
+              f.name,
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                color: Color(0xFFF1E3A8),
+              ),
+            ),
+            subtitle: Text(
+              folderSummary(parts),
+              style: const TextStyle(color: PL.muted),
+            ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(isOpen ? Icons.expand_less : Icons.expand_more),
+                IconButton(
+                  key: ValueKey('folder-menu-${f.id}'),
+                  tooltip: 'Sub-level menu',
+                  icon: const Icon(Icons.more_vert),
+                  onPressed: () => subLevelMenu(context, car, f),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      if (isOpen) ...[
+        for (final x in c.folders) ..._folder(context, x, depth + 1),
+        for (final u in c.units) ..._unit(context, u, depth + 1),
+        for (final b in c.loose)
+          _line(
+            context,
+            car,
+            b,
+            depth + 1,
+            doubled.contains(b.id),
+            offFit: mismatched.contains(b.id),
+            inFolder: true,
+          ),
+        if (c.folders.isEmpty && c.units.isEmpty && c.loose.isEmpty)
+          Padding(
+            padding: EdgeInsets.fromLTRB(56.0 + depth * 24, 4, 16, 8),
+            child: TextButton.icon(
+              key: ValueKey('add-in-${f.id}'),
+              icon: const Icon(Icons.add, size: 18),
+              label: Text('Empty. Add a part to ${f.name}'),
+              onPressed: () => openPage(
+                context,
+                BuildItemPage(
+                  car: car,
+                  preset: {'system': f.system, 'on': f.id},
+                ),
+              ),
+            ),
+          ),
+      ],
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final g = group;
+    final top = topFolders(system, folders);
     return Card(
       margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
       clipBehavior: Clip.antiAlias,
@@ -323,7 +515,7 @@ class _SystemCard extends StatelessWidget {
               ],
             ),
           ),
-          if (open && g == null)
+          if (open && g == null && top.isEmpty)
             const Padding(
               padding: EdgeInsets.fromLTRB(16, 0, 16, 14),
               child: Text(
@@ -331,76 +523,31 @@ class _SystemCard extends StatelessWidget {
                 style: TextStyle(color: PL.muted),
               ),
             ),
-          if (open && g != null) ...[
-            for (final u in g.units) ...[
-              _line(
-                context,
-                car,
-                u,
-                0,
-                doubled.contains(u.id),
-                offFit: mismatched.contains(u.id),
-                unit: true,
-                onIt: allLinesOn(u.id, lines).length,
-                expanded: openUnits.contains(u.id),
-                onToggle: () => onUnit(u.id),
-              ),
-              if (openUnits.contains(u.id)) ...[
-                for (final (x, depth) in treeLinesOn(u.id, lines))
-                  _line(
-                    context,
-                    car,
-                    x,
-                    depth,
-                    doubled.contains(x.id),
-                    offFit: mismatched.contains(x.id),
-                  ),
-                Padding(
-                  padding: const EdgeInsets.only(left: 52),
+          if (open) ...[
+            for (final f in top) ..._folder(context, f, 0),
+            if (g != null) ...[
+              for (final u in g.units) ..._unit(context, u, 0),
+              if ((g.units.isNotEmpty || top.isNotEmpty) && g.loose.isNotEmpty)
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 10, 16, 0),
                   child: Align(
                     alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      key: ValueKey('add-on-${u.id}'),
-                      icon: const Icon(Icons.add, size: 18),
-                      label: Text('Add a part on ${u.name}'),
-                      onPressed: () => openPage(
-                        context,
-                        BuildItemPage(
-                          car: car,
-                          preset: {
-                            'system': unitSystem(u),
-                            'unit': u.unit,
-                            'on': u.id,
-                            'place': u.place,
-                            'fate': u.fate,
-                          },
-                        ),
-                      ),
+                    child: Text(
+                      'On the car itself',
+                      style: TextStyle(color: PL.muted, fontSize: 13),
                     ),
                   ),
                 ),
-              ],
-            ],
-            if (g.units.isNotEmpty && g.loose.isNotEmpty)
-              const Padding(
-                padding: EdgeInsets.fromLTRB(16, 10, 16, 0),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'On the car itself',
-                    style: TextStyle(color: PL.muted, fontSize: 13),
-                  ),
+              for (final b in g.loose)
+                _line(
+                  context,
+                  car,
+                  b,
+                  0,
+                  doubled.contains(b.id),
+                  offFit: mismatched.contains(b.id),
                 ),
-              ),
-            for (final b in g.loose)
-              _line(
-                context,
-                car,
-                b,
-                0,
-                doubled.contains(b.id),
-                offFit: mismatched.contains(b.id),
-              ),
+            ],
           ],
           // Lines marked "Not fitted" (the car does not have it) are not
           // parts on the map, but must be reachable to fix or delete
@@ -437,14 +584,28 @@ class _SystemCard extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  key: ValueKey('add-to-$system'),
-                  icon: const Icon(Icons.add, size: 18),
-                  label: Text('Add a part to $system'),
-                  onPressed: () => openPage(
-                    context,
-                    BuildItemPage(car: car, preset: {'system': system}),
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextButton.icon(
+                      key: ValueKey('add-to-$system'),
+                      icon: const Icon(Icons.add, size: 18),
+                      label: Text('Add a part to $system'),
+                      onPressed: () => openPage(
+                        context,
+                        BuildItemPage(car: car, preset: {'system': system}),
+                      ),
+                    ),
+                    TextButton.icon(
+                      key: ValueKey('add-folder-to-$system'),
+                      icon: const Icon(
+                        Icons.create_new_folder_outlined,
+                        size: 18,
+                      ),
+                      label: Text('Add a sub-level to $system'),
+                      onPressed: () => addSubLevelFlow(context, car, system),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -466,6 +627,7 @@ Widget _line(
   int onIt = 0,
   bool expanded = false,
   VoidCallback? onToggle,
+  bool inFolder = false,
 }) {
   final st = StoreScope.of(context);
   final physical = b.items.where((id) => st.item(id) != null).length;
@@ -485,7 +647,7 @@ Widget _line(
           ? Icons.info_outline
           : unit
           ? systemIcons[unitSystem(b)] ?? Icons.settings
-          : depth > 0
+          : depth > 0 && !inFolder
           ? Icons.subdirectory_arrow_right
           : systemIcons[b.system] ?? Icons.build_outlined,
       size: unit ? 22 : 18,

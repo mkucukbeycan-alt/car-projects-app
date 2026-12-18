@@ -10,17 +10,20 @@ import '../theme.dart';
 import '../tidy_car.dart';
 import '../widgets.dart';
 import 'readiness_view.dart' show claimsOf;
+import 'sub_levels_page.dart';
 import 'wish_done.dart';
 import 'wish_review.dart' show reviewPair;
 
 /// The number of suggestions for [car], for the card on its Home.
-int tidyCountOf(Store st, Car car) => tidyCount(
-  car: car,
-  lines: st.buildOf(car.id),
-  items: st.items,
-  wishes: st.wishOf(car.id),
-  claims: claimsOf(st),
-);
+int tidyCountOf(Store st, Car car) =>
+    tidyCount(
+      car: car,
+      lines: st.buildOf(car.id),
+      items: st.items,
+      wishes: st.wishOf(car.id),
+      claims: claimsOf(st),
+    ) +
+    folderSuggestionCount(st, car);
 
 class TidyCarPage extends StatefulWidget {
   final String carId;
@@ -98,7 +101,9 @@ class _TidyCarPageState extends State<TidyCarPage> {
     final needs = needSuggestions(car, wishes, st.items, claimsOf(st));
     final doubles = wishDoubles(wishes);
     final done = doneNotRecorded(car, wishes);
+    final folders = folderSuggestionCount(st, car);
     final none =
+        folders == 0 &&
         facts.isEmpty &&
         spares.isEmpty &&
         needs.isEmpty &&
@@ -134,6 +139,29 @@ class _TidyCarPageState extends State<TidyCarPage> {
               child: Text(
                 'Nothing to tidy on this car.',
                 style: TextStyle(color: PL.muted),
+              ),
+            ),
+
+          // Lines used as folders on the parts map (owner 2026-12-18).
+          if (folders > 0)
+            Card(
+              margin: const EdgeInsets.symmetric(vertical: 8),
+              child: ListTile(
+                key: const Key('tidy-sub-levels'),
+                leading: const Icon(
+                  Icons.create_new_folder_outlined,
+                  color: PL.yellow,
+                ),
+                title: Text(
+                  '$folders line${folders == 1 ? '' : 's'} on the parts map '
+                  'look like folders',
+                ),
+                subtitle: const Text(
+                  'Tick which become sub-levels: no status, not counted as '
+                  'a part',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => openPage(context, SubLevelsPage(car: car)),
               ),
             ),
 

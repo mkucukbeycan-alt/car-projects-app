@@ -283,7 +283,7 @@ List<(BuildItem, int)> treeLinesOn(String unitId, Iterable<BuildItem> all) {
 /// where the unit is, it is too (the timing cover comes off with the V6).
 /// Facts on it only follow nothing: they describe it wherever it is.
 Map<String, dynamic>? carriedWith(BuildItem piece, Map<String, dynamic> data) {
-  if (piece.isFact) return null;
+  if (piece.isFact || piece.isGroup) return null;
   final place = '${data['place'] ?? ''}';
   final fate = '${data['fate'] ?? ''}';
   if (place.isEmpty || (piece.place == place && piece.fate == fate)) {
@@ -487,11 +487,19 @@ class SystemGroup {
           .length;
 }
 
-List<SystemGroup> groupForMap(List<BuildItem> lines) {
+/// Lines filed in a sub-level ([inFolders], lib/sub_levels.dart) are left
+/// out: the map shows them in their folder.
+List<SystemGroup> groupForMap(
+  List<BuildItem> lines, {
+  Set<String> inFolders = const {},
+}) {
   final ids = {for (final b in lines) b.id};
   final top = [
     for (final b in lines)
-      if (b.isPart && (b.on.isEmpty || !ids.contains(b.on))) b,
+      if (b.isPart &&
+          !inFolders.contains(b.on) &&
+          (b.on.isEmpty || !ids.contains(b.on)))
+        b,
   ];
   return [
     for (final s in systems)
