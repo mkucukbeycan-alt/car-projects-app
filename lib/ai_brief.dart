@@ -12,7 +12,7 @@
 import 'format.dart' show fmtD;
 import 'models.dart';
 import 'systems.dart';
-import 'tidy_car.dart' show factText, normNo;
+import 'tidy_car.dart' show factText, normNo, unitLines;
 
 /// The AIs offered on the Ask page, with the page each one opens.
 const aiChats = <String, String>{
@@ -108,7 +108,9 @@ bool _textIn(String? system, Iterable<String> texts) =>
     system == null ||
     texts.any((t) => t.trim().isNotEmpty && systemOf('', t) == system);
 
-String _part(BuildItem b) => _join([
+/// One part line of the text. A unit's note (an engine's markings,
+/// balance, donor: facts moved there by Tidy up) is told with it.
+String _part(BuildItem b, [Set<String> units = const {}]) => _join([
   b.unit.isEmpty || b.unit == b.name ? b.name : '${b.unit}: ${b.name}',
   if (b.number.isNotEmpty) 'no. ${b.number}',
   b.brand,
@@ -116,6 +118,8 @@ String _part(BuildItem b) => _join([
   ...b.tags,
   b.position,
   if (b.confidence != 'Confirmed') 'not sure',
+  if (units.contains(b.id) && b.note.trim().isNotEmpty)
+    'notes: ${b.note.trim().replaceAll(RegExp(r'\s*\n\s*'), '; ')}',
 ]);
 
 /// How many records of each kind a text would hold, for the ticks.
@@ -266,11 +270,17 @@ String aiBrief({
     b.writeln(focus.trim());
   }
 
+  final units = {
+    for (final p in [...data.fitted, ...data.off, ...data.coming])
+      if (p.on.isNotEmpty) p.on,
+    for (final p in [...data.fitted, ...data.off, ...data.coming])
+      if (unitLines([p]).isNotEmpty) p.id,
+  };
   if (parts.parts) {
     head('${about.toUpperCase()}: ON THE CAR NOW (${data.fitted.length})');
     if (data.fitted.isEmpty) b.writeln('(none recorded)');
     for (final p in data.fitted) {
-      line(_part(p));
+      line(_part(p, units));
     }
     // Facts already copied into the car's facts card (Tidy up, owner
     // 2026-12-18) are not told twice.
@@ -298,7 +308,7 @@ String aiBrief({
     head('${about.toUpperCase()}: SPARES AND PARTS IN HAND ($n)');
     if (n == 0) b.writeln('(none recorded)');
     for (final p in data.off) {
-      line(_join([_part(p), 'off the car', p.fate]));
+      line(_join([_part(p, units), 'off the car', p.fate]));
     }
     for (final i in data.spares) {
       line(
@@ -314,7 +324,7 @@ String aiBrief({
       );
     }
     for (final p in data.coming) {
-      line(_join([_part(p), p.place.toLowerCase()]));
+      line(_join([_part(p, units), p.place.toLowerCase()]));
     }
     if (data.workshop.isNotEmpty || data.shelf.isNotEmpty) {
       head(

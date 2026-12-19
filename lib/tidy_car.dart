@@ -131,13 +131,15 @@ String factText(BuildItem b) {
   return rest.isEmpty ? b.name.trim() : '${b.name.trim()}: $rest';
 }
 
-/// Fact lines of [lines] not yet in [car]'s facts card.
+/// Fact lines of [lines] about the whole car, not yet in [car]'s facts
+/// card. Facts about one engine, gearbox or axle are [unitFactSuggestions].
 List<FactLine> factSuggestions(Car car, List<BuildItem> lines) {
   final have = normNo(car.aiFacts);
   final dismissed = dismissedOf(car);
+  final units = unitLines(lines);
   return [
     for (final b in lines)
-      if (b.isFact)
+      if (b.isFact && unitChoices(b, units).isEmpty)
         if (FactLine(b, factText(b)) case final f
             when !dismissed.contains(f.key) &&
                 (have.isEmpty || !have.contains(normNo(f.text))))
@@ -150,6 +152,124 @@ String withFacts(String aiFacts, Iterable<String> add) => [
   if (aiFacts.trim().isNotEmpty) aiFacts.trim(),
   for (final a in add) '- $a',
 ].join('\n');
+
+// Owner 2026-12-18 ("Split car facts from unit facts"): a fact about one
+// engine, gearbox or axle ("Crankshaft balance: 2MA" is the V8's) does not
+// go on the car's facts card, where an AI reads it as true for the whole
+// car. It moves into the note of that unit, and the AI text tells a unit's
+// note with the unit.
+
+final _unitWords = RegExp(
+  r'engine|gearbox|transmission|toploader|\bc4\b|axle|differential',
+);
+final _unitName = RegExp(
+  r'^(gearbox|transmission|engine|differential)\b|engine assembly|'
+  r'\baxle assembly|rear axle|front axle|differential$',
+);
+final _notUnit = RegExp(
+  r'mount|shifter|starter|servo|flexplate|bellhousing|casing|harness|'
+  r'\bbay\b|motor|wiring|tag|cover|pump',
+);
+final _carWide = RegExp(
+  r'identity|history|vehicle|registration|\bvin\b|drivetrain',
+);
+
+/// Engines, gearboxes and axles: by their name, or a line with parts on
+/// it whose name says so.
+List<BuildItem> unitLines(List<BuildItem> lines) {
+  final hasParts = {
+    for (final b in lines)
+      if (b.on.isNotEmpty && !b.isFact) b.on,
+  };
+  return [
+    for (final b in lines)
+      if (b.isPart && !_notUnit.hasMatch(b.name.toLowerCase()))
+        if (_unitName.hasMatch(b.name.toLowerCase()) ||
+            (hasParts.contains(b.id) &&
+                _unitWords.hasMatch(b.name.toLowerCase())))
+          b,
+  ];
+}
+
+/// The units fact [f] may belong to, best first; empty when it is about
+/// the whole car. Engine, gearbox and axle facts only.
+List<BuildItem> unitChoices(BuildItem f, List<BuildItem> units) {
+  if (!f.isFact) return const [];
+  final on = units.where((u) => u.id == f.on).firstOrNull;
+  if (on != null) return [on, ...units.where((u) => u != on)];
+  const kinds = {'Engine', 'Transmission', 'Driveline'};
+  if (!kinds.contains(f.system)) return const [];
+  if (_carWide.hasMatch(f.name.toLowerCase()) ||
+      RegExp(r'identity|history|vehicle').hasMatch(f.unit.toLowerCase())) {
+    return const [];
+  }
+  final same = [
+    for (final u in units)
+      if (u.system == f.system) u,
+  ];
+  if (same.isEmpty) return const [];
+  int score(BuildItem u) => u.unit.isNotEmpty && u.unit == f.unit ? 0 : 1;
+  return [...same]..sort((a, b) => score(a).compareTo(score(b)));
+}
+
+/// A fact about one unit, with the unit it most likely belongs to.
+class UnitFact {
+  final BuildItem fact;
+  final List<BuildItem> choices; // never empty
+  /// The unit it belongs to, when the records say so (it sits on it, or
+  /// it is the only unit with the same detail); null = the owner picks.
+  final BuildItem? sure;
+  const UnitFact(this.fact, this.choices, this.sure);
+  String get key => 'unitfact:${fact.id}';
+  String get text => factText(fact);
+}
+
+/// Facts of [lines] that belong to one engine, gearbox or axle.
+List<UnitFact> unitFactSuggestions(Car car, List<BuildItem> lines) {
+  final dismissed = dismissedOf(car);
+  final units = unitLines(lines);
+  final out = <UnitFact>[];
+  for (final f in lines) {
+    final cs = unitChoices(f, units);
+    if (cs.isEmpty) continue;
+    final u = UnitFact(f, cs, null);
+    if (dismissed.contains(u.key)) continue;
+    final onIt = cs.first.id == f.on;
+    final same = [
+      for (final c in cs)
+        if (c.unit.isNotEmpty && c.unit == f.unit) c,
+    ];
+    // The fact repeats a unit's own number ("Gearbox donor: RAN-BM").
+    final no = normNo(f.number);
+    final byNo = [
+      for (final c in cs)
+        if (no.isNotEmpty && normNo(c.number) == no) c,
+    ];
+    out.add(
+      UnitFact(
+        f,
+        cs,
+        onIt
+            ? cs.first
+            : byNo.length == 1
+            ? byNo.first
+            : (same.length == 1 ? same.first : null),
+      ),
+    );
+  }
+  return out;
+}
+
+/// The unit's note with [facts] added, one line each, skipping a line it
+/// already holds.
+String noteWithFacts(String note, Iterable<BuildItem> facts) {
+  final have = normNo(note);
+  return [
+    if (note.trim().isNotEmpty) note.trim(),
+    for (final f in facts)
+      if (have.isEmpty || !have.contains(normNo(factText(f)))) factText(f),
+  ].join('\n');
+}
 
 // ---------------- 2. spare doubles ----------------
 
@@ -376,6 +496,7 @@ int tidyCount({
   required Map<String, List<String>> claims,
 }) =>
     factSuggestions(car, lines).length +
+    unitFactSuggestions(car, lines).length +
     spareSuggestions(car, lines, items).length +
     needSuggestions(car, wishes, items, claims).length +
     wishDoubles(wishes).length +

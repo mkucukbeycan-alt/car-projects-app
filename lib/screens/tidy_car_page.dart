@@ -37,6 +37,11 @@ class _TidyCarPageState extends State<TidyCarPage> {
   final flipped = <String>{};
   bool busy = false;
 
+  /// Unit facts: fact id -> unit line id the owner picked, or [toCard]
+  /// for the car's facts card.
+  final picked = <String, String>{};
+  static const toCard = '@car';
+
   bool ticked(String key, bool byDefault) => flipped.contains(key) != byDefault;
 
   void flip(String key) => setState(() {
@@ -97,6 +102,7 @@ class _TidyCarPageState extends State<TidyCarPage> {
     final lines = st.buildOf(car.id);
     final wishes = st.wishOf(car.id);
     final facts = factSuggestions(car, lines);
+    final unitFacts = unitFactSuggestions(car, lines);
     final spares = spareSuggestions(car, lines, st.items);
     final needs = needSuggestions(car, wishes, st.items, claimsOf(st));
     final doubles = wishDoubles(wishes);
@@ -105,6 +111,7 @@ class _TidyCarPageState extends State<TidyCarPage> {
     final none =
         folders == 0 &&
         facts.isEmpty &&
+        unitFacts.isEmpty &&
         spares.isEmpty &&
         needs.isEmpty &&
         doubles.isEmpty &&
@@ -113,6 +120,11 @@ class _TidyCarPageState extends State<TidyCarPage> {
     final factsOn = [
       for (final f in facts)
         if (ticked(f.key, false)) f,
+    ];
+    String? target(UnitFact u) => picked[u.fact.id] ?? u.sure?.id;
+    final unitOn = [
+      for (final u in unitFacts)
+        if (ticked(u.key, u.sure != null) && target(u) != null) u,
     ];
     final sparesOn = [
       for (final p in spares)
@@ -365,6 +377,95 @@ class _TidyCarPageState extends State<TidyCarPage> {
                 'Added ${factsOn.length} lines to Car facts for AI',
               );
             }),
+          ],
+          // 1b. Facts about one unit (owner 2026-12-18)
+          if (unitFacts.isNotEmpty) ...[
+            SectionTitle(
+              'Facts about one engine, gearbox or axle (${unitFacts.length})',
+            ),
+            _help(
+              'These belong to one unit, not the whole car. Moving puts the '
+              'fact in that unit\'s note and removes the fact line; the AI '
+              'text then tells it with the unit. Pick the unit where the app '
+              'is not sure, or send it to Car facts for AI instead.',
+            ),
+            for (final u in unitFacts)
+              _box(
+                u.key,
+                u.sure != null,
+                Text(u.text),
+                Row(
+                  children: [
+                    const Text('Goes into: '),
+                    Flexible(
+                      child: DropdownButton<String>(
+                        key: ValueKey('to-${u.fact.id}'),
+                        isExpanded: true,
+                        value: target(u),
+                        hint: const Text('Pick the unit'),
+                        items: [
+                          for (final c in u.choices)
+                            DropdownMenuItem(
+                              value: c.id,
+                              child: Text(
+                                c.name,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          const DropdownMenuItem(
+                            value: toCard,
+                            child: Text('Car facts for AI (whole car)'),
+                          ),
+                        ],
+                        onChanged: busy
+                            ? null
+                            : (v) => setState(() {
+                                if (v == null) return;
+                                picked[u.fact.id] = v;
+                                if (!ticked(u.key, u.sure != null)) {
+                                  if (!flipped.remove(u.key)) {
+                                    flipped.add(u.key);
+                                  }
+                                }
+                              }),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            _apply(
+              'Move',
+              unitOn.length,
+              () => run(() async {
+                final byUnit = <String, List<BuildItem>>{};
+                final toCar = <UnitFact>[];
+                for (final u in unitOn) {
+                  final t = target(u)!;
+                  if (t == toCard) {
+                    toCar.add(u);
+                  } else {
+                    (byUnit[t] ??= []).add(u.fact);
+                  }
+                }
+                for (final MapEntry(:key, :value) in byUnit.entries) {
+                  final unit = lines.firstWhere((l) => l.id == key);
+                  await st.moveFactsToUnit(car.id, unit, value);
+                }
+                if (toCar.isNotEmpty) {
+                  st.saveCar({
+                    'aiFacts': withFacts(car.aiFacts, toCar.map((u) => u.text)),
+                  }, id: car.id);
+                  for (final u in toCar) {
+                    await st.dismissTidy(car.id, u.key);
+                  }
+                }
+                flipped.clear();
+                picked.clear();
+                if (context.mounted) {
+                  snack(context, 'Moved ${unitOn.length} facts');
+                }
+              }),
+            ),
           ],
         ],
       ),
