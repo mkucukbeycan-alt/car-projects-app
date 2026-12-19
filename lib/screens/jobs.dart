@@ -607,6 +607,11 @@ class _JobEditorState extends State<JobEditor> {
     )) {
       t += v;
     }
+    // Paid ahead for planned work: held by the wishlist item until it is
+    // recorded as done (owner 2026-12-19).
+    for (final (_, v) in wishUsesOf(c.id, whole, st.wishOf(widget.car.id))) {
+      t += v;
+    }
     // Other lines of this same job.
     for (final o in lines) {
       if (o.costIds.contains(c.id)) t += o.shares[c.id] ?? whole;
@@ -1079,7 +1084,7 @@ class _JobEditorState extends State<JobEditor> {
       ..sort((a, b) => b.tarih.compareTo(a.tarih));
     final picked = await openPage<List<String>>(
       context,
-      _CostPicker(
+      CostPicker(
         costs: all,
         chosen: l.costIds,
         left: (c) => leftOf(
@@ -1095,6 +1100,12 @@ class _JobEditorState extends State<JobEditor> {
             exceptJob: j?.id ?? '',
           ))
             job.title,
+          for (final (w, _) in wishUsesOf(
+            c.id,
+            (c.tutar ?? 0).toDouble(),
+            st.wishOf(widget.car.id),
+          ))
+            'wishlist: ${w.title}',
         ],
       ),
     );
@@ -1561,28 +1572,31 @@ Future<String?> _pickMaint(
 
 /// Picks ledger costs of the car for a Work done line: newest first, with
 /// a search, and what is still free of each.
-class _CostPicker extends StatefulWidget {
+/// Picks ledger costs for a Work done or a wishlist item line.
+class CostPicker extends StatefulWidget {
   final List<Cost> costs;
   final List<String> chosen;
   final double Function(Cost) left;
 
   /// For a cost used in full elsewhere: take part of it (true when taken).
-  final Future<bool> Function(BuildContext, Cost) take;
+  /// Null: a cost used in full cannot be picked.
+  final Future<bool> Function(BuildContext, Cost)? take;
 
   /// Titles of the other Work done records that already use a cost.
   final List<String> Function(Cost) usedBy;
-  const _CostPicker({
+  const CostPicker({
+    super.key,
     required this.costs,
     required this.chosen,
     required this.left,
-    required this.take,
+    this.take,
     required this.usedBy,
   });
   @override
-  State<_CostPicker> createState() => _CostPickerState();
+  State<CostPicker> createState() => CostPickerState();
 }
 
-class _CostPickerState extends State<_CostPicker> {
+class CostPickerState extends State<CostPicker> {
   late final sel = {...widget.chosen};
   String q = '';
 
@@ -1634,11 +1648,14 @@ class _CostPickerState extends State<_CostPicker> {
                       return CheckboxListTile(
                         value: mine,
                         onChanged: full
-                            ? (_) async {
-                                if (await widget.take(context, c) && mounted) {
-                                  setState(() => sel.add(c.id));
-                                }
-                              }
+                            ? widget.take == null
+                                  ? null
+                                  : (_) async {
+                                      if (await widget.take!(context, c) &&
+                                          mounted) {
+                                        setState(() => sel.add(c.id));
+                                      }
+                                    }
                             : (v) => setState(
                                 () => v! ? sel.add(c.id) : sel.remove(c.id),
                               ),
@@ -1648,7 +1665,9 @@ class _CostPickerState extends State<_CostPicker> {
                             fmtD(c.tarih),
                             amt(c.tutar, c.pb),
                             if (full)
-                              'used in full by $by · tap to take part'
+                              widget.take == null
+                                  ? 'used in full by $by'
+                                  : 'used in full by $by · tap to take part'
                             else if (cents(free) < cents(whole))
                               '${amt(free, c.pb)} still free (rest used by $by)',
                           ].join(' · '),

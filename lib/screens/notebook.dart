@@ -21,6 +21,7 @@ import '../widgets.dart';
 import 'cost_editor.dart' show BudgetEditor;
 import 'jobs.dart' show JobEditor;
 import 'project.dart';
+import 'wish_costs.dart';
 import 'readiness_view.dart';
 import 'job_photos.dart' show JobPhotos;
 import 'wish_done.dart';
@@ -824,6 +825,7 @@ class _WishEditorState extends State<WishEditor> {
   late bool visit = w?.visit ?? false;
   late String status = w?.status ?? 'Open';
   late List<String> photos = [...?w?.photos];
+  late var lines = [for (final l in w?.lines ?? const <JobLine>[]) l.toMap()];
   late String budget = w?.budget ?? '';
   late String parent = w?.parent ?? '';
   late bool project = w?.project ?? false;
@@ -857,6 +859,7 @@ class _WishEditorState extends State<WishEditor> {
           ...?w?.data,
           'title': title.text.trim(),
           'photos': photos,
+          'lines': lines,
         }),
       );
       if (done == null || !mounted) return;
@@ -876,6 +879,7 @@ class _WishEditorState extends State<WishEditor> {
       'note': note.text,
       'status': status,
       'photos': photos,
+      'lines': lines,
       'budget': budget,
       'parent': parent,
       'project': project && parent.isEmpty,
@@ -1605,6 +1609,14 @@ class _WishEditorState extends State<WishEditor> {
             ids: photos,
             caption: () => title.text,
             onChanged: (v) => setState(() => photos = v),
+          ),
+          // Paid ahead for this work (owner 2026-12-19); recording it as
+          // Work done moves them there.
+          WishCosts(
+            car: widget.car,
+            wishId: w?.id ?? '',
+            lines: lines,
+            onChanged: (v) => setState(() => lines = v),
           ),
           const SizedBox(height: 8),
           const Text('Status', style: TextStyle(color: PL.muted)),

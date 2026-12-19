@@ -72,6 +72,20 @@ List<(Job, double)> usesOf(
       if (jobShare(j.data, costId, whole) case final s when s > 0) (j, s),
 ];
 
+/// Wishlist items whose cost lines take part of [costId] (owner
+/// 2026-12-19: costs paid ahead for planned work), [exceptWish] left out.
+/// They hold the cost until the item becomes Work done.
+List<(WishItem, double)> wishUsesOf(
+  String costId,
+  double whole,
+  Iterable<WishItem> wishes, {
+  String exceptWish = '',
+}) => [
+  for (final w in wishes)
+    if (w.id != exceptWish)
+      if (jobShare(w.data, costId, whole) case final s when s > 0) (w, s),
+];
+
 /// Costs of [jobs] whose shares add up to more than the cost (a cost
 /// edited or re-imported lower after it was shared out): cost id ->
 /// total taken.
