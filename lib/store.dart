@@ -1265,7 +1265,10 @@ class Store extends ChangeNotifier {
   // ---------------- maintenance review (ADR-5, ADR-8, Phase 5) ----------------
 
   /// Records wishlist item [w] as Work done: a new job linked to [maint],
-  /// and the wish set Done with a link to it. One batch.
+  /// and the wish set Done with a link to it. One batch. When [w] holds
+  /// costs paid ahead (owner 2026-12-19), they move to the job through
+  /// the checked expense save (shares never above a cost), and only then
+  /// leave the wish, so a cost is never linked twice.
   Future<SyncState> wishToWork(
     String car,
     WishItem w, {
@@ -1282,7 +1285,7 @@ class Store extends ChangeNotifier {
       'type': type.key,
       // Photos taken while it was planned or under way (owner 2026-12-15).
       if (w.photos.isNotEmpty) 'photos': w.photos,
-      'lines': const [],
+      'lines': [for (final l in w.lines) l.toMap()],
       'maint': maint,
       'km': ?km,
       'note': [
@@ -1296,7 +1299,27 @@ class Store extends ChangeNotifier {
     };
     final keys = outgoingLinks('job', car, data).keys.toSet();
     final Future<SyncState> s;
-    if (keys.isEmpty) {
+    if (w.lines.isNotEmpty) {
+      s = saveJobAllocated(car, data, id: job.id).then((r) async {
+        if (!r.ok) {
+          _onError(
+            SyncError(
+              'Recording ${w.title}',
+              'Not recorded as Work done: ${r.message}',
+            ),
+          );
+          return SyncState.failed;
+        }
+        await _commit([
+          (b) => b.update(wishRef(car).doc(w.id), {
+            'status': 'Done',
+            'job': r.id,
+            'lines': FieldValue.delete(),
+          }),
+        ], what: 'Recording ${w.title}');
+        return r.pending ? SyncState.pending : SyncState.confirmed;
+      });
+    } else if (keys.isEmpty) {
       s = _commit([
         (b) => b.set(job, data),
         (b) =>

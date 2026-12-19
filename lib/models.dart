@@ -1404,6 +1404,11 @@ class WishItem {
   /// id (owner 2026-12-15). Recording it as Work done carries them over.
   List<String> get photos => _l(data['photos']);
 
+  /// Expenses already paid for this work while it is planned (owner
+  /// 2026-12-19: parts bought ahead). Same shape as Work done lines; they
+  /// move to the Work done record when the item is recorded as done.
+  List<JobLine> get lines => [for (final l in _maps(data['lines'])) JobLine(l)];
+
   /// Stage 3: on a project, each milestone waits for the earlier ones.
   bool get sequential => data['sequential'] == true;
 

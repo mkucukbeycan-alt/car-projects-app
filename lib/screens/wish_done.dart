@@ -72,7 +72,11 @@ Future<WishDone?> askWishDone(
               const Text('Record it as Work done too?'),
               const SizedBox(height: 4),
               Text(
-                '${['Its title and notes go into the Work done record', if (w.photos.isNotEmpty) w.photos.length == 1 ? 'with its photo' : 'with its ${w.photos.length} photos'].join(' ')}. Costs can be added there later.',
+                '${['Its title and notes go into the Work done record', if (w.photos.isNotEmpty) w.photos.length == 1 ? 'with its photo' : 'with its ${w.photos.length} photos', if (w.lines.isNotEmpty) w.lines.length == 1 ? '${w.photos.isEmpty ? 'with' : 'and'} its cost' : '${w.photos.isEmpty ? 'with' : 'and'} its ${w.lines.length} costs'].join(' ')}. ${w.lines.isEmpty
+                    ? 'Costs can be added there later.'
+                    : w.lines.length == 1
+                    ? 'The cost moves there, so it is linked once.'
+                    : 'The costs move there, so they are linked once.'}',
                 style: const TextStyle(color: PL.muted, fontSize: 12),
               ),
               const SizedBox(height: 12),
