@@ -38,7 +38,7 @@ void main() {
     expect(m.active, isFalse);
   });
 
-  test('packages: children, one level, countable through tasks', () {
+  test('packages: children, any depth, countable through tasks', () {
     final wishes = [
       w('cool', budget: 'b1'),
       w('pump', parent: 'cool', status: 'Done'),
@@ -57,12 +57,14 @@ void main() {
     expect(countable(wishes).map((x) => x.id), ['pump', 'thermo', 'paint']);
     final p = carProgress(wishes);
     expect((p.done, p.total), (2, 3));
-    // One level: a task cannot be a package, a package cannot be a task.
-    expect(parentChoices(wishes[1], wishes).map((x) => x.id), [
+    // Jobs inside jobs, any depth (owner 2026-12-19); never into itself
+    // or below itself, never into a dropped or merged item.
+    expect(parentChoices(wishes[2], wishes).map((x) => x.id), [
       'cool',
+      'pump',
       'paint',
     ]);
-    expect(parentChoices(wishes[0], wishes), isEmpty);
+    expect(parentChoices(wishes[0], wishes).map((x) => x.id), ['paint']);
     expect(suggestPackageDone(wishes[0], childrenOf(wishes)['cool']!), isFalse);
     final allDone = [
       w('cool'),

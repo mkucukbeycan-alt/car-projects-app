@@ -145,14 +145,16 @@ void main() {
       WishItem by(String id) => all.firstWhere((x) => x.id == id);
       expect(canNest(by('Other'), 'Pkg', all), isTrue);
       expect(canNest(by('Other'), 'Other', all), isFalse, reason: 'itself');
-      expect(canNest(by('Pkg'), 'Other', all), isFalse, reason: 'has tasks');
-      expect(canNest(by('Other'), 'Task', all), isFalse, reason: 'depth 2');
+      // Any depth since 2026-12-19 (jobs inside jobs, like parts).
+      expect(canNest(by('Pkg'), 'Other', all), isTrue, reason: 'has tasks');
+      expect(canNest(by('Other'), 'Task', all), isTrue, reason: 'depth 2');
+      expect(canNest(by('Pkg'), 'Task', all), isFalse, reason: 'own task');
       expect(canNest(by('Loop1'), 'Loop2', all), isFalse, reason: 'loop');
       expect(
         parentChoices(by('Other'), all).map((x) => x.id),
         isNot(contains('Other')),
       );
-      expect(parentChoices(by('Pkg'), all), isEmpty);
+      expect(parentChoices(by('Pkg'), all).map((x) => x.id), ['Other']);
     });
   });
 

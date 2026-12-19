@@ -37,6 +37,7 @@ import 'photos_tab.dart';
 import 'plan_page.dart';
 import 'search.dart';
 import 'showcase.dart';
+import 'project_tree.dart' show WishViews;
 import 'spec.dart';
 import 'workshop.dart';
 
@@ -298,12 +299,12 @@ class _VehiclePageState extends State<VehiclePage> {
       selected: sub,
       onSelect: (i) => setState(() => sub = i),
       child: switch (sub) {
-        1 => WishTab(car: car),
+        1 => WishViews(car: car),
         2 => JobsTab(car: car),
         _ => PlanTab(car: car),
       },
     ),
-    VSection.wishlist => WishTab(car: car),
+    VSection.wishlist => WishViews(car: car),
     VSection.done => JobsTab(car: car),
     VSection.maintenance => MaintTab(car: car),
     VSection.investigations => NotebookTab(car: car, initialView: 'inv'),

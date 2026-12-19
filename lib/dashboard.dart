@@ -164,14 +164,17 @@ CarDashboard dashboardFor({
   final project = carProject(wishes);
   final projectIds = <String>{};
   if (project != null) {
-    final kids = childrenOf(wishes)[project.project.id] ?? const <WishItem>[];
-    projectIds
-      ..add(project.project.id)
-      ..addAll(kids.map((k) => k.id));
+    projectIds.add(project.project.id);
+    // Every project's jobs, at any depth, stay out of the lists below.
+    for (final p in projectsOf(wishes)) {
+      projectIds
+        ..add(p.id)
+        ..addAll(descendantsOf(p.id, wishes).map((k) => k.id));
+    }
     final next = [
-      for (final k in kids)
-        if (k.active && !k.merged) k,
-    ]..sort((a, b) => a.ord.compareTo(b.ord));
+      for (final k in milestonesOf(project.project, wishes))
+        if (k.active) k,
+    ];
     blocks.add(
       DashBlock(
         BlockKind.project,
