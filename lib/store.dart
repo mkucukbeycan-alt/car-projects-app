@@ -1756,8 +1756,7 @@ class Store extends ChangeNotifier {
     ], what: 'Starting $name');
     logChange(
       car,
-      'Wishlist: restoration project $name started with '
-      '${milestones.length} milestones',
+      'Wishlist: project $name started with ${milestones.length} jobs',
       group: 'Wishlist',
     );
     return s;

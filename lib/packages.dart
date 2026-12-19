@@ -27,19 +27,18 @@ List<WishItem> topLevel(List<WishItem> wishes) {
   ];
 }
 
-/// Whether [w] may be put into package [parentId] (audit ARC-14): one
-/// level only (package or project -> tasks), never into itself, never into
-/// one of its own tasks or anything below it, never under an item that is
-/// itself in a package, and an item with tasks stays at the top. Also
-/// holds for stored data that already has a loop: walking up stops.
+/// Whether [w] may be put into [parentId] (audit ARC-14, widened
+/// 2026-12-19: jobs inside jobs, any depth, like the Parts map). Never into
+/// itself, never into one of its own jobs or anything below it (no loops),
+/// never into a merged item, and a project stays at the top. Also holds
+/// for stored data that already has a loop: walking up stops.
 bool canNest(WishItem? w, String parentId, List<WishItem> wishes) {
   if (parentId.isEmpty) return true;
   final byId = {for (final x in wishes) x.id: x};
   final p = byId[parentId];
   if (p == null || p.merged) return false;
   if (w != null) {
-    if (p.id == w.id) return false;
-    if (childrenOf(wishes)[w.id]?.isNotEmpty ?? false) return false;
+    if (p.id == w.id || w.project) return false;
     // Walk up from the parent: meeting w means a loop.
     final seen = <String>{};
     for (WishItem? x = p; x != null; x = byId[x.parent]) {
@@ -47,15 +46,62 @@ bool canNest(WishItem? w, String parentId, List<WishItem> wishes) {
       if (x.parent.isEmpty) break;
     }
   }
-  return p.parent.isEmpty || !byId.containsKey(p.parent);
+  return true;
 }
 
-/// Packages [w] may be put into: top-level, not merged, not itself. An item
-/// that already has children cannot go into a package (one level only).
+/// Jobs [w] may be put into: not merged, not dropped, not itself or below
+/// it. Projects first, then the rest, each with its path.
 List<WishItem> parentChoices(WishItem? w, List<WishItem> wishes) => [
   for (final p in wishes)
-    if (p.parent.isEmpty && canNest(w, p.id, wishes)) p,
-];
+    if (p.status != 'Dropped' && canNest(w, p.id, wishes)) p,
+]..sort((a, b) => pathOf(a, wishes).compareTo(pathOf(b, wishes)));
+
+/// "Restoration › Complete current V6 › Ignition": the item and the jobs
+/// it sits in, top first.
+String pathOf(WishItem w, List<WishItem> wishes) {
+  final byId = {for (final x in wishes) x.id: x};
+  final names = <String>[w.title];
+  final seen = {w.id};
+  for (var x = byId[w.parent]; x != null; x = byId[x.parent]) {
+    if (!seen.add(x.id)) break;
+    names.insert(0, x.title);
+  }
+  return names.join(' › ');
+}
+
+/// Everything below [id] (children, their children, ...), merged items
+/// left out, in tree order. Stops on a loop.
+List<WishItem> descendantsOf(String id, List<WishItem> wishes) {
+  final kids = childrenOf(wishes);
+  final out = <WishItem>[];
+  final seen = {id};
+  void walk(String at) {
+    for (final k in sortedJobs(kids[at] ?? const [])) {
+      if (!seen.add(k.id)) continue;
+      out.add(k);
+      walk(k.id);
+    }
+  }
+
+  walk(id);
+  return out;
+}
+
+/// Jobs in the order the owner put them (ord), the same everywhere.
+List<WishItem> sortedJobs(List<WishItem> l) =>
+    [...l]..sort((a, b) => a.ord.compareTo(b.ord));
+
+/// The car's projects (restoration or smaller ones, owner 2026-12-19:
+/// a car can have several, e.g. exterior recolour and later interior):
+/// open ones first, newest first.
+List<WishItem> projectsOf(List<WishItem> wishes) =>
+    [
+      for (final w in wishes)
+        if (w.project && !w.merged && w.status != 'Dropped') w,
+    ]..sort((a, b) {
+      if (a.active != b.active) return a.active ? -1 : 1;
+      return b.ord.compareTo(a.ord);
+    });
 
 /// One "Combined from" entry of a surviving item (audit ARC-14): the item
 /// combined into it, and the budget line and Work done record that came
@@ -361,23 +407,46 @@ class ProjectProgress {
 /// Days a milestone weighs.
 double effortOf(WishItem w) => (w.effort ?? 0) > 0 ? w.effort! : 1;
 
-/// Milestones that count: tasks of the project that are not merged,
-/// dropped or nice-to-have.
-List<WishItem> milestonesOf(WishItem project, List<WishItem> wishes) => [
-  for (final k in childrenOf(wishes)[project.id] ?? const <WishItem>[])
-    if (!k.merged && k.status != 'Dropped' && k.must) k,
-];
+/// Milestones that count: the jobs at the bottom of the project's tree
+/// (a job with jobs inside counts through them), not merged or dropped,
+/// and must-do themselves or inside a must-do job.
+List<WishItem> milestonesOf(WishItem project, List<WishItem> wishes) {
+  final kids = childrenOf(wishes);
+  final byId = {for (final x in wishes) x.id: x};
+  bool mustHere(WishItem k) {
+    final seen = <String>{};
+    for (WishItem? x = k; x != null && x.id != project.id; x = byId[x.parent]) {
+      if (x.must) return true;
+      if (!seen.add(x.id)) break;
+    }
+    return false;
+  }
 
-/// The car's restoration project: the open one, or else the latest
-/// completed one. Null when the owner has defined none (then no
-/// percentage is shown anywhere).
-ProjectProgress? carProject(List<WishItem> wishes) {
-  final projects = [
-    for (final w in wishes)
-      if (w.project && !w.merged && w.status != 'Dropped') w,
-  ]..sort((a, b) => b.ord.compareTo(a.ord));
-  if (projects.isEmpty) return null;
-  final p = projects.firstWhere((w) => w.active, orElse: () => projects.first);
+  return [
+    for (final k in descendantsOf(project.id, wishes))
+      if (k.status != 'Dropped' &&
+          !(kids[k.id]?.any((c) => c.status != 'Dropped') ?? false) &&
+          !_droppedAbove(k, project, byId) &&
+          mustHere(k))
+        k,
+  ];
+}
+
+bool _droppedAbove(WishItem k, WishItem project, Map<String, WishItem> byId) {
+  final seen = <String>{};
+  for (
+    var x = byId[k.parent];
+    x != null && x.id != project.id;
+    x = byId[x.parent]
+  ) {
+    if (x.status == 'Dropped') return true;
+    if (!seen.add(x.id)) break;
+  }
+  return false;
+}
+
+/// How far [p] is, by effort.
+ProjectProgress progressOf(WishItem p, List<WishItem> wishes) {
   var done = 0.0, total = 0.0;
   var dn = 0;
   final ms = milestonesOf(p, wishes);
@@ -389,6 +458,118 @@ ProjectProgress? carProject(List<WishItem> wishes) {
     }
   }
   return ProjectProgress(p, done, total, dn, ms.length);
+}
+
+/// The car's main project for the dashboard: the newest open one, or else
+/// the latest completed one. Null when the owner has defined none (then no
+/// percentage is shown anywhere).
+ProjectProgress? carProject(List<WishItem> wishes) {
+  final projects = projectsOf(wishes);
+  if (projects.isEmpty) return null;
+  return progressOf(projects.first, wishes);
+}
+
+// ---------------- timeline (owner 2026-12-19, Gantt-like) ----------------
+
+/// One bar of a project's timeline, in days from the project start.
+class Bar {
+  final WishItem w;
+  final int depth;
+  final double start, end;
+  final bool group; // has jobs inside: spans them
+  const Bar(this.w, this.depth, this.start, this.end, this.group);
+  double get days => end - start;
+}
+
+/// Lays out [project]'s jobs: a job starts when everything it waits for
+/// has ended ("Waits for", the jobs before it in an "in order" job, and
+/// the same for every job it sits in) and lasts its days (1 when not
+/// given). A job with jobs inside spans them. No calendar dates.
+List<Bar> timelineOf(WishItem project, List<WishItem> wishes) {
+  final byId = {for (final x in wishes) x.id: x};
+  final kids = childrenOf(wishes);
+  final items = descendantsOf(project.id, wishes);
+  final inTree = {for (final x in items) x.id};
+  List<WishItem> live(String id) => [
+    for (final k in sortedJobs(kids[id] ?? const []))
+      if (k.status != 'Dropped') k,
+  ];
+  final startMemo = <String, double>{};
+  final endMemo = <String, double>{};
+  final busy = <String>{};
+
+  late double Function(WishItem) endOf;
+  // Earliest start from [x]'s own waits and its place in an ordered job.
+  double ownReady(WishItem x) {
+    var s = 0.0;
+    for (final (k, id) in x.waitFor) {
+      final o = byId[id];
+      if (k == 'wish' && o != null && inTree.contains(o.id)) {
+        s = s < endOf(o) ? endOf(o) : s;
+      }
+    }
+    final p = byId[x.parent];
+    if (p != null && p.sequential) {
+      for (final sib in live(p.id)) {
+        if (sib.id == x.id) break;
+        s = s < endOf(sib) ? endOf(sib) : s;
+      }
+    }
+    return s;
+  }
+
+  double startOf(WishItem x) {
+    final m = startMemo[x.id];
+    if (m != null) return m;
+    if (!busy.add(x.id)) return 0; // a loop in stored data: stop
+    var s = ownReady(x);
+    final p = byId[x.parent];
+    if (p != null && p.id != project.id && inTree.contains(p.id)) {
+      final ps = startOf(p);
+      s = s < ps ? ps : s;
+    }
+    busy.remove(x.id);
+    return startMemo[x.id] = s;
+  }
+
+  endOf = (WishItem x) {
+    final m = endMemo[x.id];
+    if (m != null) return m;
+    if (!busy.add('e${x.id}')) return startOf(x);
+    final ks = live(x.id);
+    double e;
+    if (ks.isEmpty) {
+      e = startOf(x) + effortOf(x);
+    } else {
+      e = startOf(x);
+      for (final k in ks) {
+        final ke = endOf(k);
+        if (ke > e) e = ke;
+      }
+    }
+    busy.remove('e${x.id}');
+    return endMemo[x.id] = e;
+  };
+
+  int depth(WishItem x) {
+    var d = 0;
+    final seen = <String>{};
+    for (
+      var y = byId[x.parent];
+      y != null && y.id != project.id;
+      y = byId[y.parent]
+    ) {
+      if (!seen.add(y.id)) break;
+      d++;
+    }
+    return d;
+  }
+
+  return [
+    for (final x in items)
+      if (x.status != 'Dropped' && !_droppedAbove(x, project, byId))
+        Bar(x, depth(x), startOf(x), endOf(x), live(x.id).isNotEmpty),
+  ];
 }
 
 /// Reads milestone lines such as "Complete current V6 30 days",

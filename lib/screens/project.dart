@@ -24,7 +24,7 @@ class StartProjectPage extends StatefulWidget {
 }
 
 class _StartProjectPageState extends State<StartProjectPage> {
-  final name = TextEditingController(text: 'Restoration');
+  final name = TextEditingController();
   final lines = TextEditingController();
   bool busy = false;
 
@@ -55,25 +55,26 @@ class _StartProjectPageState extends State<StartProjectPage> {
       (a, m) => a + ((m.$2 ?? 0) > 0 ? m.$2! : 1),
     );
     return Scaffold(
-      appBar: AppBar(title: Text('${widget.car.title}: restoration project')),
+      appBar: AppBar(title: Text('${widget.car.title}: new project')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           const Text(
-            'Progress is shown only for a project you define. Each milestone '
-            'counts by its effort, so finished paint (90 days) with the trim '
-            'still to fit (5 minutes) reads over 99%. Tasks can be added or '
-            'moved under the project later (Part of a larger job).',
+            'A project can be big or small: a restoration, an exterior '
+            'recolour, an interior job you add when the chance comes. Each '
+            'job counts by its days, so finished paint (90 days) with the trim '
+            'still to fit reads over 99%. Jobs can be added later, put inside '
+            'other jobs, or moved in with "Move jobs in here…".',
             style: TextStyle(color: PL.muted, fontSize: 12),
           ),
-          tf(name, 'Project name'),
+          tf(name, 'Project name', help: 'e.g. Restoration, Interior recolour'),
           TextField(
             controller: lines,
             minLines: 6,
             maxLines: 14,
             onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(
-              labelText: 'Milestones, one per line, with days',
+              labelText: 'Jobs, one per line, with days (optional)',
               helperText:
                   'e.g. Complete current V6 30 days · Wheel alignment 2 days',
               alignLabelWithHint: true,
@@ -100,9 +101,7 @@ class _StartProjectPageState extends State<StartProjectPage> {
           FilledButton(
             onPressed: busy ? null : _create,
             child: Text(
-              ms.isEmpty
-                  ? 'Start the project'
-                  : 'Start with ${ms.length} milestones',
+              ms.isEmpty ? 'Start the project' : 'Start with ${ms.length} jobs',
             ),
           ),
         ],

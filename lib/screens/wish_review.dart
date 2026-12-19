@@ -121,11 +121,10 @@ Future<void> _makeChild(
   );
   if (pkg == null || !context.mounted) return;
   final task = pkg.id == a.id ? b : a;
-  if (pkg.parent.isNotEmpty ||
-      (childrenOf(wishes)[task.id]?.isNotEmpty ?? false)) {
+  if (!canNest(task, pkg.id, wishes)) {
     return snack(
       context,
-      'Packages have one level only: ${pkg.parent.isNotEmpty ? '${pkg.title} is itself a task of a package' : '${task.title} has tasks of its own'}.',
+      '${task.title} cannot go inside ${pkg.title}: that would make a loop.',
     );
   }
   st.setWishParent(car.id, task, pkg.id, name: pkg.title);

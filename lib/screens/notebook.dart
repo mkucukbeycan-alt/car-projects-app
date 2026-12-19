@@ -807,7 +807,17 @@ class _WishTile extends StatelessWidget {
 class WishEditor extends StatefulWidget {
   final Car car;
   final WishItem? item;
-  const WishEditor({super.key, required this.car, this.item});
+
+  /// For a new job: the job or project it goes inside, and its need.
+  final String parent;
+  final String? need;
+  const WishEditor({
+    super.key,
+    required this.car,
+    this.item,
+    this.parent = '',
+    this.need,
+  });
   @override
   State<WishEditor> createState() => _WishEditorState();
 }
@@ -818,7 +828,7 @@ class _WishEditorState extends State<WishEditor> {
   late final why = TextEditingController(text: w?.why);
   late final parts = TextEditingController(text: w?.parts);
   late final note = TextEditingController(text: w?.note);
-  late String need = w?.need ?? 'wish';
+  late String need = w?.need ?? widget.need ?? 'wish';
   late String whenKind = w?.whenKind ?? '';
   late final whenText = TextEditingController(text: w?.when);
   late String due = w?.due ?? '';
@@ -827,7 +837,7 @@ class _WishEditorState extends State<WishEditor> {
   late List<String> photos = [...?w?.photos];
   late var lines = [for (final l in w?.lines ?? const <JobLine>[]) l.toMap()];
   late String budget = w?.budget ?? '';
-  late String parent = w?.parent ?? '';
+  late String parent = w?.parent ?? widget.parent;
   late bool project = w?.project ?? false;
   late final effort = TextEditingController(
     text: w?.effort == null
@@ -1468,7 +1478,14 @@ class _WishEditorState extends State<WishEditor> {
     ];
   }
 
-  /// Which package this item belongs to (one level only).
+  bool _hasJobs(BuildContext context) =>
+      w != null &&
+      (childrenOf(
+            StoreScope.of(context).wishOf(widget.car.id),
+          )[w!.id]?.isNotEmpty ??
+          false);
+
+  /// Which job or project this item sits inside (any depth).
   List<Widget> _partOf(BuildContext context) {
     if (w?.merged ?? false) return const [];
     final st = StoreScope.of(context);
@@ -1480,14 +1497,17 @@ class _WishEditorState extends State<WishEditor> {
         initialValue: ids.contains(parent) ? parent : '',
         isExpanded: true,
         decoration: const InputDecoration(
-          labelText: 'Part of a larger job (optional)',
+          labelText: 'Inside a project or larger job (optional)',
         ),
         items: [
           const DropdownMenuItem(value: '', child: Text('None')),
           for (final c in choices)
             DropdownMenuItem(
               value: c.id,
-              child: Text(c.title, overflow: TextOverflow.ellipsis),
+              child: Text(
+                pathOf(c, st.wishOf(widget.car.id)),
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
         ],
         onChanged: (x) => setState(() => parent = x ?? ''),
@@ -1600,7 +1620,8 @@ class _WishEditorState extends State<WishEditor> {
           if (all) ..._readiness(context),
           if (all) ..._needsSection(context),
           if (all || parts.text.isNotEmpty) tf(parts, 'Parts notes', lines: 2),
-          if (all) ..._waitsSection(context),
+          if (all || parent.isNotEmpty || project || waitFor.isNotEmpty)
+            ..._waitsSection(context),
           tf(note, 'Note', lines: 4),
           // Photos while it is planned or under way (owner 2026-12-15);
           // recording it as Work done carries them over.
@@ -1640,23 +1661,27 @@ class _WishEditorState extends State<WishEditor> {
               onChanged: (x) => setState(() => budget = x ?? ''),
             ),
           ..._sameBudget(context),
-          if (all) ..._partOf(context),
-          if (all && parent.isEmpty && !(w?.merged ?? false))
+          // Projects and jobs inside jobs, in the simple view too (owner
+          // 2026-12-19).
+          ..._partOf(context),
+          if (parent.isEmpty &&
+              !(w?.merged ?? false) &&
+              (all || project || _hasJobs(context)))
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Restoration project'),
+              title: const Text('This is a project'),
               subtitle: const Text(
-                'Its tasks are the milestones; progress = done effort ÷ '
-                'total effort',
+                'Big or small (a restoration, a recolour). Its jobs are the '
+                'milestones; progress = done days ÷ all days',
               ),
               value: project,
               onChanged: (v) => setState(() => project = v),
             ),
-          if (all && project && parent.isEmpty)
+          if (project && parent.isEmpty)
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Milestones in order'),
-              subtitle: const Text('Each milestone waits for the earlier ones'),
+              title: const Text('Jobs in order'),
+              subtitle: const Text('Each job waits for the earlier ones'),
               value: sequential,
               onChanged: (v) => setState(() => sequential = v),
             ),
@@ -1671,12 +1696,14 @@ class _WishEditorState extends State<WishEditor> {
               value: visit,
               onChanged: (v) => setState(() => visit = v),
             ),
-          if (all && parent.isNotEmpty)
+          if (parent.isNotEmpty)
             tf(
               effort,
-              'Effort in days (optional)',
+              'Days it takes (optional)',
               kb: const TextInputType.numberWithOptions(decimal: true),
-              help: 'Weighs this milestone in project progress; empty = 1 day',
+              help:
+                  'Length of its bar on the timeline and its weight in '
+                  'progress; empty = 1 day',
             ),
           if (all && w != null && !w!.merged)
             Align(
