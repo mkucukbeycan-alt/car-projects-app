@@ -439,14 +439,22 @@ class _LineCtl {
 class JobEditor extends StatefulWidget {
   final Car car;
   final Job? job;
-  const JobEditor({super.key, required this.car, this.job});
+
+  /// A spare to record as fitted by this work, opened from the part's
+  /// own page (owner 2026-12-20): it is added to "Parts fitted and taken
+  /// off" and fitted when the record is saved.
+  final Item? fit;
+  const JobEditor({super.key, required this.car, this.job, this.fit});
   @override
   State<JobEditor> createState() => _JobEditorState();
 }
 
 class _JobEditorState extends State<JobEditor> {
   late final j = widget.job;
-  late final title = TextEditingController(text: j?.title);
+  late final title = TextEditingController(
+    text:
+        j?.title ?? (widget.fit == null ? null : 'Fitted ${widget.fit!.name}'),
+  );
   late final note = TextEditingController(text: j?.note);
   late String date = j?.tarih ?? todayStr();
   late CostType type = j?.type ?? CostType.maintenance;
@@ -462,7 +470,16 @@ class _JobEditorState extends State<JobEditor> {
   /// Stage 3: parts fitted and removed (as stored), and the lines that
   /// carry fitted pieces' purchase shares (kept as they are; the save
   /// brings them in step with the parts).
-  late var parts = [for (final p in j?.parts ?? const <JobPart>[]) p.toMap()];
+  late var parts = [
+    for (final p in j?.parts ?? const <JobPart>[]) p.toMap(),
+    if (widget.fit case final i?
+        when !(j?.parts ?? const <JobPart>[]).any((p) => p.item == i.id))
+      {
+        'e': nextPartKey(j?.parts ?? const <JobPart>[]),
+        'act': 'fitted',
+        'item': i.id,
+      },
+  ];
   late final partLines = [
     for (final l in j?.lines ?? const <JobLine>[])
       if (l.part.isNotEmpty) l.toMap(),

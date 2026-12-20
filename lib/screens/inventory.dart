@@ -20,6 +20,9 @@ import '../sync.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'build_sheet.dart' show PhotoPage, PhotoTile, PhotoInbox, addPhoto;
+import 'jobs.dart' show JobEditor;
+import 'notebook.dart' show WishEditor;
+import 'part_record.dart' show PartRecordPage;
 import 'workshop.dart' show ShelfEditor, ShelfTab;
 
 String _where(Store st, Item i) {
@@ -69,14 +72,34 @@ class InventoryTab extends StatelessWidget {
       jobsByCar: st.jobs,
     ).length;
     final twins = partShelfTwins(st.items, st.shelf);
+    // Linked nowhere (owner 2026-12-20: "hard to find blank parts").
+    final free = {
+      for (final i in unlinkedItems(
+        st.items,
+        build: st.build,
+        jobs: st.jobs,
+        wish: st.wish,
+      ))
+        i.id,
+    };
     return Searchable(
       hint: 'Search parts: name, part number, place, car',
-      chips: [...itemStates, 'Workshop', for (final c in st.cars) c.title],
+      chips: [
+        notLinkedChip,
+        ...itemStates,
+        'Workshop',
+        for (final c in st.cars) c.title,
+      ],
+      chipLabel: (c) => c == notLinkedChip ? '$c (${free.length})' : c,
       builder: (q, chip) {
         final byState = <String, List<Item>>{};
         for (final i in st.items) {
           final carName = st.car(i.carId)?.title ?? 'Workshop';
-          if (chip.isNotEmpty && chip != i.state && chip != carName) continue;
+          if (chip == notLinkedChip) {
+            if (!free.contains(i.id)) continue;
+          } else if (chip.isNotEmpty && chip != i.state && chip != carName) {
+            continue;
+          }
           if (!matchesQuery(q, [
             i.name,
             i.partNo,
@@ -147,7 +170,7 @@ class InventoryTab extends StatelessWidget {
               )
             else if (byState.isEmpty)
               const Empty('Nothing matches.'),
-            if (old.isNotEmpty) ...[
+            if (old.isNotEmpty && chip != notLinkedChip) ...[
               SectionTitle('Old spare parts list (${old.length})'),
               for (final p in old)
                 if (chip.isEmpty &&
@@ -207,6 +230,15 @@ class _CarPartsViewState extends State<CarPartsView> {
             (i.inStock || i.state == 'Ordered'))
           i,
     ];
+    final free = {
+      for (final i in unlinkedItems(
+        spare,
+        build: st.build,
+        jobs: st.jobs,
+        wish: st.wish,
+      ))
+        i.id,
+    };
     final shelf = st.shelf.where((x) => !x.isUsedUp).length;
     final labels = [
       'On the car (${on.length})',
@@ -278,17 +310,20 @@ class _CarPartsViewState extends State<CarPartsView> {
               : Searchable(
                   key: ValueKey('car-parts-$tab'),
                   hint: 'Search: name, part number, location',
-                  builder: (q, _) {
+                  chips: tab == 1 ? const [notLinkedChip] : const [],
+                  chipLabel: (c) => '$c (${free.length})',
+                  builder: (q, chip) {
                     final list = [
                       for (final i in tab == 0 ? on : spare)
-                        if (matchesQuery(q, [
-                          i.name,
-                          i.partNo,
-                          i.brand,
-                          i.location,
-                          i.note,
-                          locText(st.locOfItem(i)),
-                        ]))
+                        if ((chip != notLinkedChip || free.contains(i.id)) &&
+                            matchesQuery(q, [
+                              i.name,
+                              i.partNo,
+                              i.brand,
+                              i.location,
+                              i.note,
+                              locText(st.locOfItem(i)),
+                            ]))
                           i,
                     ];
                     return ListView(
@@ -301,7 +336,10 @@ class _CarPartsViewState extends State<CarPartsView> {
                             ItemGroupTile(g),
                         if (list.isEmpty)
                           Empty(
-                            q.isNotEmpty
+                            chip == notLinkedChip && q.isEmpty
+                                ? 'Every spare is linked to a part line, a '
+                                      'Work done or a wishlist item.'
+                                : q.isNotEmpty || chip.isNotEmpty
                                 ? 'Nothing matches.'
                                 : tab == 0
                                 ? 'No parts recorded on ${car.title} yet.'
@@ -317,6 +355,9 @@ class _CarPartsViewState extends State<CarPartsView> {
     );
   }
 }
+
+/// The spares-list filter for parts linked nowhere (owner 2026-12-20).
+const notLinkedChip = 'Not linked anywhere';
 
 class ItemTile extends StatelessWidget {
   final Item item;
@@ -391,6 +432,10 @@ class ItemGroupPage extends StatelessWidget {
       for (final i in pieces)
         if (i.inStock) i,
     ];
+    final spares = [
+      for (final i in pieces)
+        if (i.inStock || i.state == 'Ordered') i,
+    ];
     return Scaffold(
       appBar: AppBar(title: Text('${groupName(pieces)} × ${pieces.length}')),
       body: ListView(
@@ -437,6 +482,19 @@ class ItemGroupPage extends StatelessWidget {
                         if (w == null || !context.mounted) return;
                         await st.fitItem(i, car.id, null, loc: loc, date: w);
                       },
+              ),
+              OutlinedButton.icon(
+                key: const ValueKey('group-link-line'),
+                icon: const Icon(Icons.link),
+                label: const Text('Link to a part line…'),
+                onPressed: spares.isEmpty
+                    ? null
+                    : () => linkItemToLine(
+                        context,
+                        st,
+                        spares.first,
+                        pieces: spares,
+                      ),
               ),
               OutlinedButton.icon(
                 icon: const Icon(Icons.swap_horiz),
@@ -908,6 +966,7 @@ class _ItemPageState extends State<ItemPage> {
                   },
                 ),
               ),
+            ..._linksSection(context, st, i),
             ..._partsOnIt(context, st, i),
             ..._photosOf(context, st, i),
             const SectionTitle('Purchase'),
@@ -2430,4 +2489,337 @@ Future<void> addSparePhoto(BuildContext context, Store st, Item i) async {
     camera: pick == 'camera',
     many: pick == 'gallery',
   );
+}
+
+// ---------------- Links from the part's own page (owner 2026-12-20) ------
+
+/// Where the part is linked (part lines, Work done, wishlist), and buttons
+/// to link it from here: until now only the line, the Work done editor or
+/// the wishlist item could make the link.
+List<Widget> _linksSection(BuildContext context, Store st, Item i) {
+  final l = linksOf(i, build: st.build, jobs: st.jobs, wish: st.wish);
+  String carName(String id) => st.car(id)?.title ?? 'a car';
+  final gone = goneStates.contains(i.state);
+  return [
+    const SectionTitle('Linked to'),
+    if (l.lines.isEmpty && l.jobs.isEmpty && l.wishes.isEmpty)
+      Text(
+        i.fitted
+            ? 'Fitted, but on no part line, in no Work done and on no '
+                  'wishlist item.'
+            : 'Not linked anywhere: on no part line, in no Work done and '
+                  'on no wishlist item.',
+        key: const ValueKey('item-not-linked'),
+        style: const TextStyle(color: PL.orange),
+      ),
+    for (final (car, b) in l.lines)
+      ListTile(
+        key: ValueKey('item-line-${b.id}'),
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.account_tree_outlined, size: 20),
+        title: Text('Part line: ${b.name}'),
+        subtitle: Text(
+          [
+            carName(car),
+            if (b.system.isNotEmpty) b.system,
+            b.place == 'Fitted' ? 'on the car' : 'off the car',
+            if (!(i.fitted && i.slot == b.id)) 'linked as a spare',
+          ].join(' · '),
+        ),
+        onTap: () {
+          final c = st.car(car);
+          if (c != null) {
+            openPage(context, PartRecordPage(car: c, itemId: b.id));
+          }
+        },
+        // Fitted parts leave their line by Take off; a linked spare by
+        // Unlink.
+        trailing: i.fitted && i.slot == b.id
+            ? null
+            : TextButton(
+                key: ValueKey('item-unlink-${b.id}'),
+                onPressed: () => st.unlinkSpare(i, car, b),
+                child: const Text('Unlink'),
+              ),
+      ),
+    for (final (car, j) in l.jobs)
+      ListTile(
+        key: ValueKey('item-job-${j.id}'),
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.handyman_outlined, size: 20),
+        title: Text('Work done: ${j.title}'),
+        subtitle: Text(
+          [
+            carName(car),
+            if (j.tarih.isNotEmpty) fmtD(j.tarih),
+            j.parts.any((p) => p.item == i.id && p.fitted)
+                ? 'fitted'
+                : 'taken off',
+          ].join(' · '),
+        ),
+        onTap: () {
+          final c = st.car(car);
+          if (c != null) openPage(context, JobEditor(car: c, job: j));
+        },
+      ),
+    for (final (car, w) in l.wishes)
+      ListTile(
+        key: ValueKey('item-wish-${w.id}'),
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.checklist, size: 20),
+        title: Text('Wishlist: ${w.title}'),
+        subtitle: Text('${carName(car)} · ${w.status}'),
+        onTap: () {
+          final c = st.car(car);
+          if (c != null) openPage(context, WishEditor(car: c, item: w));
+        },
+      ),
+    if (!gone)
+      Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            if (!i.fitted)
+              OutlinedButton.icon(
+                key: const ValueKey('item-link-line'),
+                icon: const Icon(Icons.link),
+                label: const Text('Link to a part line…'),
+                onPressed: () => linkItemToLine(context, st, i),
+              ),
+            if (i.inStock)
+              OutlinedButton.icon(
+                key: const ValueKey('item-add-job'),
+                icon: const Icon(Icons.handyman_outlined),
+                label: const Text('Add to a Work done…'),
+                onPressed: () => addItemToJob(context, st, i),
+              ),
+            if (!i.fitted)
+              OutlinedButton.icon(
+                key: const ValueKey('item-add-wish'),
+                icon: const Icon(Icons.checklist),
+                label: const Text('Add to a wishlist item…'),
+                onPressed: () => addItemToWish(context, st, i),
+              ),
+          ],
+        ),
+      ),
+  ];
+}
+
+/// The car a part belongs with: its own, or (workshop part) one picked.
+Future<Car?> _carFor(BuildContext context, Store st, Item i, String what) {
+  final c = st.car(i.carId);
+  if (c != null) return Future.value(c);
+  return pickCar(context, st, title: what);
+}
+
+/// Files spare [i] under a part line of its car, as the Parts map's "Link
+/// a spare I have…" does. A line that is on the car asks first: is this
+/// the very part fitted there, or a spare for it?
+///
+/// From a group page, [pieces] are the identical spares not fitted: all of
+/// them, or just one, go on the line.
+Future<void> linkItemToLine(
+  BuildContext context,
+  Store st,
+  Item i, {
+  List<Item> pieces = const [],
+}) async {
+  final car = await _carFor(context, st, i, 'Part line of which car?');
+  if (car == null || !context.mounted) return;
+  final lines = [
+    for (final b in st.buildOf(car.id))
+      if (b.isPart && !b.items.contains(i.id)) b,
+  ];
+  if (lines.isEmpty) {
+    return snack(context, '${car.title} has no part lines yet.');
+  }
+  lines.sort((a, b) {
+    final d = stockScore(i, b, st) - stockScore(i, a, st);
+    return d != 0 ? d : a.name.compareTo(b.name);
+  });
+  final pos = await showDialog<BuildItem>(
+    context: context,
+    builder: (d) => _SearchPick<BuildItem>(
+      title: 'Link ${i.name} to which part line?',
+      items: lines,
+      text: (b) => [b.name, b.unit, b.system, b.number],
+      tile: (b) {
+        final good = stockScore(i, b, st) >= 10;
+        return ListTile(
+          dense: true,
+          leading: Icon(
+            good ? Icons.star_outline : Icons.account_tree_outlined,
+            color: good ? PL.yellow : PL.muted,
+          ),
+          title: Text(b.name),
+          subtitle: Text(
+            [
+              if (b.system.isNotEmpty) b.system,
+              if (b.number.isNotEmpty) b.number,
+              b.place == 'Fitted' ? 'on the car' : 'off the car',
+            ].join(' · '),
+          ),
+          onTap: () => Navigator.pop(d, b),
+        );
+      },
+    ),
+  );
+  if (pos == null || !context.mounted) return;
+  final rest = [
+    for (final p in pieces)
+      if (!pos.items.contains(p.id) && (p.carId.isEmpty || p.carId == car.id))
+        p,
+  ];
+  if (rest.length > 1) {
+    final all = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text('Link all ${rest.length}?'),
+        content: Text(
+          '${groupName(rest)}: ${rest.length} identical spares are not on '
+          '${pos.name} yet.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(d, false),
+            child: const Text('Just one'),
+          ),
+          FilledButton(
+            key: const Key('link-all'),
+            onPressed: () => Navigator.pop(d, true),
+            child: Text('All ${rest.length}'),
+          ),
+        ],
+      ),
+    );
+    if (all == null || !context.mounted) return;
+    if (all) {
+      for (final p in rest) {
+        await st.linkSpare(p, car.id, pos);
+      }
+      return;
+    }
+    i = rest.first;
+  }
+  if (pos.place == 'Fitted' && i.inStock) {
+    final fit = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text('${pos.name} is on the car'),
+        content: Text('Is ${i.name} the part fitted there, or a spare for it?'),
+        actions: [
+          TextButton(
+            key: const ValueKey('line-as-spare'),
+            onPressed: () => Navigator.pop(d, false),
+            child: const Text('A spare for it'),
+          ),
+          FilledButton(
+            key: const ValueKey('line-fitted'),
+            onPressed: () => Navigator.pop(d, true),
+            child: const Text('The one fitted'),
+          ),
+        ],
+      ),
+    );
+    if (fit == null || !context.mounted) return;
+    if (fit) {
+      final w = await askWhen(context, st, i, 'When was it fitted?');
+      if (w == null || !context.mounted) return;
+      await st.fitItem(i, car.id, pos, date: w);
+      return;
+    }
+  }
+  await st.linkSpare(i, car.id, pos);
+}
+
+/// Records spare [i] as fitted by a Work done of its car: the Work done
+/// editor opens with the part added, and saving it fits the part and puts
+/// its share of the purchase on that work.
+Future<void> addItemToJob(BuildContext context, Store st, Item i) async {
+  final car = await _carFor(context, st, i, 'Work done on which car?');
+  if (car == null || !context.mounted) return;
+  final jobs = [...st.jobsOf(car.id)]
+    ..sort((a, b) => b.tarih.compareTo(a.tarih));
+  final got = await showDialog<Object>(
+    context: context,
+    builder: (d) => _SearchPick<Object>(
+      title: 'Which Work done fitted ${i.name}?',
+      items: [const AddNew(''), ...jobs],
+      text: (x) =>
+          x is Job ? [x.title, x.tarih, x.note] : const ['New Work done'],
+      tile: (x) => x is Job
+          ? ListTile(
+              dense: true,
+              leading: const Icon(Icons.handyman_outlined),
+              title: Text(x.title),
+              subtitle: Text(
+                [
+                  if (x.tarih.isNotEmpty) fmtD(x.tarih),
+                  if (x.parts.isNotEmpty) '${x.parts.length} part(s)',
+                ].join(' · '),
+              ),
+              onTap: () => Navigator.pop(d, x),
+            )
+          : ListTile(
+              key: const ValueKey('job-new'),
+              dense: true,
+              leading: const Icon(Icons.add),
+              title: const Text('New Work done'),
+              onTap: () => Navigator.pop(d, x),
+            ),
+    ),
+  );
+  if (got == null || !context.mounted) return;
+  await openPage(
+    context,
+    JobEditor(car: car, job: got is Job ? got : null, fit: i),
+  );
+}
+
+/// Adds [i] to the parts a wishlist item of its car needs.
+Future<void> addItemToWish(BuildContext context, Store st, Item i) async {
+  final car = await _carFor(context, st, i, 'Wishlist of which car?');
+  if (car == null || !context.mounted) return;
+  final list = [
+    for (final w in st.wishOf(car.id))
+      if (w.active && !w.needs.any((n) => n.items.contains(i.id))) w,
+  ];
+  if (list.isEmpty) {
+    return snack(context, '${car.title} has no open wishlist item.');
+  }
+  final w = await showDialog<WishItem>(
+    context: context,
+    builder: (d) => _SearchPick<WishItem>(
+      title: 'Which wishlist item needs ${i.name}?',
+      items: list,
+      text: (w) => [w.title, w.why, w.note],
+      tile: (w) => ListTile(
+        dense: true,
+        leading: const Icon(Icons.checklist),
+        title: Text(w.title),
+        subtitle: Text(w.status),
+        onTap: () => Navigator.pop(d, w),
+      ),
+    ),
+  );
+  if (w == null || !context.mounted) return;
+  final used = {for (final n in w.needs) n.k};
+  var k = 1;
+  while (used.contains('n$k')) {
+    k++;
+  }
+  await st.addWishNeeds(car.id, w, [
+    PartNeed({
+      'k': 'n$k',
+      'name': i.name,
+      'partNo': i.partNo,
+      'items': [i.id],
+    }).toMap(),
+  ]);
 }

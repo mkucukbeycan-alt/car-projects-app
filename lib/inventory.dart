@@ -253,3 +253,78 @@ List<(Item, ShelfItem)> partShelfTwins(
           (i, x),
   ];
 }
+
+/// Where one physical part is linked (owner 2026-12-20: "filter parts
+/// which are not linked anywhere, otherwise it is hard to find blank
+/// parts"): the part lines it is filed under, the Work done records that
+/// fitted or took it off, the wishlist items that need it, and whether it
+/// is fitted (to a car or onto an engine or other part).
+class ItemLinks {
+  final List<(String, BuildItem)> lines; // (car id, line)
+  final List<(String, Job)> jobs; // (car id, Work done)
+  final List<(String, WishItem)> wishes; // (car id, wishlist item)
+  final bool fitted;
+  const ItemLinks(this.lines, this.jobs, this.wishes, {this.fitted = false});
+
+  bool get none => lines.isEmpty && jobs.isEmpty && wishes.isEmpty && !fitted;
+}
+
+/// The links of [i], from every car's part lines, Work done and wishlist.
+ItemLinks linksOf(
+  Item i, {
+  required Map<String, List<BuildItem>> build,
+  required Map<String, List<Job>> jobs,
+  required Map<String, List<WishItem>> wish,
+}) => ItemLinks(
+  [
+    for (final e in build.entries)
+      for (final b in e.value)
+        if (b.items.contains(i.id) || (i.fitted && i.slot == b.id)) (e.key, b),
+  ],
+  [
+    for (final e in jobs.entries)
+      for (final j in e.value)
+        if (j.parts.any((p) => p.item == i.id)) (e.key, j),
+  ],
+  [
+    for (final e in wish.entries)
+      for (final w in e.value)
+        if (!w.merged && w.needs.any((n) => n.items.contains(i.id))) (e.key, w),
+  ],
+  fitted: i.fitted,
+);
+
+/// Parts that are still yours (not sold, scrapped or lost) and linked
+/// nowhere: on no part line, in no Work done, on no wishlist item and not
+/// fitted.
+List<Item> unlinkedItems(
+  Iterable<Item> items, {
+  required Map<String, List<BuildItem>> build,
+  required Map<String, List<Job>> jobs,
+  required Map<String, List<WishItem>> wish,
+}) {
+  final onLine = {
+    for (final l in build.values)
+      for (final b in l) ...b.items,
+  };
+  final inJob = {
+    for (final l in jobs.values)
+      for (final j in l)
+        for (final p in j.parts) p.item,
+  };
+  final inWish = {
+    for (final l in wish.values)
+      for (final w in l)
+        if (!w.merged)
+          for (final n in w.needs) ...n.items,
+  };
+  return [
+    for (final i in items)
+      if (!i.fitted &&
+          !const ['Sold', 'Scrapped', 'Lost'].contains(i.state) &&
+          !onLine.contains(i.id) &&
+          !inJob.contains(i.id) &&
+          !inWish.contains(i.id))
+        i,
+  ];
+}
