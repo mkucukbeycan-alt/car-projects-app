@@ -3,9 +3,13 @@
 // the drawn lines, tyre shadows and live bay number.
 // With SHOTS=1 this also writes screenshots
 // (SHOTS=1 flutter test --update-goldens test/mercedes_bay_test.dart).
+import 'dart:math' as math;
+
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/rendering.dart' show RenderImage;
 import 'package:carprojects/bay_picture.dart';
 import 'package:carprojects/models.dart';
+import 'package:carprojects/net_photo.dart';
 import 'package:carprojects/screens/cars.dart';
 import 'package:carprojects/store.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,7 +30,7 @@ Car _merc([String model = 'E 200 d']) => Car('e', {
   'color': 'Obsidian black',
 });
 
-Store _store() {
+Store _store({String mustangBay = ''}) {
   final st = Store('u', db: _Db());
   st.carsLoaded = true;
   st.cars = [
@@ -43,6 +47,7 @@ Store _store() {
       'model': 'Mustang II Ghia',
       'year': 1974,
       'color': 'Red',
+      'bay': mustangBay,
     }),
     _merc(),
   ];
@@ -54,6 +59,7 @@ Future<void> _garage(
   Size size,
   String name, {
   double scroll = 0,
+  String mustangBay = '',
 }) async {
   if (shots) await t.runAsync(loadFonts);
   t.view.physicalSize = size * 3;
@@ -61,7 +67,7 @@ Future<void> _garage(
   addTearDown(t.view.reset);
   await t.pumpWidget(
     StoreScope(
-      store: _store(),
+      store: _store(mustangBay: mustangBay),
       child: MaterialApp(
         theme: ThemeData(brightness: Brightness.dark, fontFamily: 'Roboto'),
         home: const CarsPage(),
@@ -131,5 +137,47 @@ void main() {
   testWidgets('garage on a desktop', (t) async {
     await _garage(t, const Size(1280, 900), '2-desktop', scroll: 300);
     await checkBay(t);
+  });
+
+  testWidgets('an uploaded Mustang picture is drawn to scale too', (t) async {
+    // Mehmet's Mustang has its own uploaded side view.
+    NetPhoto.debugBuilder = (url, fit) => Image.asset(
+      'assets/garage/mustang_ii.png',
+      key: const ValueKey('uploaded'),
+      fit: fit,
+    );
+    addTearDown(() => NetPhoto.debugBuilder = null);
+    await _garage(
+      t,
+      const Size(1280, 900),
+      '3-uploaded-mustang',
+      scroll: 300,
+      mustangBay: 'https://example.com/mustang.png',
+    );
+    // The drawn picture of the car, after scaling.
+    double carWidth(Finder f) {
+      final raw = find.descendant(
+        of: f,
+        matching: find.byType(RawImage),
+        matchRoot: true,
+      );
+      final r = t.getRect(raw);
+      final box = t.renderObject<RenderImage>(raw);
+      final img = box.image!;
+      final contain = math.min(r.width / img.width, r.height / img.height);
+      return img.width * contain;
+    }
+
+    final mustang = carWidth(find.byKey(const ValueKey('uploaded')));
+    final merc = carWidth(
+      find.byWidgetPredicate(
+        (w) =>
+            w is Image &&
+            w.image is AssetImage &&
+            (w.image as AssetImage).assetName ==
+                'assets/garage/mercedes_e200d.png',
+      ),
+    );
+    expect(mustang / merc, closeTo(4445 / 4923, .02));
   });
 }

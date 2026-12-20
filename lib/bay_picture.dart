@@ -111,7 +111,17 @@ class BayPicture extends StatelessWidget {
   Widget build(BuildContext context) {
     final (kind, name) = bayOf(car);
     if (kind == 'url') {
-      return NetPhoto(imageUrl: name, fit: BoxFit.contain);
+      final photo = NetPhoto(imageUrl: name, fit: BoxFit.contain);
+      // An uploaded side view of a car we know the length of (the
+      // Mustang II) is drawn to the same scale as the bundled cut-outs:
+      // the longest car fills the space, this one in proportion.
+      final len = bayFits[autoBay(car)]?.lengthMm;
+      if (!toScale || len == null) return photo;
+      return Transform.scale(
+        scale: len / _longestMm,
+        alignment: Alignment.bottomCenter,
+        child: photo,
+      );
     }
     final file = kind == 'body' ? 'body_$name' : name;
     // A drawn body style takes the recorded colour when no paint was
