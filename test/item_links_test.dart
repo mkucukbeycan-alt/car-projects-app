@@ -7,7 +7,6 @@
 import 'dart:io';
 
 import 'package:carprojects/inventory.dart';
-import 'package:carprojects/models.dart';
 import 'package:carprojects/screens/inventory.dart';
 import 'package:carprojects/store.dart';
 import 'package:flutter_test/flutter_test.dart';
