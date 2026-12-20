@@ -16,7 +16,19 @@ import 'silhouettes.dart';
 const bundledBays = {
   'porsche_997': 'Porsche 997 Cabriolet (cut-out)',
   'mustang_ii': 'Mustang II Ghia, red (cut-out)',
+  'mercedes_e200d': 'Mercedes-Benz E 200 d (full bay picture)',
 };
+
+/// Bundled pictures that are a whole finished bay (car, floor, lines and
+/// bay badge in one image), not a cut-out. The garage shows them as they
+/// are: never cropped, stretched or drawn over (owner 2026-12-20).
+const bayScenes = {'mercedes_e200d'};
+
+/// The asset of this car's whole-bay picture, if it has one.
+String? bayScene(Car c) {
+  final (kind, name) = bayOf(c);
+  return kind == 'asset' && bayScenes.contains(name) ? bayAsset(name) : null;
+}
 
 /// How a bundled cut-out stands in its bay: its width / height, where its
 /// tyres touch the floor (share of the picture width, front then rear) and
@@ -49,6 +61,10 @@ String? autoBay(Car c) {
       (RegExp(r'\bii\b|mustang\s*2\b').hasMatch(s) ||
           (c.year != null && c.year! >= 1974 && c.year! <= 1978))) {
     return 'mustang_ii';
+  }
+  if ((s.contains('mercedes') || s.contains('benz')) &&
+      RegExp(r'\be\s*200\s*d\b').hasMatch(s)) {
+    return 'mercedes_e200d';
   }
   return null;
 }

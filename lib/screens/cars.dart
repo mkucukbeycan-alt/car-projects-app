@@ -118,6 +118,7 @@ class CarsPage extends StatelessWidget {
                         for (final (i, c) in parked.indexed)
                           ParkingBay(
                             no: i + 1,
+                            scene: bayScene(c),
                             vehicle: VehicleDisplay(car: c),
                             plaque: SpecPlaque(car: c),
                             onTap: () =>
@@ -389,6 +390,11 @@ class ParkingBay extends StatelessWidget {
   final Widget plaque;
   final VoidCallback onTap;
   final bool empty;
+
+  /// A finished picture of the whole bay (car, floor, lines and its own
+  /// bay badge). It is shown whole in place of the drawn light, lines,
+  /// shadow, car and number, at its own proportions.
+  final String? scene;
   const ParkingBay({
     super.key,
     required this.no,
@@ -396,7 +402,11 @@ class ParkingBay extends StatelessWidget {
     required this.plaque,
     required this.onTap,
     this.empty = false,
+    this.scene,
   });
+
+  /// Width / height of the whole-bay pictures (2172 × 724).
+  static const sceneAspect = 3.0;
 
   // Where things sit in the bay picture (1024 × 318 px).
   static const _w = 1024.0, _h = 318.0;
@@ -416,62 +426,80 @@ class ParkingBay extends StatelessWidget {
       final f = _w * k; // width of the bay picture frame
       final base = _wheelLine * k;
       final plaqueLeft = f * .58;
+      // A whole-bay picture fills the car's side of the bay (the full
+      // width on a phone), centred in the height, never cropped.
+      final sceneW = narrow ? w - 12 : plaqueLeft - 12;
+      final sceneH = sceneW / sceneAspect;
+      final sceneTop = math.max(
+        0.0,
+        ((narrow ? h * .84 : h * .86) - sceneH) / 2,
+      );
       return InkWell(
         onTap: onTap,
         child: Stack(
           children: [
-            // Diffused overhead light: a soft brighter area behind the car.
-            Positioned(
-              left: 0,
-              width: f,
-              top: 0,
-              height: h,
-              child: CustomPaint(painter: BayLight(k: k)),
-            ),
-            // The painted yellow bay lines, drawn to the same measures as
-            // the car so they stay aligned on every screen.
-            Positioned(
-              left: 0,
-              top: 0,
-              width: f,
-              height: h,
-              child: CustomPaint(
-                painter: BayLines(k: k, dashed: empty),
+            if (scene != null)
+              Positioned(
+                left: 6,
+                top: sceneTop,
+                width: sceneW,
+                height: sceneH,
+                child: Image.asset(scene!, fit: BoxFit.contain),
+              )
+            else ...[
+              // Diffused overhead light: a soft brighter area behind the car.
+              Positioned(
+                left: 0,
+                width: f,
+                top: 0,
+                height: h,
+                child: CustomPaint(painter: BayLight(k: k)),
               ),
-            ),
-            if (empty)
+              // The painted yellow bay lines, drawn to the same measures as
+              // the car so they stay aligned on every screen.
               Positioned(
                 left: 0,
                 top: 0,
                 width: f,
                 height: h,
-                child: Image.asset(
-                  'assets/garage/park_outline.png',
-                  fit: BoxFit.fill,
+                child: CustomPaint(
+                  painter: BayLines(k: k, dashed: empty),
                 ),
               ),
-            if (!empty) ...[
-              // Long soft shadow under the car body.
+              if (empty)
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  width: f,
+                  height: h,
+                  child: Image.asset(
+                    'assets/garage/park_outline.png',
+                    fit: BoxFit.fill,
+                  ),
+                ),
+              if (!empty) ...[
+                // Long soft shadow under the car body.
+                Positioned(
+                  left: f * .06,
+                  width: f * .50,
+                  top: base - 9 * k,
+                  height: 17 * k,
+                  child: const SoftShadow(Color(0x8C000000)),
+                ),
+                Positioned(
+                  left: f * .05,
+                  width: f * .52,
+                  top: _carTop * k,
+                  height: base - _carTop * k + 2,
+                  child: vehicle,
+                ),
+              ],
               Positioned(
-                left: f * .06,
-                width: f * .50,
-                top: base - 9 * k,
-                height: 17 * k,
-                child: const SoftShadow(Color(0x8C000000)),
-              ),
-              Positioned(
-                left: f * .05,
-                width: f * .52,
-                top: _carTop * k,
-                height: base - _carTop * k + 2,
-                child: vehicle,
+                left: 40 * k,
+                top: 34 * k,
+                child: _BayNumber(no: no, k: k),
               ),
             ],
-            Positioned(
-              left: 40 * k,
-              top: 34 * k,
-              child: _BayNumber(no: no, k: k),
-            ),
             if (narrow)
               Padding(
                 padding: EdgeInsets.fromLTRB(10, h * .84, 10, 6),
