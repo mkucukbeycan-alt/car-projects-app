@@ -16,7 +16,7 @@ import 'silhouettes.dart';
 /// Car cut-outs that ship with the app: asset name and label.
 const bundledBays = {
   'porsche_997': 'Porsche 997 Cabriolet (cut-out)',
-  'mustang_ii': 'Mustang II Ghia, red (cut-out)',
+  'mustang_ii': 'Mustang II, red (cut-out)',
   'mercedes_e200d': 'Mercedes-Benz E 200 d, black (cut-out)',
 };
 
@@ -43,7 +43,7 @@ const bayFits = {
   // Real lengths (owner 2026-12-20: cars to scale): 997 Cabriolet
   // 4,435 mm; Mustang II 175.0 in = 4,445 mm; E-Class W213 saloon 4,923 mm.
   'porsche_997': BayFit(1200 / 374, front: .226, rear: .776, lengthMm: 4435),
-  'mustang_ii': BayFit(575 / 178, front: .218, rear: .785, lengthMm: 4445),
+  'mustang_ii': BayFit(1200 / 353, front: .224, rear: .779, lengthMm: 4445),
   'mercedes_e200d': BayFit(1200 / 377, front: .179, rear: .802, lengthMm: 4923),
 };
 
