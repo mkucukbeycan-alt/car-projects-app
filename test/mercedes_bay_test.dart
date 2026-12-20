@@ -110,7 +110,7 @@ void main() {
     expect(pic, findsOneWidget);
     final s = t.getSize(pic);
     expect(s.width / s.height, closeTo(1200 / 377, .01));
-    // Same size as the 997 in its bay.
+    // Drawn to scale: the 997 is 4,435 mm, the E-Class 4,923 mm.
     final porsche = find.byWidgetPredicate(
       (w) =>
           w is Image &&
@@ -118,7 +118,7 @@ void main() {
           (w.image as AssetImage).assetName == 'assets/garage/porsche_997.png',
     );
     if (porsche.evaluate().isNotEmpty) {
-      expect(s.width, closeTo(t.getSize(porsche).width, 5));
+      expect(t.getSize(porsche).width / s.width, closeTo(4435 / 4923, .005));
     }
     expect(find.text('P03'), findsOneWidget);
   }
