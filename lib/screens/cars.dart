@@ -619,7 +619,8 @@ class VehicleDisplay extends StatelessWidget {
   final Car car;
   const VehicleDisplay({super.key, required this.car});
   @override
-  Widget build(BuildContext context) => BayPicture(car, shadows: true);
+  Widget build(BuildContext context) =>
+      BayPicture(car, shadows: true, toScale: true);
 }
 
 /// The museum plate beside the car.

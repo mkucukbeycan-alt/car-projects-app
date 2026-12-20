@@ -1,6 +1,7 @@
 // The picture of a car standing in its bay on the garage home: a side view
-// with no background. Bundled pictures for Mehmet's two cars, or one he
+// with no background. Bundled pictures for Mehmet's cars, or one he
 // uploads (a PNG cut-out keeps its see-through background).
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:firebase_storage/firebase_storage.dart';
@@ -16,16 +17,20 @@ import 'silhouettes.dart';
 const bundledBays = {
   'porsche_997': 'Porsche 997 Cabriolet (cut-out)',
   'mustang_ii': 'Mustang II Ghia, red (cut-out)',
+  'mercedes_e200d': 'Mercedes-Benz E 200 d, black (cut-out)',
 };
 
 /// How a bundled cut-out stands in its bay: its width / height, where its
 /// tyres touch the floor (share of the picture width, front then rear) and
 /// optional nudges (size, and left/right and up/down as a share of the
-/// space). Pictures not listed here use the defaults.
+/// space). [lengthMm] is the real car's length, so the garage can show
+/// the cars to one scale. Pictures not listed here use the defaults.
 class BayFit {
   final double aspect, front, rear, scale, dx, dy;
+  final double? lengthMm;
   const BayFit(
     this.aspect, {
+    this.lengthMm,
     this.front = .22,
     this.rear = .78,
     this.scale = 1,
@@ -35,9 +40,21 @@ class BayFit {
 }
 
 const bayFits = {
-  'porsche_997': BayFit(1200 / 374, front: .226, rear: .776),
-  'mustang_ii': BayFit(575 / 178, front: .218, rear: .785),
+  // Real lengths (owner 2026-12-20: cars to scale): 997 Cabriolet
+  // 4,435 mm; Mustang II 175.0 in = 4,445 mm; E-Class W213 saloon 4,923 mm.
+  'porsche_997': BayFit(1200 / 374, front: .226, rear: .776, lengthMm: 4435),
+  'mustang_ii': BayFit(575 / 178, front: .218, rear: .785, lengthMm: 4445),
+  'mercedes_e200d': BayFit(1200 / 377, front: .179, rear: .802, lengthMm: 4923),
 };
+
+/// The longest bundled car fills its bay; the others are drawn to the
+/// same millimetres per pixel.
+final double _longestMm = bayFits.values
+    .map((f) => f.lengthMm ?? 0)
+    .reduce(math.max);
+final double _narrowestAspect = bayFits.values
+    .map((f) => f.aspect)
+    .reduce(math.min);
 
 String bayAsset(String name) => 'assets/garage/$name.png';
 
@@ -49,6 +66,10 @@ String? autoBay(Car c) {
       (RegExp(r'\bii\b|mustang\s*2\b').hasMatch(s) ||
           (c.year != null && c.year! >= 1974 && c.year! <= 1978))) {
     return 'mustang_ii';
+  }
+  if ((s.contains('mercedes') || s.contains('benz')) &&
+      RegExp(r'\be\s*200\s*d\b').hasMatch(s)) {
+    return 'mercedes_e200d';
   }
   return null;
 }
@@ -74,11 +95,17 @@ String? autoBay(Car c) {
 
 /// The car's side view, fitted to the bottom of the space given (drawn
 /// body styles in the car's paint colour). With [shadows], a bundled photo
-/// cut-out gets a dark contact shadow under each tyre.
+/// cut-out gets a dark contact shadow under each tyre. With [toScale],
+/// bundled cut-outs are sized by the real car's length.
 class BayPicture extends StatelessWidget {
   final Car car;
-  final bool shadows;
-  const BayPicture(this.car, {super.key, this.shadows = false});
+  final bool shadows, toScale;
+  const BayPicture(
+    this.car, {
+    super.key,
+    this.shadows = false,
+    this.toScale = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -99,7 +126,7 @@ class BayPicture extends StatelessWidget {
     );
     final fit = bayFits[name];
     if (kind == 'asset' && fit != null) {
-      return _FittedCutOut(file, fit, shadows);
+      return _FittedCutOut(file, fit, shadows, toScale);
     }
     // UX-03: no maker's badge on the drawing; the logo stays on the
     // information cards (plaque, dossier header, car page).
@@ -122,14 +149,19 @@ class BayPicture extends StatelessWidget {
 class _FittedCutOut extends StatelessWidget {
   final String file;
   final BayFit fit;
-  final bool shadows;
-  const _FittedCutOut(this.file, this.fit, this.shadows);
+  final bool shadows, toScale;
+  const _FittedCutOut(this.file, this.fit, this.shadows, this.toScale);
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final bw = box.maxWidth, bh = box.maxHeight;
-      final w = (bw / bh > fit.aspect ? bh * fit.aspect : bw) * fit.scale;
+      final len = fit.lengthMm;
+      final w = toScale && len != null
+          // The longest car as large as the space allows, the others in
+          // proportion to their real length.
+          ? math.min(bw, bh * _narrowestAspect) * len / _longestMm
+          : (bw / bh > fit.aspect ? bh * fit.aspect : bw) * fit.scale;
       final h = w / fit.aspect;
       final left = (bw - w) / 2 + fit.dx * bw;
       final bottom = fit.dy * bh;
