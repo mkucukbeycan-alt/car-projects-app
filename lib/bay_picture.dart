@@ -1,5 +1,5 @@
 // The picture of a car standing in its bay on the garage home: a side view
-// with no background. Bundled pictures for Mehmet's two cars, or one he
+// with no background. Bundled pictures for Mehmet's cars, or one he
 // uploads (a PNG cut-out keeps its see-through background).
 import 'dart:typed_data';
 
@@ -16,19 +16,8 @@ import 'silhouettes.dart';
 const bundledBays = {
   'porsche_997': 'Porsche 997 Cabriolet (cut-out)',
   'mustang_ii': 'Mustang II Ghia, red (cut-out)',
-  'mercedes_e200d': 'Mercedes-Benz E 200 d (full bay picture)',
+  'mercedes_e200d': 'Mercedes-Benz E 200 d, black (cut-out)',
 };
-
-/// Bundled pictures that are a whole finished bay (car, floor, lines and
-/// bay badge in one image), not a cut-out. The garage shows them as they
-/// are: never cropped, stretched or drawn over (owner 2026-12-20).
-const bayScenes = {'mercedes_e200d'};
-
-/// The asset of this car's whole-bay picture, if it has one.
-String? bayScene(Car c) {
-  final (kind, name) = bayOf(c);
-  return kind == 'asset' && bayScenes.contains(name) ? bayAsset(name) : null;
-}
 
 /// How a bundled cut-out stands in its bay: its width / height, where its
 /// tyres touch the floor (share of the picture width, front then rear) and
@@ -49,6 +38,7 @@ class BayFit {
 const bayFits = {
   'porsche_997': BayFit(1200 / 374, front: .226, rear: .776),
   'mustang_ii': BayFit(575 / 178, front: .218, rear: .785),
+  'mercedes_e200d': BayFit(1200 / 377, front: .179, rear: .802),
 };
 
 String bayAsset(String name) => 'assets/garage/$name.png';

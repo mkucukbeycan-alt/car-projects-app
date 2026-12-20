@@ -1,7 +1,6 @@
-// The Mercedes E 200 d (P03) stands in the garage as Mehmet's own finished
-// bay picture (owner 2026-12-20): bundled like the 997, but shown whole,
-// at its own 3:1 proportions, with its own lines and P03 badge, so the
-// garage draws no lines, light, shadow or number over it.
+// The Mercedes E 200 d (P03) stands in its bay as a cut-out of Mehmet's
+// own picture (owner 2026-12-20), like the 997: on the shared floor, with
+// the drawn lines, tyre shadows and live bay number.
 // With SHOTS=1 this also writes screenshots
 // (SHOTS=1 flutter test --update-goldens test/mercedes_bay_test.dart).
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -91,20 +90,16 @@ Future<void> _garage(
 }
 
 void main() {
-  test('the E 200 d gets its whole-bay picture', () {
+  test('the E 200 d gets its cut-out', () {
     for (final m in ['E 200 d', 'E200d', 'E 200d', 'E-Class E 200 d']) {
       expect(bayOf(_merc(m)), ('asset', 'mercedes_e200d'), reason: m);
-      expect(bayScene(_merc(m)), 'assets/garage/mercedes_e200d.png');
     }
-    // The cut-outs stay cut-outs.
-    final st = _store();
-    expect(bayScene(st.cars[0]), isNull);
-    expect(bayScene(st.cars[1]), isNull);
+    expect(bayFits['mercedes_e200d'], isNotNull);
     // Other Mercedes do not get it.
-    expect(bayScene(_merc('C 180')), isNull);
+    expect(bayOf(_merc('C 180')).$1, 'body');
   });
 
-  Future<void> checkScene(WidgetTester t) async {
+  Future<void> checkBay(WidgetTester t) async {
     final pic = find.byWidgetPredicate(
       (w) =>
           w is Image &&
@@ -114,23 +109,27 @@ void main() {
     );
     expect(pic, findsOneWidget);
     final s = t.getSize(pic);
-    // Its own proportions, not cropped or stretched.
-    expect(s.width / s.height, closeTo(2172 / 724, .01));
-    final img = t.widget<Image>(pic);
-    expect(img.fit, BoxFit.contain);
-    // The badge is in the picture: no drawn P03 on top of it.
-    expect(find.text('P03'), findsNothing);
-    expect(find.text('P01'), findsOneWidget);
-    expect(find.text('P04'), findsOneWidget); // the empty bay
+    expect(s.width / s.height, closeTo(1200 / 377, .01));
+    // Same size as the 997 in its bay.
+    final porsche = find.byWidgetPredicate(
+      (w) =>
+          w is Image &&
+          w.image is AssetImage &&
+          (w.image as AssetImage).assetName == 'assets/garage/porsche_997.png',
+    );
+    if (porsche.evaluate().isNotEmpty) {
+      expect(s.width, closeTo(t.getSize(porsche).width, 5));
+    }
+    expect(find.text('P03'), findsOneWidget);
   }
 
   testWidgets('garage on a phone', (t) async {
     await _garage(t, const Size(412, 900), '1-phone', scroll: 760);
-    await checkScene(t);
+    await checkBay(t);
   });
 
   testWidgets('garage on a desktop', (t) async {
     await _garage(t, const Size(1280, 900), '2-desktop', scroll: 300);
-    await checkScene(t);
+    await checkBay(t);
   });
 }
