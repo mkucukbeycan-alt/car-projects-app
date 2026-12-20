@@ -405,8 +405,12 @@ class ParkingBay extends StatelessWidget {
     this.scene,
   });
 
-  /// Width / height of the whole-bay pictures (2172 × 724).
-  static const sceneAspect = 3.0;
+  /// Where the front yellow line runs in the whole-bay pictures
+  /// (2172 × 724): from 2.2% to 97.7% of the width, at 91% of the height.
+  /// The picture is sized so that line matches the drawn bays' front line.
+  static const sceneAspect = 2172 / 724;
+  static const _sceneLineL = 48 / 2172, _sceneLineR = 2122 / 2172;
+  static const _sceneLineY = 659 / 724;
 
   // Where things sit in the bay picture (1024 × 318 px).
   static const _w = 1024.0, _h = 318.0;
@@ -426,13 +430,20 @@ class ParkingBay extends StatelessWidget {
       final f = _w * k; // width of the bay picture frame
       final base = _wheelLine * k;
       final plaqueLeft = f * .58;
-      // A whole-bay picture fills the car's side of the bay (the full
-      // width on a phone), centred in the height, never cropped.
-      final sceneW = narrow ? w - 12 : plaqueLeft - 12;
+      // A whole-bay picture is scaled so its yellow box is as big as the
+      // drawn ones (front line on the same line), never cropped.
+      final sceneW = math.min(
+        w,
+        (BayLines.frontR - BayLines.frontL) * k / (_sceneLineR - _sceneLineL),
+      );
       final sceneH = sceneW / sceneAspect;
+      final sceneLeft = math.max(
+        0.0,
+        BayLines.frontL * k - _sceneLineL * sceneW,
+      );
       final sceneTop = math.max(
         0.0,
-        ((narrow ? h * .84 : h * .86) - sceneH) / 2,
+        BayLines.frontY * k - _sceneLineY * sceneH,
       );
       return InkWell(
         onTap: onTap,
@@ -440,7 +451,7 @@ class ParkingBay extends StatelessWidget {
           children: [
             if (scene != null)
               Positioned(
-                left: 6,
+                left: sceneLeft,
                 top: sceneTop,
                 width: sceneW,
                 height: sceneH,
