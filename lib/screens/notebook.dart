@@ -7,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 import '../edit.dart' show carryOver;
 import '../format.dart';
 import '../hdate.dart';
-import '../inventory.dart' show groupItems, groupCounts, groupName;
 import '../readiness.dart';
 import '../models.dart';
 import '../packages.dart';
@@ -27,6 +26,7 @@ import 'job_photos.dart' show JobPhotos;
 import 'wish_done.dart';
 import 'wish_review.dart';
 import 'ask_ai.dart';
+import 'inventory.dart' show AddNew, pickPartForWork;
 
 Color noteColor(String kind) => switch (kind) {
   'Decision' => PL.blue,
@@ -1029,20 +1029,27 @@ class _WishEditorState extends State<WishEditor> {
     ];
   }
 
-  List<Widget> _needsSection(BuildContext context) {
+  List<Widget> _needsSection(BuildContext context, {bool all = true}) {
     final st = StoreScope.of(context);
     final items = itemsById(st);
     final claims = claimsOf(st);
     final shelf = shelfById(st);
     return [
       SectionTitle(
-        'Parts needed',
+        'Parts',
         trailing: TextButton.icon(
-          icon: const Icon(Icons.add),
-          label: const Text('Add'),
+          key: const ValueKey('wish-parts-link'),
+          icon: const Icon(Icons.add_link, size: 20),
+          label: const Text('Link parts'),
           onPressed: () => _addNeed(context, st),
         ),
       ),
+      if (needs.isEmpty && !partsNone)
+        const Text(
+          'No parts linked yet. Link parts you have, have ordered or keep on '
+          'the shelf, or name one still to buy.',
+          style: TextStyle(color: PL.muted, fontSize: 12),
+        ),
       for (final (k, m) in needs.indexed)
         Builder(
           builder: (_) {
@@ -1067,7 +1074,7 @@ class _WishEditorState extends State<WishEditor> {
                             : 'workshop supplies it')
                       : s.why,
                   if (n.route.isNotEmpty) needRoutes[n.route] ?? '',
-                  'fit: ${fitLabels[n.fit] ?? 'not checked'}',
+                  if (n.fit.isNotEmpty) 'fit: ${fitLabels[n.fit] ?? n.fit}',
                 ].join(' · '),
               ),
               onTap: () => _editNeed(context, k),
@@ -1080,7 +1087,7 @@ class _WishEditorState extends State<WishEditor> {
             );
           },
         ),
-      if (needs.isEmpty)
+      if (needs.isEmpty && (all || partsNone))
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('No parts needed'),
@@ -1100,51 +1107,17 @@ class _WishEditorState extends State<WishEditor> {
   }
 
   Future<void> _addNeed(BuildContext context, Store st) async {
-    final how = await showDialog<String>(
-      context: context,
-      builder: (d) => SimpleDialog(
-        title: const Text('Add a part needed'),
-        children: [
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(d, 'inv'),
-            child: const Text('A part I have (inventory)'),
-          ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(d, 'shelf'),
-            child: const Text('Something on the shelf'),
-          ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(d, 'name'),
-            child: const Text('Just a name (to buy or find)'),
-          ),
-        ],
-      ),
+    // One search over parts in hand, ordered and on the shelf; the last
+    // line names a part still to buy (owner 2026-12-20).
+    final got = await pickPartForWork(
+      context,
+      st,
+      widget.car.id,
+      taken: {for (final m in needs) ...PartNeed(m).items},
     );
-    if (how == null || !context.mounted) return;
-    if (how == 'inv') {
-      // Groups of identical pieces in hand; taking some never asks which.
-      final free = [
-        for (final i in st.items)
-          if (inHandStates.contains(i.state) || i.state == 'Ordered') i,
-      ];
-      final g = await showDialog<List<Item>>(
-        context: context,
-        builder: (d) => SimpleDialog(
-          title: const Text('Which part?'),
-          children: [
-            for (final g in groupItems(free))
-              SimpleDialogOption(
-                onPressed: () => Navigator.pop(d, g),
-                child: Text(
-                  '${groupName(g)}${g.length > 1 ? ' × ${g.length}' : ''}'
-                  '${g.first.partNo.isEmpty ? '' : ' · ${g.first.partNo}'}'
-                  ' · ${groupCounts(g)}',
-                ),
-              ),
-          ],
-        ),
-      );
-      if (g == null || !context.mounted) return;
+    if (got == null || !context.mounted) return;
+    if (got is List<Item>) {
+      final g = got;
       var n = 1;
       if (g.length > 1) {
         final c = await showDialog<int>(
@@ -1184,33 +1157,18 @@ class _WishEditorState extends State<WishEditor> {
       });
       return;
     }
-    if (how == 'shelf') {
-      final x = await showDialog<ShelfItem>(
-        context: context,
-        builder: (d) => SimpleDialog(
-          title: const Text('Which shelf item?'),
-          children: [
-            for (final x in st.shelf)
-              if (!x.isUsedUp)
-                SimpleDialogOption(
-                  onPressed: () => Navigator.pop(d, x),
-                  child: Text(x.name),
-                ),
-          ],
-        ),
-      );
-      if (x == null) return;
+    if (got is ShelfItem) {
       setState(() {
         needs = [
           ...needs,
-          PartNeed({'k': _nextNeedKey(), 'name': x.name, 'shelf': x.id})
+          PartNeed({'k': _nextNeedKey(), 'name': got.name, 'shelf': got.id})
               .toMap(),
         ];
       });
       return;
     }
-    final name = await askText(context, 'Part needed', '');
-    if (name == null || name.trim().isEmpty) return;
+    final name = (got as AddNew).name;
+    if (name.trim().isEmpty) return;
     setState(() {
       needs = [
         ...needs,
@@ -1618,7 +1576,9 @@ class _WishEditorState extends State<WishEditor> {
           if (all) ..._timing(context),
           tf(why, 'Why', lines: 3),
           if (all) ..._readiness(context),
-          if (all) ..._needsSection(context),
+          // Parts in the simple view too (owner 2026-12-20: "we cannot
+          // link parts in wishlist").
+          ..._needsSection(context, all: all),
           if (all || parts.text.isNotEmpty) tf(parts, 'Parts notes', lines: 2),
           if (all || parent.isNotEmpty || project || waitFor.isNotEmpty)
             ..._waitsSection(context),
