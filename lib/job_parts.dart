@@ -78,6 +78,10 @@ Map<String, dynamic> withPartLines(
     for (final l in lines)
       if ('${l['part'] ?? ''}'.isEmpty) l,
   ];
+  // Purchases this record already links by hand (owner 2026-12-21: the
+  // part and its own cost added to one Work done must count once). The
+  // hand line carries the money; the fitted piece adds no share.
+  final byHand = {for (final l in out) ...handCostIds(l)};
   for (final p in parts) {
     if (!p.fitted || p.item.isEmpty) continue;
     final i = items[p.item];
@@ -85,6 +89,7 @@ Map<String, dynamic> withPartLines(
     final cid = partCostId(i, car);
     // Already carried by another Work done: a refit, no new share.
     if (cid.isEmpty || (i.alloc.isNotEmpty && i.alloc != jobId)) continue;
+    if (byHand.contains(cid)) continue;
     final old = byPart[p.e];
     final share =
         old != null && (old['costIds'] as List?)?.contains(cid) == true
@@ -108,6 +113,68 @@ Map<String, dynamic> withPartLines(
   }
   return {...data, 'lines': out};
 }
+
+/// The cost ids a hand-made line (a stored line map) links.
+List<String> handCostIds(Map l) => '${l['part'] ?? ''}'.isNotEmpty
+    ? const []
+    : [for (final x in (l['costIds'] as List?) ?? const []) '$x'];
+
+/// Fitted parts of [parts] whose purchase (as [car]'s cost id) is also
+/// linked by hand in [costIds]: (part key, item, cost id).
+List<(String, Item, String)> partsCoveredByHand(
+  Iterable<JobPart> parts,
+  Map<String, Item> items,
+  String car,
+  Set<String> costIds,
+) => [
+  for (final p in parts)
+    if (p.fitted)
+      if (items[p.item] case final i?)
+        if (costIds.contains(partCostId(i, car))) (p.e, i, partCostId(i, car)),
+];
+
+/// Of parts [ids], those in hand for [car] (in stock, removed or for
+/// sale, not fitted, in the workshop or kept for [car]).
+List<Item> partsInHand(
+  Iterable<String> ids,
+  Map<String, Item> items,
+  String car,
+) => [
+  for (final id in {...ids})
+    if (items[id] case final i?)
+      if (!i.fitted &&
+          itemStockStates.contains(i.state) &&
+          (i.carId.isEmpty || i.carId == car))
+        i,
+];
+
+/// The parts linked to wishlist item [w] that are in hand for [car]:
+/// recording [w] as Work done can fit them (owner 2026-12-21: "parts are
+/// there, only labour is waiting").
+List<Item> wishPartsInHand(WishItem w, Map<String, Item> items, String car) =>
+    partsInHand([for (final n in w.needs) ...n.items], items, car);
+
+/// What linked parts [parts] hold of their purchases for a planned job of
+/// [car], as Work done line maps (one per piece, share of its purchase).
+/// A piece whose purchase is already in [linked] (cost ids linked by hand)
+/// is left out, so the money is counted once.
+List<Map<String, dynamic>> partShareLines(
+  Iterable<Item> parts,
+  Map<String, Item> items,
+  String car,
+  double Function(String costId) whole, {
+  Set<String> linked = const {},
+}) => [
+  for (final i in parts)
+    if (partCostId(i, car) case final cid
+        when cid.isNotEmpty && !linked.contains(cid))
+      {
+        'item': 'Part: ${i.name}',
+        'pb': i.pb,
+        'costIds': [cid],
+        'shares': {cid: pieceShare(i, items.values, whole(cid))},
+      },
+];
 
 /// A fresh key for a new part entry of a job.
 String nextPartKey(Iterable<JobPart> parts) {

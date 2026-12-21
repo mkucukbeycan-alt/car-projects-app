@@ -870,6 +870,7 @@ class _WishEditorState extends State<WishEditor> {
           'title': title.text.trim(),
           'photos': photos,
           'lines': lines,
+          'needs': needs,
         }),
       );
       if (done == null || !mounted) return;
@@ -904,7 +905,7 @@ class _WishEditorState extends State<WishEditor> {
     });
     final r = await st.saveWishChecked(widget.car.id, data, id: w?.id);
     if (!mounted || !linkSaved(context, r)) return;
-    if (done case RecordDone(:final date, :final type)) {
+    if (done case RecordDone(:final date, :final type, :final fitParts)) {
       final saved = WishItem(r.id, data);
       await st.wishToWork(
         widget.car.id,
@@ -912,6 +913,7 @@ class _WishEditorState extends State<WishEditor> {
         date: date,
         type: type,
         src: 'wish',
+        fitParts: fitParts,
       );
       if (!mounted) return;
       snack(context, 'Recorded as Work done: ${saved.title}');
@@ -1597,6 +1599,7 @@ class _WishEditorState extends State<WishEditor> {
             car: widget.car,
             wishId: w?.id ?? '',
             lines: lines,
+            parts: [for (final m in needs) ...PartNeed(m).items],
             onChanged: (v) => setState(() => lines = v),
           ),
           const SizedBox(height: 8),

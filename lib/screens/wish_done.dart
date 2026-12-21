@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../format.dart';
 import '../hdate.dart' show histSortKey;
+import '../job_parts.dart' show wishPartsInHand;
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
@@ -24,7 +25,10 @@ class JustDone extends WishDone {
 class RecordDone extends WishDone {
   final String date;
   final CostType type;
-  const RecordDone(this.date, this.type);
+
+  /// Its linked parts in hand were fitted by this work (owner 2026-12-21).
+  final bool fitParts;
+  const RecordDone(this.date, this.type, {this.fitParts = false});
 }
 
 /// The type a new Work done of [car] most likely has: the one most of its
@@ -59,6 +63,10 @@ Future<WishDone?> askWishDone(
   var date = '';
   var type = usualJobType(st, car.id);
   final last = lastPhotoDate(st, car.id, w);
+  final inHand = wishPartsInHand(w, {
+    for (final i in st.items) i.id: i,
+  }, car.id);
+  var fit = inHand.isNotEmpty;
   return showDialog<WishDone>(
     context: context,
     builder: (d) => StatefulBuilder(
@@ -117,6 +125,27 @@ Future<WishDone?> askWishDone(
                 showSelectedIcon: false,
                 onSelectionChanged: (v) => set(() => type = v.first),
               ),
+              if (inHand.isNotEmpty)
+                SwitchListTile(
+                  key: const ValueKey('wish-done-fit'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    inHand.length == 1
+                        ? 'Its linked part was fitted: ${inHand.single.name}'
+                        : 'Its ${inHand.length} linked parts were fitted',
+                  ),
+                  subtitle: Text(
+                    [
+                      if (inHand.length > 1)
+                        inHand.map((i) => i.name).join(', '),
+                      'Recorded as fitted on ${car.title}, each with its '
+                          'share of the purchase, counted once.',
+                    ].join('\n'),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  value: fit,
+                  onChanged: (v) => set(() => fit = v),
+                ),
             ],
           ),
         ),
@@ -134,7 +163,7 @@ Future<WishDone?> askWishDone(
             key: const ValueKey('wish-done-record'),
             onPressed: date.isEmpty
                 ? null
-                : () => Navigator.pop(d, RecordDone(date, type)),
+                : () => Navigator.pop(d, RecordDone(date, type, fitParts: fit)),
             child: const Text('Record as Work done'),
           ),
         ],
@@ -157,8 +186,15 @@ Future<void> tickWishDone(
       return;
     case JustDone():
       st.setWishStatus(car.id, w, 'Done');
-    case RecordDone(:final date, :final type):
-      await st.wishToWork(car.id, w, date: date, type: type, src: 'wish');
+    case RecordDone(:final date, :final type, :final fitParts):
+      await st.wishToWork(
+        car.id,
+        w,
+        date: date,
+        type: type,
+        src: 'wish',
+        fitParts: fitParts,
+      );
       if (context.mounted) snack(context, 'Recorded as Work done: ${w.title}');
   }
 }

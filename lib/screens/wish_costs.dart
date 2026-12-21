@@ -10,6 +10,8 @@ import '../allocation.dart';
 import '../calc.dart';
 import '../edit.dart';
 import '../format.dart';
+import '../job_parts.dart' show partShareLines, partsInHand;
+import '../shelf.dart' show garageCostsAsCosts;
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
@@ -42,12 +44,18 @@ class WishCosts extends StatelessWidget {
   final String wishId; // '' for an item not saved yet
   final List<Map<String, dynamic>> lines;
   final ValueChanged<List<Map<String, dynamic>>> onChanged;
+
+  /// Ids of the parts linked to the item (its Parts section). Those in
+  /// hand show what they hold of their purchases (owner 2026-12-21:
+  /// "wishlist items need to carry costs"), read only.
+  final List<String> parts;
   const WishCosts({
     super.key,
     required this.car,
     required this.wishId,
     required this.lines,
     required this.onChanged,
+    this.parts = const [],
   });
 
   List<Cost> _costs(Store st) => st.costsOf(car.id);
@@ -178,12 +186,26 @@ class WishCosts extends StatelessWidget {
   Widget build(BuildContext context) {
     final st = StoreScope.of(context);
     final byId = {for (final c in _costs(st)) c.id: c};
-    final total = jobTotal(
-      Job('', {'tarih': todayStr(), 'lines': lines}),
+    final all = [..._costs(st), ...garageCostsAsCosts(st.gcosts)];
+    final allById = {for (final c in all) c.id: c};
+    final items = {for (final i in st.items) i.id: i};
+    final inHand = partsInHand(parts, items, car.id);
+    // A part whose purchase is linked above is counted once, there.
+    final partLines = partShareLines(
+      inHand,
+      items,
+      car.id,
+      (cid) => (allById[cid]?.tutar ?? 0).toDouble(),
+      linked: {for (final l in lines) ...JobLine(l).costIds},
+    );
+    double sum(List<Map<String, dynamic>> ls) => jobTotal(
+      Job('', {'tarih': todayStr(), 'lines': ls}),
       car,
-      _costs(st),
+      all,
       st.money,
     );
+    final total = sum([...lines, ...partLines]);
+    final inParts = sum(partLines);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -196,7 +218,7 @@ class WishCosts extends StatelessWidget {
             onPressed: () => _link(context, st),
           ),
         ),
-        if (lines.isEmpty)
+        if (lines.isEmpty && partLines.isEmpty)
           const Text(
             'Nothing paid yet. Link expenses already in the ledger, such as '
             'parts bought ahead; they move to Work done when you record it '
@@ -204,33 +226,45 @@ class WishCosts extends StatelessWidget {
             style: TextStyle(color: PL.muted, fontSize: 12),
           )
         else ...[
-          Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            children: [
-              for (final (k, m) in lines.indexed)
-                for (final id in JobLine(m).costIds)
-                  InputChip(
-                    key: ValueKey('wish-cost-$id'),
-                    avatar: const Icon(Icons.receipt_long, size: 16),
-                    label: Text(switch (byId[id]) {
-                      null => '(cost removed)',
-                      final c => [
-                        c.item,
-                        fmtD(c.tarih),
-                        JobLine(m).shares[id] == null
-                            ? amt(c.tutar, c.pb)
-                            : '${amt(JobLine(m).shares[id], c.pb)} of '
-                                  '${amt(c.tutar, c.pb)}',
-                      ].join(' · '),
-                    }),
-                    onPressed: byId[id] == null
-                        ? null
-                        : () => _share(context, st, k, byId[id]!),
-                    onDeleted: () => onChanged([...lines]..removeAt(k)),
-                  ),
-            ],
-          ),
+          if (lines.isNotEmpty)
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                for (final (k, m) in lines.indexed)
+                  for (final id in JobLine(m).costIds)
+                    InputChip(
+                      key: ValueKey('wish-cost-$id'),
+                      avatar: const Icon(Icons.receipt_long, size: 16),
+                      label: Text(switch (byId[id]) {
+                        null => '(cost removed)',
+                        final c => [
+                          c.item,
+                          fmtD(c.tarih),
+                          JobLine(m).shares[id] == null
+                              ? amt(c.tutar, c.pb)
+                              : '${amt(JobLine(m).shares[id], c.pb)} of '
+                                    '${amt(c.tutar, c.pb)}',
+                        ].join(' · '),
+                      }),
+                      onPressed: byId[id] == null
+                          ? null
+                          : () => _share(context, st, k, byId[id]!),
+                      onDeleted: () => onChanged([...lines]..removeAt(k)),
+                    ),
+              ],
+            ),
+          if (partLines.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'In its linked parts: ${cm(inParts, car.currency)} '
+                '(${[for (final l in partLines) '${l['item']}'.replaceFirst('Part: ', '')].join(', ')}). '
+                'Fitted by this work when you record it as done.',
+                key: const ValueKey('wish-costs-parts'),
+                style: const TextStyle(color: PL.muted, fontSize: 12),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
