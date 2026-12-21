@@ -440,11 +440,16 @@ class JobEditor extends StatefulWidget {
   final Car car;
   final Job? job;
 
-  /// A spare to record as fitted by this work, opened from the part's
-  /// own page (owner 2026-12-20): it is added to "Parts fitted and taken
+  /// Spares to record as fitted by this work, opened from a part's own
+  /// page (owner 2026-12-20): they are added to "Parts fitted and taken
   /// off" and fitted when the record is saved.
-  final Item? fit;
-  const JobEditor({super.key, required this.car, this.job, this.fit});
+  final List<Item> fit;
+  const JobEditor({
+    super.key,
+    required this.car,
+    this.job,
+    this.fit = const [],
+  });
   @override
   State<JobEditor> createState() => _JobEditorState();
 }
@@ -453,7 +458,8 @@ class _JobEditorState extends State<JobEditor> {
   late final j = widget.job;
   late final title = TextEditingController(
     text:
-        j?.title ?? (widget.fit == null ? null : 'Fitted ${widget.fit!.name}'),
+        j?.title ??
+        (widget.fit.isEmpty ? null : 'Fitted ${widget.fit.first.name}'),
   );
   late final note = TextEditingController(text: j?.note);
   late String date = j?.tarih ?? todayStr();
@@ -472,30 +478,29 @@ class _JobEditorState extends State<JobEditor> {
   /// brings them in step with the parts).
   late var parts = [
     for (final p in j?.parts ?? const <JobPart>[]) p.toMap(),
-    if (widget.fit case final i?
-        when !(j?.parts ?? const <JobPart>[]).any((p) => p.item == i.id))
-      {
-        'e': nextPartKey(j?.parts ?? const <JobPart>[]),
-        'act': 'fitted',
-        'item': i.id,
-      },
+    for (final (k, i) in [
+      for (final i in widget.fit)
+        if (!(j?.parts ?? const <JobPart>[]).any((p) => p.item == i.id)) i,
+    ].indexed)
+      {'e': _freshKey(k), 'act': 'fitted', 'item': i.id},
   ];
+
+  /// The k-th new part key after the record's own ones.
+  String _freshKey(int k) {
+    final used = {for (final p in j?.parts ?? const <JobPart>[]) p.e};
+    var n = 1;
+    for (var x = 0; ; n++) {
+      if (used.contains('p$n')) continue;
+      if (x == k) break;
+      x++;
+    }
+    return 'p$n';
+  }
+
   late final partLines = [
     for (final l in j?.lines ?? const <JobLine>[])
       if (l.part.isNotEmpty) l.toMap(),
   ];
-
-  @override
-  void initState() {
-    super.initState();
-    // Opened from a part's page to fit it: its purchase may already be
-    // linked by hand here (owner 2026-12-21).
-    if (widget.fit case final i?) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _offerDropHandCost(context, StoreScope.of(context), [i]);
-      });
-    }
-  }
 
   /// Part of a cost taken from another Work done record, moved on save:
   /// donor job id -> cost id -> amount (in the cost's currency).
@@ -825,67 +830,6 @@ class _JobEditorState extends State<JobEditor> {
       ? null
       : lines.where((l) => l.costIds.contains(cid)).firstOrNull;
 
-  /// Owner 2026-12-21: a part and its own purchase both added to one Work
-  /// done. The money is counted once anyway (on the hand line); this asks
-  /// whether to let the fitted part carry it instead, by taking the cost
-  /// off the hand line.
-  Future<void> _offerDropHandCost(
-    BuildContext context,
-    Store st,
-    Iterable<Item> added,
-  ) async {
-    final pairs = <(Item, _LineCtl, Cost)>[];
-    for (final i in added) {
-      final cid = partCostId(i, widget.car.id);
-      final l = _handLineOf(cid);
-      final c = _costs(st).where((c) => c.id == cid).firstOrNull;
-      if (l != null && c != null && !pairs.any((p) => p.$3.id == cid)) {
-        pairs.add((i, l, c));
-      }
-    }
-    if (pairs.isEmpty || !context.mounted) return;
-    final drop = await showDialog<bool>(
-      context: context,
-      builder: (d) => AlertDialog(
-        title: const Text('Cost already linked here'),
-        content: Text(
-          [
-            for (final (i, l, c) in pairs)
-              '${i.name} came from “${c.item}”, which this record already '
-                  'links on the line “${l.item.text.trim()}”.',
-            '',
-            'It is counted once either way. Take the cost off that line '
-                'and let the fitted part carry its share?',
-          ].join('\n'),
-        ),
-        actions: [
-          TextButton(
-            key: const ValueKey('keep-hand-cost'),
-            onPressed: () => Navigator.pop(d, false),
-            child: const Text('Keep the line'),
-          ),
-          FilledButton(
-            key: const ValueKey('drop-hand-cost'),
-            onPressed: () => Navigator.pop(d, true),
-            child: const Text('Take it off the line'),
-          ),
-        ],
-      ),
-    );
-    if (drop != true || !mounted) return;
-    setState(() {
-      for (final (_, l, c) in pairs) {
-        l.costIds.remove(c.id);
-        l.shares.remove(c.id);
-        // A line that only linked that cost goes.
-        if (l.costIds.isEmpty && l.amount.text.trim().isEmpty) {
-          lines.remove(l);
-          l.dispose();
-        }
-      }
-    });
-  }
-
   /// Where a fitted piece's money stays (owner rules, proposal §2.6).
   String _partMoney(Store st, JobPart p) {
     final i = st.item(p.item);
@@ -899,8 +843,8 @@ class _JobEditorState extends State<JobEditor> {
     // The same purchase linked by hand on this record: counted once, on
     // that line (owner 2026-12-21).
     if (_handLineOf(cid) case final l?) {
-      return 'Its purchase is linked on the line “${l.item.text.trim()}”: '
-          'counted once, there';
+      return 'Paid for in the cost line “${l.item.text.trim()}” below, '
+          'counted once';
     }
     final whole = (_costs(st).where((c) => c.id == cid).firstOrNull?.tutar ?? 0)
         .toDouble();
@@ -992,7 +936,6 @@ class _JobEditorState extends State<JobEditor> {
         ];
       }
     });
-    if (got is List<Item>) await _offerDropHandCost(context, st, got.take(n));
   }
 
   Future<void> _addRemoved(BuildContext context, Store st) async {
