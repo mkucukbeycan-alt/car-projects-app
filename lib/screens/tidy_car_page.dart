@@ -328,6 +328,7 @@ class _TidyCarPageState extends State<TidyCarPage> {
                                   date: r.date,
                                   type: r.type,
                                   src: 'wish',
+                                  fitParts: r.fitParts,
                                 );
                               } else if (r is JustDone) {
                                 await st.dismissTidy(car.id, 'done:${w.id}');

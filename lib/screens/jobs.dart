@@ -485,6 +485,18 @@ class _JobEditorState extends State<JobEditor> {
       if (l.part.isNotEmpty) l.toMap(),
   ];
 
+  @override
+  void initState() {
+    super.initState();
+    // Opened from a part's page to fit it: its purchase may already be
+    // linked by hand here (owner 2026-12-21).
+    if (widget.fit case final i?) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _offerDropHandCost(context, StoreScope.of(context), [i]);
+      });
+    }
+  }
+
   /// Part of a cost taken from another Work done record, moved on save:
   /// donor job id -> cost id -> amount (in the cost's currency).
   final takes = <String, Map<String, double>>{};
@@ -808,6 +820,72 @@ class _JobEditorState extends State<JobEditor> {
     ].join(' · ');
   }
 
+  /// The hand-made line of this record that links cost [cid], if any.
+  _LineCtl? _handLineOf(String cid) => cid.isEmpty
+      ? null
+      : lines.where((l) => l.costIds.contains(cid)).firstOrNull;
+
+  /// Owner 2026-12-21: a part and its own purchase both added to one Work
+  /// done. The money is counted once anyway (on the hand line); this asks
+  /// whether to let the fitted part carry it instead, by taking the cost
+  /// off the hand line.
+  Future<void> _offerDropHandCost(
+    BuildContext context,
+    Store st,
+    Iterable<Item> added,
+  ) async {
+    final pairs = <(Item, _LineCtl, Cost)>[];
+    for (final i in added) {
+      final cid = partCostId(i, widget.car.id);
+      final l = _handLineOf(cid);
+      final c = _costs(st).where((c) => c.id == cid).firstOrNull;
+      if (l != null && c != null && !pairs.any((p) => p.$3.id == cid)) {
+        pairs.add((i, l, c));
+      }
+    }
+    if (pairs.isEmpty || !context.mounted) return;
+    final drop = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Cost already linked here'),
+        content: Text(
+          [
+            for (final (i, l, c) in pairs)
+              '${i.name} came from “${c.item}”, which this record already '
+                  'links on the line “${l.item.text.trim()}”.',
+            '',
+            'It is counted once either way. Take the cost off that line '
+                'and let the fitted part carry its share?',
+          ].join('\n'),
+        ),
+        actions: [
+          TextButton(
+            key: const ValueKey('keep-hand-cost'),
+            onPressed: () => Navigator.pop(d, false),
+            child: const Text('Keep the line'),
+          ),
+          FilledButton(
+            key: const ValueKey('drop-hand-cost'),
+            onPressed: () => Navigator.pop(d, true),
+            child: const Text('Take it off the line'),
+          ),
+        ],
+      ),
+    );
+    if (drop != true || !mounted) return;
+    setState(() {
+      for (final (_, l, c) in pairs) {
+        l.costIds.remove(c.id);
+        l.shares.remove(c.id);
+        // A line that only linked that cost goes.
+        if (l.costIds.isEmpty && l.amount.text.trim().isEmpty) {
+          lines.remove(l);
+          l.dispose();
+        }
+      }
+    });
+  }
+
   /// Where a fitted piece's money stays (owner rules, proposal §2.6).
   String _partMoney(Store st, JobPart p) {
     final i = st.item(p.item);
@@ -818,6 +896,12 @@ class _JobEditorState extends State<JobEditor> {
     }
     // Already counted on another Work done (e.g. linked by hand)?
     final cid = partCostId(i, widget.car.id);
+    // The same purchase linked by hand on this record: counted once, on
+    // that line (owner 2026-12-21).
+    if (_handLineOf(cid) case final l?) {
+      return 'Its purchase is linked on the line “${l.item.text.trim()}”: '
+          'counted once, there';
+    }
     final whole = (_costs(st).where((c) => c.id == cid).firstOrNull?.tutar ?? 0)
         .toDouble();
     final uses = cid.startsWith('@')
@@ -908,6 +992,7 @@ class _JobEditorState extends State<JobEditor> {
         ];
       }
     });
+    if (got is List<Item>) await _offerDropHandCost(context, st, got.take(n));
   }
 
   Future<void> _addRemoved(BuildContext context, Store st) async {

@@ -1277,8 +1277,15 @@ class Store extends ChangeNotifier {
     List<String> maint = const [],
     CostType type = CostType.maintenance,
     String src = 'review',
+    bool fitParts = false,
   }) {
     final job = jobsRef(car).doc();
+    // Its linked parts in hand, fitted by this work (owner 2026-12-21):
+    // each carries its purchase share, unless the wish's own costs already
+    // link that purchase (then it is counted once, on that line).
+    final fit = fitParts
+        ? wishPartsInHand(w, {for (final i in items) i.id: i}, car)
+        : const <Item>[];
     final data = <String, dynamic>{
       'tarih': date,
       'title': w.title,
@@ -1286,6 +1293,11 @@ class Store extends ChangeNotifier {
       // Photos taken while it was planned or under way (owner 2026-12-15).
       if (w.photos.isNotEmpty) 'photos': w.photos,
       'lines': [for (final l in w.lines) l.toMap()],
+      if (fit.isNotEmpty)
+        'parts': [
+          for (final (k, i) in fit.indexed)
+            {'e': 'p${k + 1}', 'act': 'fitted', 'item': i.id},
+        ],
       'maint': maint,
       'km': ?km,
       'note': [
@@ -1299,7 +1311,7 @@ class Store extends ChangeNotifier {
     };
     final keys = outgoingLinks('job', car, data).keys.toSet();
     final Future<SyncState> s;
-    if (w.lines.isNotEmpty) {
+    if (w.lines.isNotEmpty || fit.isNotEmpty) {
       s = saveJobAllocated(car, data, id: job.id).then((r) async {
         if (!r.ok) {
           _onError(
