@@ -1674,6 +1674,42 @@ class Store extends ChangeNotifier {
     return true;
   }
 
+  /// Puts Work done [j] under wishlist job [parent] (owner 2026-12-21): the
+  /// wishlist item recorded as [j] ([mine]) moves into [parent]; a record
+  /// made outside the wishlist gets a Done item inside [parent], linked
+  /// both ways, so the job's progress counts it. One batch.
+  Future<SyncState> putJobUnderWish(
+    String car,
+    Job j,
+    WishItem parent, {
+    WishItem? mine,
+  }) {
+    final w = mine == null ? wishRef(car).doc() : wishRef(car).doc(mine.id);
+    final s = _commit([
+      if (mine != null)
+        (b) => b.update(w, {'parent': parent.id})
+      else ...[
+        (b) => b.set(w, {
+          'title': j.title,
+          'parent': parent.id,
+          'status': 'Done',
+          'job': j.id,
+          'need': parent.need,
+          'must': parent.need == 'must',
+          'src': 'job',
+          'ord': DateTime.now().millisecondsSinceEpoch,
+        }),
+        (b) => b.update(jobsRef(car).doc(j.id), {'wish': w.id}),
+      ],
+    ], what: 'Putting ${j.title} under ${parent.title}');
+    logChange(
+      car,
+      'Work done: ${j.title} is now part of ${parent.title}',
+      group: 'Wishlist',
+    );
+    return s;
+  }
+
   /// Puts [w] into package [parent] ('' takes it out).
   void setWishParent(
     String car,

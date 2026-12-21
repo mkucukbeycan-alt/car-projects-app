@@ -336,6 +336,8 @@ const keptFields = [
   'from',
   'mergedFrom',
   'notSame',
+  // The wishlist item a Work done was recorded from or put under.
+  'wish',
 ];
 
 /// [data] with the [keptFields] of [old] that it does not set itself.

@@ -27,9 +27,11 @@ List<JobPart> partsOf(Map<String, dynamic>? job) => [
 
 /// The cost id a piece's share goes under on a job of [car]: its ledger
 /// cost when bought for [car], `@garage:id` when bought as a garage
-/// cost, '' when it has no purchase or was bought for another car.
+/// cost, '' when it has no purchase or was bought for another car. A
+/// piece with no stored share still has one (owner 2026-12-21: Mustang
+/// parts made from a purchase showed no cost): see [pieceShare].
 String partCostId(Item i, String car) {
-  if (i.cost.isEmpty || i.unitCost == null) return '';
+  if (i.cost.isEmpty) return '';
   if (i.costCar == garageLedger) return garageCostId(i.cost);
   return i.costCar == car ? i.cost : '';
 }
@@ -37,7 +39,24 @@ String partCostId(Item i, String car) {
 /// What piece [i] carries of its purchase of amount [whole]: its unit
 /// cost to the cent; the last piece (by id) of a purchase whose pieces
 /// add up to the cost takes the remainder.
+///
+/// A piece with no stored unit cost takes an equal share of the purchase
+/// with the other pieces of it (the last by id takes the remainder), the
+/// same way the cost report values it.
 double pieceShare(Item i, Iterable<Item> all, double whole) {
+  if (i.unitCost == null) {
+    final pieces = [
+      for (final x in all)
+        if (x.costCar == i.costCar && x.cost == i.cost) x,
+    ]..sort((a, b) => a.id.compareTo(b.id));
+    final n = pieces.any((x) => x.id == i.id)
+        ? pieces.length
+        : pieces.length + 1;
+    final each = cents(whole / n);
+    if (pieces.isEmpty || pieces.last.id != i.id) return each;
+    final r = cents(whole - each * (n - 1));
+    return r < 0 ? 0 : r;
+  }
   final own = cents(i.unitCost ?? 0);
   final sib = [
     for (final x in all)
@@ -97,6 +116,8 @@ Map<String, dynamic> withPartLines(
         ? ((old['shares'] as Map?)?[cid] as num?)?.toDouble() ??
               pieceShare(i, items.values, whole(cid))
         : pieceShare(i, items.values, whole(cid));
+    // A purchase with no amount: nothing to carry.
+    if (old == null && share <= 0) continue;
     // The purchase is already counted on other Work done (e.g. linked by
     // hand before Stage 3): no second share; it is never counted twice.
     if (old == null &&
@@ -157,25 +178,52 @@ List<Item> wishPartsInHand(WishItem w, Map<String, Item> items, String car) =>
 
 /// What linked parts [parts] hold of their purchases for a planned job of
 /// [car], as Work done line maps (one per piece, share of its purchase).
-/// A piece whose purchase is already in [linked] (cost ids linked by hand)
-/// is left out, so the money is counted once.
-List<Map<String, dynamic>> partShareLines(
+/// A piece whose purchase is already in [linked] (cost ids linked by hand
+/// on the same item) is left out, so the money is counted once. So is a
+/// piece whose share no longer fits in its purchase next to what Work
+/// done records already take of it ([taken], by cost id): it is listed in
+/// [WishPartMoney.paidElsewhere] (owner 2026-12-21: door handles linked
+/// to a wishlist item while their purchase is a cost line of the Work
+/// done "Interior door panel refurbishment").
+WishPartMoney partShareLines(
   Iterable<Item> parts,
   Map<String, Item> items,
   String car,
   double Function(String costId) whole, {
   Set<String> linked = const {},
-}) => [
-  for (final i in parts)
-    if (partCostId(i, car) case final cid
-        when cid.isNotEmpty && !linked.contains(cid))
-      {
-        'item': 'Part: ${i.name}',
-        'pb': i.pb,
-        'costIds': [cid],
-        'shares': {cid: pieceShare(i, items.values, whole(cid))},
-      },
-];
+  double Function(String costId)? taken,
+}) {
+  final lines = <Map<String, dynamic>>[];
+  final elsewhere = <Item>[];
+  final held = <String, double>{};
+  for (final i in parts) {
+    final cid = partCostId(i, car);
+    if (cid.isEmpty || linked.contains(cid)) continue;
+    final share = pieceShare(i, items.values, whole(cid));
+    if (share <= 0) continue;
+    final others = (taken?.call(cid) ?? 0) + (held[cid] ?? 0);
+    if (taken != null && !fits(whole(cid), others, share)) {
+      elsewhere.add(i);
+      continue;
+    }
+    held[cid] = (held[cid] ?? 0) + share;
+    lines.add({
+      'item': 'Part: ${i.name}',
+      'pb': i.pb,
+      'costIds': [cid],
+      'shares': {cid: share},
+    });
+  }
+  return WishPartMoney(lines, elsewhere);
+}
+
+/// [partShareLines]: the share lines, and the parts already paid for by
+/// Work done records.
+class WishPartMoney {
+  final List<Map<String, dynamic>> lines;
+  final List<Item> paidElsewhere;
+  const WishPartMoney(this.lines, this.paidElsewhere);
+}
 
 /// Work done records (car id, record) whose cost lines link the purchase
 /// of [i] while [i] is not among their parts (owner 2026-12-21: a

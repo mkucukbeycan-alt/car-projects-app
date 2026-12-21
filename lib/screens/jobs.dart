@@ -14,6 +14,7 @@ import '../format.dart';
 import '../hdate.dart';
 import '../job_parts.dart';
 import '../models.dart';
+import '../packages.dart' show parentChoices, pathOf;
 import '../part_history.dart' show fittedOn, periodStart;
 import '../store.dart';
 import '../shelf.dart';
@@ -566,6 +567,12 @@ class _JobEditorState extends State<JobEditor> {
         'note': note.text,
         'src': j?.src,
         'ord': j?.ord ?? DateTime.now().millisecondsSinceEpoch,
+        // Put under a wishlist job while this editor was open.
+        'wish': st
+            .jobsOf(widget.car.id)
+            .where((x) => x.id == j?.id)
+            .firstOrNull
+            ?.data['wish'],
       }),
       id: j?.id,
       takeFrom: takes,
@@ -825,6 +832,56 @@ class _JobEditorState extends State<JobEditor> {
     ].join(' · ');
   }
 
+  /// Which wishlist job this Work done belongs under (owner 2026-12-21:
+  /// "Door panel refurbishment" is a step of "Install or refurbish
+  /// interior panels and trim"). It is a Done item inside that job, linked
+  /// to this record, so the job's progress counts it.
+  Widget _wishParentTile(BuildContext context, Store st, Job j) {
+    final wishes = st.wishOf(widget.car.id);
+    final mine = wishes.where((w) => w.job == j.id).firstOrNull;
+    final parent = mine == null
+        ? null
+        : wishes.where((w) => w.id == mine.parent).firstOrNull;
+    return ListTile(
+      key: const ValueKey('job-wish-parent'),
+      contentPadding: EdgeInsets.zero,
+      leading: const Icon(Icons.account_tree_outlined),
+      title: Text(
+        parent == null
+            ? 'Part of a larger job? Put it under a wishlist job…'
+            : 'Part of: ${pathOf(parent, wishes)}',
+      ),
+      subtitle: Text(
+        parent == null
+            ? 'It shows there as a done step and counts in its progress'
+            : 'Shown there as a done step. Tap to move it',
+        style: const TextStyle(fontSize: 12),
+      ),
+      onTap: () async {
+        final choices = parentChoices(mine, wishes);
+        if (choices.isEmpty) {
+          return snack(context, 'No wishlist jobs on this car yet.');
+        }
+        final p = await showDialog<WishItem>(
+          context: context,
+          builder: (d) => SimpleDialog(
+            title: const Text('Under which wishlist job?'),
+            children: [
+              for (final w in choices)
+                SimpleDialogOption(
+                  onPressed: () => Navigator.pop(d, w),
+                  child: Text(pathOf(w, wishes)),
+                ),
+            ],
+          ),
+        );
+        if (p == null || !context.mounted) return;
+        await st.putJobUnderWish(widget.car.id, j, p, mine: mine);
+        if (context.mounted) setState(() {});
+      },
+    );
+  }
+
   /// The hand-made line of this record that links cost [cid], if any.
   _LineCtl? _handLineOf(String cid) => cid.isEmpty
       ? null
@@ -834,7 +891,7 @@ class _JobEditorState extends State<JobEditor> {
   String _partMoney(Store st, JobPart p) {
     final i = st.item(p.item);
     if (i == null) return p.item.isEmpty ? 'No purchase linked' : '';
-    if (i.cost.isEmpty || i.unitCost == null) return 'No purchase linked';
+    if (i.cost.isEmpty) return 'No purchase linked';
     if (i.alloc.isNotEmpty && i.alloc != j?.id) {
       return 'Refit: its share stays with the Work done that first fitted it';
     }
@@ -854,7 +911,7 @@ class _JobEditorState extends State<JobEditor> {
     final taken = uses.fold(0.0, (a, u) => a + u.$2);
     if (!partLines.any((l) => l['part'] == p.e) &&
         uses.isNotEmpty &&
-        !fits(whole, taken, i.unitCost ?? 0)) {
+        !fits(whole, taken, pieceShare(i, st.items, whole))) {
       return 'Its purchase is already counted on “${uses.first.$1.title}”: '
           'no second share';
     }
@@ -1467,6 +1524,7 @@ class _JobEditorState extends State<JobEditor> {
           ),
           const SizedBox(height: 8),
           tf(km, 'Km at the time (optional)', kb: TextInputType.number),
+          if (j != null) _wishParentTile(context, st, j!),
           JobPhotos(
             car: widget.car,
             ids: photos,

@@ -10,7 +10,7 @@ import '../allocation.dart';
 import '../calc.dart';
 import '../edit.dart';
 import '../format.dart';
-import '../job_parts.dart' show partShareLines, partsInHand;
+import '../job_parts.dart' show partCostId, partShareLines, partsInHand;
 import '../shelf.dart' show garageCostsAsCosts;
 import '../models.dart';
 import '../store.dart';
@@ -191,13 +191,28 @@ class WishCosts extends StatelessWidget {
     final items = {for (final i in st.items) i.id: i};
     final inHand = partsInHand(parts, items, car.id);
     // A part whose purchase is linked above is counted once, there.
-    final partLines = partShareLines(
+    double whole(String cid) => (allById[cid]?.tutar ?? 0).toDouble();
+    final jobs = st.jobsOf(car.id);
+    final money = partShareLines(
       inHand,
       items,
       car.id,
-      (cid) => (allById[cid]?.tutar ?? 0).toDouble(),
+      whole,
       linked: {for (final l in lines) ...JobLine(l).costIds},
+      // What Work done records already take of each purchase.
+      taken: (cid) =>
+          usesOf(cid, whole(cid), jobs).fold(0.0, (a, u) => a + u.$2),
     );
+    final partLines = money.lines;
+    // Work done records that already pay for a linked part, by title.
+    final paidBy = <String, List<String>>{};
+    for (final i in money.paidElsewhere) {
+      final cid = partCostId(i, car.id);
+      for (final (j, _) in usesOf(cid, whole(cid), jobs)) {
+        (paidBy[j.title.trim().isEmpty ? 'a Work done' : j.title.trim()] ??= [])
+            .add(i.name);
+      }
+    }
     double sum(List<Map<String, dynamic>> ls) => jobTotal(
       Job('', {'tarih': todayStr(), 'lines': ls}),
       car,
@@ -218,7 +233,7 @@ class WishCosts extends StatelessWidget {
             onPressed: () => _link(context, st),
           ),
         ),
-        if (lines.isEmpty && partLines.isEmpty)
+        if (lines.isEmpty && partLines.isEmpty && paidBy.isEmpty)
           const Text(
             'Nothing paid yet. Link expenses already in the ledger, such as '
             'parts bought ahead; they move to Work done when you record it '
@@ -253,6 +268,17 @@ class WishCosts extends StatelessWidget {
                       onDeleted: () => onChanged([...lines]..removeAt(k)),
                     ),
               ],
+            ),
+          for (final e in paidBy.entries)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'Already paid in the Work done “${e.key}”, so not counted '
+                'here: ${e.value.toSet().join(', ')}. If that work fitted '
+                'them, open the part and record it there.',
+                key: const ValueKey('wish-costs-paid-elsewhere'),
+                style: const TextStyle(color: PL.orange, fontSize: 12),
+              ),
             ),
           if (partLines.isNotEmpty)
             Padding(
