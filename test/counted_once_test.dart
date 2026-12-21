@@ -8,6 +8,7 @@
 import 'dart:io';
 
 import 'package:carprojects/allocation.dart';
+import 'package:carprojects/screens/inventory.dart' show ItemPage;
 import 'package:carprojects/screens/jobs.dart' show JobEditor;
 import 'package:carprojects/screens/notebook.dart' show WishEditor;
 import 'package:carprojects/store.dart';
@@ -93,8 +94,8 @@ void main() {
     });
   });
 
-  testWidgets('editor: fitting a part whose cost is on a line offers to take '
-      'it off the line', (t) async {
+  testWidgets('part page: its purchase is in a Work done that does not list '
+      'it; "Yes, fitted by it" records every piece there', (t) async {
     t.view.physicalSize = const Size(1236, 2700);
     t.view.devicePixelRatio = 3;
     addTearDown(t.view.reset);
@@ -111,23 +112,45 @@ void main() {
       id = r.id;
       await settleDown();
     });
-    final j = st.jobsOf('p').singleWhere((j) => j.id == id);
-    await open(
-      t,
-      st,
-      JobEditor(car: st.car('p')!, job: j, fit: st.item('fog1')),
+    await open(t, st, ItemPage(item: st.item('fog1')));
+    final card = find.byKey(ValueKey('item-paid-by-$id'));
+    await t.scrollUntilVisible(
+      card,
+      300,
+      scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Cost already linked here'), findsOneWidget);
-    await shot(t, '1-cost-already-linked');
-    await t.tap(find.byKey(const ValueKey('drop-hand-cost')));
     await t.pumpAndSettle();
+    expect(
+      find.textContaining('Its purchase is in the Work done “Fog lights”'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('item-not-linked')), findsNothing);
+    expect(find.text('Yes, fitted by it (all 2 pieces)…'), findsOneWidget);
+    await shot(t, '1-purchase-in-work-done');
+    await t.tap(find.byKey(ValueKey('item-fitted-by-$id')));
+    await t.pumpAndSettle();
+    // No question: the cost line pays for the pieces, counted once.
+    await t.drag(
+      find
+          .descendant(
+            of: find.byType(JobEditor),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+      const Offset(0, -500),
+    );
+    await t.pumpAndSettle();
+    expect(find.textContaining('Paid for in the cost line'), findsWidgets);
+    await shot(t, '2-work-done-with-pieces');
     await t.tap(find.text('Save'));
     await t.pumpAndSettle();
     await t.runAsync(settleDown);
     final after = st.jobsOf('p').singleWhere((x) => x.id == id);
-    expect(after.lines.single.part, isNotEmpty, reason: 'only the part line');
-    expect(used(st, id), 50.0);
+    expect(after.parts.map((p) => p.item).toSet(), {'fog1', 'fog2'});
+    expect(after.lines.single.part, isEmpty, reason: 'only the cost line');
+    expect(used(st, id), closeTo(100.01, 0.001));
     expect(st.item('fog1')!.state, 'Fitted');
+    expect(st.item('fog2')!.state, 'Fitted');
   });
 
   group('wishlist parts into Work done', () {

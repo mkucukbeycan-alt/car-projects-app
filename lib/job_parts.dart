@@ -15,6 +15,7 @@
 // - pieces are stored to the cent and the LAST piece of a purchase takes
 //   the remainder, so the pieces add up exactly to the cost.
 import 'allocation.dart';
+import 'inventory.dart' show naturalCompare;
 import 'models.dart';
 import 'shelf.dart';
 
@@ -175,6 +176,44 @@ List<Map<String, dynamic>> partShareLines(
         'shares': {cid: pieceShare(i, items.values, whole(cid))},
       },
 ];
+
+/// Work done records (car id, record) whose cost lines link the purchase
+/// of [i] while [i] is not among their parts (owner 2026-12-21: a
+/// bushing "In stock" whose purchase is already in the Work done that
+/// fitted it).
+List<(String, Job)> jobsPayingFor(Item i, Map<String, List<Job>> jobs) => [
+  for (final e in jobs.entries)
+    if (partCostId(i, e.key) case final cid when cid.isNotEmpty)
+      for (final j in e.value)
+        if (!j.parts.any((p) => p.item == i.id) &&
+            j.lines.any((l) => l.part.isEmpty && l.costIds.contains(cid)))
+          (e.key, j),
+];
+
+/// The pieces of [i]'s purchase (with [i]) that are in hand and in no
+/// Work done yet, by name.
+List<Item> handPiecesOfPurchase(
+  Item i,
+  Iterable<Item> items,
+  Map<String, List<Job>> jobs,
+) {
+  final inJob = {
+    for (final l in jobs.values)
+      for (final j in l)
+        for (final p in j.parts) p.item,
+  };
+  return [
+    for (final x in items)
+      if (x.id == i.id ||
+          (i.cost.isNotEmpty &&
+              x.cost == i.cost &&
+              x.costCar == i.costCar &&
+              !x.fitted &&
+              itemStockStates.contains(x.state) &&
+              !inJob.contains(x.id)))
+        x,
+  ]..sort((a, b) => naturalCompare(a.name, b.name));
+}
 
 /// A fresh key for a new part entry of a job.
 String nextPartKey(Iterable<JobPart> parts) {

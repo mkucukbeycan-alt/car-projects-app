@@ -9,6 +9,7 @@ import 'parts_map.dart';
 import '../format.dart';
 import '../assembly.dart';
 import '../inventory.dart';
+import '../job_parts.dart' show handPiecesOfPurchase, jobsPayingFor;
 import '../models.dart';
 import '../part_history.dart';
 import '../location.dart';
@@ -2500,9 +2501,57 @@ List<Widget> _linksSection(BuildContext context, Store st, Item i) {
   final l = linksOf(i, build: st.build, jobs: st.jobs, wish: st.wish);
   String carName(String id) => st.car(id)?.title ?? 'a car';
   final gone = goneStates.contains(i.state);
+  // Its purchase is already in a Work done that does not list the part
+  // (owner 2026-12-21: bushings "In stock" and "not linked anywhere",
+  // yet their purchase is in "Rear sway bar bushings replacement").
+  final paying = i.fitted || gone
+      ? const <(String, Job)>[]
+      : jobsPayingFor(i, st.jobs);
+  final pieces = paying.isEmpty
+      ? const <Item>[]
+      : handPiecesOfPurchase(i, st.items, st.jobs);
   return [
     const SectionTitle('Linked to'),
-    if (l.lines.isEmpty && l.jobs.isEmpty && l.wishes.isEmpty)
+    for (final (car, j) in paying)
+      Card(
+        key: ValueKey('item-paid-by-${j.id}'),
+        margin: const EdgeInsets.only(bottom: 8),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Its purchase is in the Work done “${j.title}”'
+                '${j.tarih.isEmpty ? '' : ' (${fmtD(j.tarih)})'}, but this '
+                'part is not recorded there.',
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Was it fitted by that work? Recording it marks the part '
+                'fitted. Its money stays counted once, in that Work done.',
+                style: TextStyle(color: PL.muted, fontSize: 12),
+              ),
+              const SizedBox(height: 8),
+              FilledButton.icon(
+                key: ValueKey('item-fitted-by-${j.id}'),
+                icon: const Icon(Icons.build_circle_outlined),
+                label: Text(
+                  pieces.length > 1
+                      ? 'Yes, fitted by it (all ${pieces.length} pieces)…'
+                      : 'Yes, fitted by it…',
+                ),
+                onPressed: () {
+                  final c = st.car(car);
+                  if (c == null) return;
+                  openPage(context, JobEditor(car: c, job: j, fit: pieces));
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    if (l.lines.isEmpty && l.jobs.isEmpty && l.wishes.isEmpty && paying.isEmpty)
       Text(
         i.fitted
             ? 'Fitted, but on no part line, in no Work done and on no '
@@ -2744,8 +2793,16 @@ Future<void> linkItemToLine(
 Future<void> addItemToJob(BuildContext context, Store st, Item i) async {
   final car = await _carFor(context, st, i, 'Work done on which car?');
   if (car == null || !context.mounted) return;
+  // Work done that already has its purchase first (owner 2026-12-21).
+  final paying = {
+    for (final (_, j) in jobsPayingFor(i, {car.id: st.jobsOf(car.id)})) j.id,
+  };
   final jobs = [...st.jobsOf(car.id)]
-    ..sort((a, b) => b.tarih.compareTo(a.tarih));
+    ..sort((a, b) {
+      final p =
+          (paying.contains(b.id) ? 1 : 0) - (paying.contains(a.id) ? 1 : 0);
+      return p != 0 ? p : b.tarih.compareTo(a.tarih);
+    });
   final got = await showDialog<Object>(
     context: context,
     builder: (d) => _SearchPick<Object>(
@@ -2756,10 +2813,16 @@ Future<void> addItemToJob(BuildContext context, Store st, Item i) async {
       tile: (x) => x is Job
           ? ListTile(
               dense: true,
-              leading: const Icon(Icons.handyman_outlined),
+              leading: Icon(
+                paying.contains(x.id)
+                    ? Icons.star_outline
+                    : Icons.handyman_outlined,
+                color: paying.contains(x.id) ? PL.yellow : null,
+              ),
               title: Text(x.title),
               subtitle: Text(
                 [
+                  if (paying.contains(x.id)) 'its purchase is here',
                   if (x.tarih.isNotEmpty) fmtD(x.tarih),
                   if (x.parts.isNotEmpty) '${x.parts.length} part(s)',
                 ].join(' · '),
@@ -2778,7 +2841,7 @@ Future<void> addItemToJob(BuildContext context, Store st, Item i) async {
   if (got == null || !context.mounted) return;
   await openPage(
     context,
-    JobEditor(car: car, job: got is Job ? got : null, fit: i),
+    JobEditor(car: car, job: got is Job ? got : null, fit: [i]),
   );
 }
 
