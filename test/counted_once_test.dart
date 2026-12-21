@@ -8,6 +8,7 @@
 import 'dart:io';
 
 import 'package:carprojects/allocation.dart';
+import 'package:carprojects/job_parts.dart' show partShareLines;
 import 'package:carprojects/screens/inventory.dart' show ItemPage;
 import 'package:carprojects/screens/jobs.dart' show JobEditor;
 import 'package:carprojects/screens/notebook.dart' show WishEditor;
@@ -16,7 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'parts_first_test.dart' show loadFonts;
-import 'stage3_test.dart' show carDoc, fit, garage, item, job, settleDown;
+import 'stage3_test.dart' show carDoc, col, fit, garage, item, job, settleDown;
 
 final shots = Platform.environment['SHOTS'] == '1';
 
@@ -137,7 +138,7 @@ void main() {
             matching: find.byType(Scrollable),
           )
           .first,
-      const Offset(0, -500),
+      const Offset(0, -700),
     );
     await t.pumpAndSettle();
     expect(find.textContaining('Paid for in the cost line'), findsWidgets);
@@ -235,5 +236,177 @@ void main() {
       expect(find.textContaining('Paid so far'), findsOneWidget);
       await shot(t, '2-wish-parts-costs');
     });
+  });
+
+  group('parts with no stored share (owner 2026-12-21: Mustang)', () {
+    // Two purchases of the 997: knobs (30, one part) and handles (20, on
+    // the Work done "Door panels" by hand). Parts made without a share.
+    Future<Store> setUpNoShare() async {
+      final (db, st) = await garage();
+      final costs = carDoc(db, 'p').collection('costs');
+      for (final (id, name, v) in [
+        ('knob', 'Kapı kilidi düğmesi', 30.0),
+        ('handle', 'İç kapı kolu (2 adet)', 20.0),
+      ]) {
+        await costs.doc(id).set({
+          'item': name,
+          'tutar': v,
+          'pb': 'EUR',
+          'tarih': '2025-04-22',
+          'inv': 'parts',
+        });
+      }
+      for (final (id, name, cost) in [
+        ('k1', 'Door lock knobs', 'knob'),
+        ('h1', 'Interior door handle', 'handle'),
+      ]) {
+        await col(db, 'inventory').doc(id).set({
+          'name': name,
+          'state': 'In stock',
+          'carId': 'p',
+          'costCar': 'p',
+          'cost': cost,
+          'src': 'purchase',
+          'createdAt': '2026-12-14',
+        });
+      }
+      await st.saveJobAllocated(
+        'p',
+        job(
+          'Door panels',
+          '2026-10-01',
+          const [],
+          lines: [
+            {
+              'item': 'İç kapı kolu (2 adet)',
+              'pb': 'EUR',
+              'costIds': ['handle'],
+            },
+          ],
+        ),
+      );
+      await carDoc(db, 'p').collection('wish').doc('trim').set({
+        'title': 'Interior trim',
+        'need': 'must',
+        'status': 'Open',
+        'ord': 1,
+        'needs': [
+          {
+            'k': 'n1',
+            'name': 'Door lock knobs',
+            'items': ['k1'],
+          },
+          {
+            'k': 'n2',
+            'name': 'Interior door handle',
+            'items': ['h1'],
+          },
+        ],
+      });
+      await settleDown();
+      return st;
+    }
+
+    test('wish money: the knob counts, the handle is paid elsewhere', () async {
+      final st = await setUpNoShare();
+      final items = {for (final i in st.items) i.id: i};
+      final whole = {'knob': 30.0, 'handle': 20.0};
+      final m = partShareLines(
+        [items['k1']!, items['h1']!],
+        items,
+        'p',
+        (c) => whole[c] ?? 0,
+        taken: (c) => usesOf(
+          c,
+          whole[c] ?? 0,
+          st.jobsOf('p'),
+        ).fold(0.0, (a, u) => a + u.$2),
+      );
+      expect(m.lines.single['shares'], {'knob': 30.0});
+      expect(m.paidElsewhere.single.id, 'h1');
+    });
+
+    test('Done: the knob is fitted with its whole purchase', () async {
+      final st = await setUpNoShare();
+      final w = st.wishOf('p').singleWhere((w) => w.id == 'trim');
+      await st.wishToWork('p', w, date: '2026-12-21', fitParts: true);
+      await settleDown();
+      final j = st.jobsOf('p').singleWhere((j) => j.title == 'Interior trim');
+      expect(jobShare(j.data, 'knob', 30), 30.0);
+      expect(jobShare(j.data, 'handle', 20), 0, reason: 'paid in Door panels');
+      expect(st.item('k1')!.state, 'Fitted');
+    });
+
+    testWidgets('wishlist item shows both', (t) async {
+      t.view.physicalSize = const Size(1236, 2700);
+      t.view.devicePixelRatio = 3;
+      addTearDown(t.view.reset);
+      if (shots) await t.runAsync(loadFonts);
+      late Store st;
+      await t.runAsync(() async {
+        st = await setUpNoShare();
+        await st.setShowAll(false);
+        await settleDown();
+      });
+      await open(
+        t,
+        st,
+        WishEditor(
+          car: st.car('p')!,
+          item: st.wishOf('p').singleWhere((w) => w.id == 'trim'),
+        ),
+      );
+      await t.scrollUntilVisible(
+        find.byKey(const ValueKey('wish-costs-total')),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.pumpAndSettle();
+      expect(find.textContaining('In its linked parts'), findsOneWidget);
+      expect(
+        find.textContaining('Already paid in the Work done “Door panels”'),
+        findsOneWidget,
+      );
+      await shot(t, '3-wish-no-share-parts');
+    });
+  });
+
+  test('a Work done put under a wishlist job is a done step of it', () async {
+    final (db, st) = await garage();
+    await carDoc(db, 'p').collection('wish').doc('trim').set({
+      'title': 'Interior panels and trim',
+      'need': 'must',
+      'status': 'In progress',
+      'ord': 1,
+    });
+    final r = await st.saveJobAllocated(
+      'p',
+      job('Door panel refurbishment', '2026-10-01', const []),
+    );
+    await settleDown();
+    final j = st.jobsOf('p').singleWhere((x) => x.id == r.id);
+    final parent = st.wishOf('p').single;
+    await st.putJobUnderWish('p', j, parent);
+    await settleDown();
+    final step = st.wishOf('p').singleWhere((w) => w.job == j.id);
+    expect(step.parent, 'trim');
+    expect(step.status, 'Done');
+    expect(step.title, 'Door panel refurbishment');
+    expect(st.jobsOf('p').single.data['wish'], step.id);
+    // Moving it again moves the same step, no second one.
+    await carDoc(db, 'p').collection('wish').doc('other').set({
+      'title': 'Interior',
+      'status': 'Open',
+      'ord': 2,
+    });
+    await settleDown();
+    await st.putJobUnderWish(
+      'p',
+      j,
+      st.wishOf('p').singleWhere((w) => w.id == 'other'),
+      mine: step,
+    );
+    await settleDown();
+    expect(st.wishOf('p').where((w) => w.job == j.id).single.parent, 'other');
   });
 }

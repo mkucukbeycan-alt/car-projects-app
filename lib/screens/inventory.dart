@@ -9,7 +9,7 @@ import 'parts_map.dart';
 import '../format.dart';
 import '../assembly.dart';
 import '../inventory.dart';
-import '../job_parts.dart' show handPiecesOfPurchase, jobsPayingFor;
+import '../job_parts.dart' show handPiecesOfPurchase, jobsPayingFor, pieceShare;
 import '../models.dart';
 import '../part_history.dart';
 import '../location.dart';
@@ -985,7 +985,18 @@ class _ItemPageState extends State<ItemPage> {
                     amt(buy.tutar, buy.pb),
                     if (i.unitCost != null)
                       'this part: ${amt(i.unitCost, i.pb)} (a share, not '
-                          'added to totals)',
+                          'added to totals)'
+                    else if (buy.tutar != null &&
+                        st.items
+                                .where(
+                                  (x) =>
+                                      x.costCar == i.costCar &&
+                                      x.cost == i.cost,
+                                )
+                                .length >
+                            1)
+                      'this part: about ${amt(pieceShare(i, st.items, buy.tutar!.toDouble()), buy.pb)} '
+                          '(an equal share)',
                     if (i.alloc.isNotEmpty)
                       'share carried by ${_jobName(st, i.alloc)}',
                   ].where((s) => s.isNotEmpty).join(' · '),
