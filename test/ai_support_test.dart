@@ -9,7 +9,7 @@ import 'package:carprojects/ai_brief.dart';
 import 'package:carprojects/models.dart';
 import 'package:carprojects/photo_edit.dart' show aiPhotoCopy;
 import 'package:carprojects/screens/ask_ai.dart';
-import 'package:carprojects/screens/notebook.dart' show NotebookTab;
+import 'package:carprojects/screens/notebook.dart' show NotebookTab, NoteEditor;
 import 'package:carprojects/net_photo.dart';
 import 'package:carprojects/store.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
@@ -625,6 +625,108 @@ Rejected - 8 mm rear spacers
     expect(sharedText, contains('PHOTOS ATTACHED TO THIS MESSAGE (2'));
     expect(sharedText, contains('1. 02.11.2026 · Part number · part no. seen'));
     expect(sharedText, contains('2. 01.10.2026 · Condition'));
+  });
+
+  group('Gemini writes the CONCLUSION on one line (owner 2026-12-22)', () {
+    const one =
+        'CONCLUSION DECIDED: Treat C8OZ-7515-A as an unconfirmed candidate '
+        'because the bellhousing has a ball-stud pivot. OPEN: Exact clutch '
+        'fork part number; need bellhousing depth and snout OD. REJECTED: '
+        'Ordering C8OZ-7515-A solely from the RAN-BM tag, because the fork '
+        'must match the pivot geometry.';
+    const whole =
+        'You cannot safely confirm a single exact clutch fork part number '
+        'yet. Keep the window open: it was cut.\n'
+        '* RECORD: Your transmission is a Ford 3-speed Toploader.\n'
+        '* GENERAL: C8OZ-7515-A is a stamped-steel fork.\n'
+        'Note: Please confirm whether you approve the findings above.\n'
+        '$one';
+
+    void check(List<ConclusionLine> ls) {
+      expect(ls.map((l) => l.kind), ['Decided', 'Open', 'Rejected']);
+      expect(
+        ls[0].text,
+        'Treat C8OZ-7515-A as an unconfirmed candidate because the '
+        'bellhousing has a ball-stud pivot.',
+      );
+      expect(ls[1].text, startsWith('Exact clutch fork part number'));
+      expect(ls[2].text, endsWith('must match the pivot geometry.'));
+    }
+
+    test('only the conclusion pasted', () => check(readConclusion(one)));
+    test('the whole answer pasted', () => check(readConclusion(whole)));
+    test('bold labels on one line', () {
+      check(
+        readConclusion(
+          one
+              .replaceFirst('CONCLUSION', '**CONCLUSION**')
+              .replaceAll('DECIDED:', '**DECIDED:**')
+              .replaceAll('OPEN:', '**OPEN:**')
+              .replaceAll('REJECTED:', '**REJECTED:**'),
+        ),
+      );
+    });
+    test('"open" inside a sentence is not a label', () {
+      final ls = readConclusion(
+        'CONCLUSION\nDECIDED: Leave the vent open: it breathes better.\n',
+      );
+      expect(ls.single.text, 'Leave the vent open: it breathes better.');
+    });
+  });
+
+  testWidgets('the question and the whole answer are kept with the lines', (
+    t,
+  ) async {
+    final st = await _ui(t);
+    const whole =
+        'Long reasoning here.\nCONCLUSION DECIDED: Keep the 5 mm spacers. '
+        'OPEN: Which bolts? REJECTED: 8 mm spacers.';
+    await _open(
+      t,
+      st,
+      SaveAnswerPage(
+        car: st.car('p')!,
+        system: 'Chassis',
+        question: 'Which spacers should I keep?',
+      ),
+    );
+    expect(find.text('Which spacers should I keep?'), findsOneWidget);
+    await t.enterText(find.byKey(const Key('ai-answer')), whole);
+    await t.tap(find.text('Read it'));
+    await t.pumpAndSettle();
+    expect(find.text('DECIDED'), findsOneWidget);
+    expect(find.text('OPEN QUESTION'), findsOneWidget);
+    expect(find.text('REJECTED'), findsOneWidget);
+    await t.tap(find.text('Save').first);
+    await t.pumpAndSettle();
+    await t.runAsync(settleDown);
+    await t.pumpAndSettle();
+    final n = st.notesOf('p').singleWhere((n) => n.src == 'ai');
+    expect(n.title, 'Keep the 5 mm spacers.');
+    expect(n.question, 'Which spacers should I keep?');
+    expect(n.answer, whole);
+
+    // The note shows the chat, and editing the note keeps it.
+    await _open(t, st, NoteEditor(car: st.car('p')!, note: n));
+    await t.scrollUntilVisible(
+      find.byKey(const Key('ai-chat')),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.pumpAndSettle();
+    expect(find.text('From a chat with ChatGPT'), findsOneWidget);
+    await t.tap(find.byKey(const Key('ai-chat')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Long reasoning here.'), findsOneWidget);
+    await _shot(t, '7-chat-kept');
+    await t.tap(find.text('Save').first);
+    await t.pumpAndSettle();
+    await t.runAsync(settleDown);
+    final kept = st.notesOf('p').singleWhere((x) => x.id == n.id);
+    expect(
+      (kept.question, kept.answer, kept.approved),
+      (n.question, whole, n.approved),
+    );
   });
 
   test('an old entry with no status still reads as Settled', () {

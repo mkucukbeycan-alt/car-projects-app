@@ -21,6 +21,10 @@ import '../widgets.dart';
 /// The AI picked last, offered first when an answer is pasted back.
 String lastAi = 'ChatGPT';
 
+/// The question last copied or sent per car, offered when the answer is
+/// pasted back (owner 2026-12-22: keep the question with the answer).
+final lastQuestion = <String, String>{};
+
 /// Most photos sent in one message (ChatGPT and Gemini take about 10).
 const maxAiPhotos = 10;
 
@@ -286,6 +290,7 @@ class _AskAiPageState extends State<AskAiPage> {
   Future<void> _copy(String text, [String? ai]) async {
     await Clipboard.setData(ClipboardData(text: text));
     if (ai != null) lastAi = ai;
+    lastQuestion[widget.car.id] = question.text.trim();
     if (!mounted) return;
     snack(
       context,
@@ -304,6 +309,7 @@ class _AskAiPageState extends State<AskAiPage> {
   /// Sends the text with the ticked photos through the share sheet; the
   /// text is copied too, for an AI that takes only the pictures.
   Future<void> _send(String text, List<CarPhoto> photos) async {
+    lastQuestion[widget.car.id] = question.text.trim();
     setState(() {
       sending = true;
       prepared = 0;
@@ -656,8 +662,14 @@ class _AskAiPageState extends State<AskAiPage> {
             child: TextButton.icon(
               icon: const Icon(Icons.content_paste, size: 18),
               label: const Text('Save an AI answer now'),
-              onPressed: () =>
-                  openPage(context, SaveAnswerPage(car: car, system: system)),
+              onPressed: () => openPage(
+                context,
+                SaveAnswerPage(
+                  car: car,
+                  system: system,
+                  question: question.text,
+                ),
+              ),
             ),
           ),
         ],
@@ -709,11 +721,15 @@ class SaveAnswerPage extends StatefulWidget {
 
   /// Text to start with (tests and screenshots).
   final String initial;
+
+  /// What was asked; null = the question last copied for this car.
+  final String? question;
   const SaveAnswerPage({
     super.key,
     required this.car,
     this.system,
     this.initial = '',
+    this.question,
   });
   @override
   State<SaveAnswerPage> createState() => _SaveAnswerPageState();
@@ -721,6 +737,9 @@ class SaveAnswerPage extends StatefulWidget {
 
 class _SaveAnswerPageState extends State<SaveAnswerPage> {
   late final answer = TextEditingController(text: widget.initial);
+  late final question = TextEditingController(
+    text: widget.question ?? lastQuestion[widget.car.id] ?? '',
+  );
   late String ai = lastAi;
   final other = TextEditingController();
   List<ConclusionLine>? lines;
@@ -736,6 +755,7 @@ class _SaveAnswerPageState extends State<SaveAnswerPage> {
   @override
   void dispose() {
     answer.dispose();
+    question.dispose();
     other.dispose();
     for (final c in texts.values) {
       c.dispose();
@@ -785,6 +805,8 @@ class _SaveAnswerPageState extends State<SaveAnswerPage> {
         from: _from,
         today: todayStr(),
         system: widget.system,
+        question: question.text,
+        answer: answer.text,
       ),
     );
     setState(() => done[i] = 'saved');
@@ -808,6 +830,17 @@ class _SaveAnswerPageState extends State<SaveAnswerPage> {
           if (ai == 'Other') tf(other, 'Name (e.g. Perplexity, my mechanic)'),
           if (ls == null) ...[
             TextField(
+              key: const Key('ai-asked'),
+              controller: question,
+              minLines: 1,
+              maxLines: 4,
+              decoration: const InputDecoration(
+                labelText: 'What you asked (optional)',
+                hintText: 'Kept with the saved lines',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
               key: const Key('ai-answer'),
               controller: answer,
               minLines: 5,
@@ -815,7 +848,8 @@ class _SaveAnswerPageState extends State<SaveAnswerPage> {
               decoration: const InputDecoration(
                 labelText: 'The AI answer',
                 hintText:
-                    'Paste the end of the chat, with its CONCLUSION block',
+                    'Paste the whole answer, or only its CONCLUSION. The '
+                    'whole text is kept with the lines you save.',
               ),
             ),
             const SizedBox(height: 10),
@@ -971,4 +1005,63 @@ class _SaveAnswerPageState extends State<SaveAnswerPage> {
       ),
     );
   }
+}
+
+/// On a note saved from an AI chat: what was asked and the whole reply,
+/// to read again (owner 2026-12-22).
+class AiChatCard extends StatelessWidget {
+  final NoteEntry note;
+  const AiChatCard({super.key, required this.note});
+
+  @override
+  Widget build(BuildContext context) => Card(
+    margin: EdgeInsets.zero,
+    child: ExpansionTile(
+      key: const Key('ai-chat'),
+      leading: const Icon(Icons.forum_outlined),
+      title: Text(
+        note.from.isEmpty ? 'From an AI chat' : 'From a chat with ${note.from}',
+      ),
+      subtitle: note.question.isEmpty
+          ? null
+          : Text(note.question, maxLines: 2, overflow: TextOverflow.ellipsis),
+      childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (note.question.isNotEmpty) ...[
+          const Text(
+            'WHAT YOU ASKED',
+            style: TextStyle(fontSize: 11.5, color: PL.muted),
+          ),
+          const SizedBox(height: 4),
+          SelectableText(note.question),
+          const SizedBox(height: 12),
+        ],
+        if (note.answer.isNotEmpty) ...[
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'THE WHOLE ANSWER',
+                  style: TextStyle(fontSize: 11.5, color: PL.muted),
+                ),
+              ),
+              TextButton.icon(
+                icon: const Icon(Icons.content_copy, size: 16),
+                label: const Text('Copy'),
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: note.answer));
+                  if (context.mounted) snack(context, 'Copied.');
+                },
+              ),
+            ],
+          ),
+          SelectableText(
+            note.answer,
+            style: const TextStyle(fontSize: 13.5, height: 1.4),
+          ),
+        ],
+      ],
+    ),
+  );
 }
