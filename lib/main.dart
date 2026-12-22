@@ -9,6 +9,7 @@ import 'screens/cars.dart';
 import 'screens/global_nav.dart';
 import 'screens/more.dart';
 import 'screens/search.dart';
+import 'side_scroll.dart';
 import 'store.dart';
 import 'updater.dart';
 import 'theme.dart';
@@ -31,6 +32,7 @@ class CarProjectsApp extends StatelessWidget {
       themeMode: ThemeMode.dark,
       theme: PL.theme(),
       darkTheme: PL.theme(),
+      scrollBehavior: const AppScrollBehavior(),
       builder: appFrame,
       home: const AuthGate(),
     );
