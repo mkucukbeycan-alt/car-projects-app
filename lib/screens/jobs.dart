@@ -1640,8 +1640,9 @@ class _JobEditorState extends State<JobEditor> {
           const Text(
             'Link a line to expenses already in the ledger (⋮ › Link '
             'expenses): they count in this job\'s total at their own date '
-            'and currency, and can be shared between jobs. The job never '
-            'adds to the car\'s spending: the ledger does.',
+            'and currency, and can be shared between jobs. An amount typed '
+            'here without a link is added to the car\'s costs at the date '
+            'of this work; money is always counted once.',
             style: TextStyle(color: PL.muted, fontSize: 12),
           ),
         ],

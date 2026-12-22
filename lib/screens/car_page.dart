@@ -15,6 +15,7 @@ import '../plan.dart';
 import '../shelf.dart';
 import '../store.dart';
 import '../theme.dart';
+import '../typed_costs.dart';
 import '../widgets.dart';
 import 'car_report.dart';
 import 'cost_editor.dart';
@@ -114,7 +115,11 @@ class _CarMoneyState extends State<CarMoney> {
       // Part costs moved to the garage when the car was sold.
       ...movedOutOf(car.id, st.gcosts, costs),
     ];
-    final t = carTotals(car, [...costs, ...charged], budgets, m);
+    // Amounts typed straight into Work done, not in the ledger.
+    final typed = typedCostsOf(st.jobsOf(car.id), costs);
+    final listed = [...costs, ...typed.counted]
+      ..sort((a, b) => b.tarih.compareTo(a.tarih));
+    final t = carTotals(car, [...listed, ...charged], budgets, m);
     final projects = {...car.projects, ...costs.map((c) => c.project)}
       ..remove('');
     return Scaffold(
@@ -132,7 +137,7 @@ class _CarMoneyState extends State<CarMoney> {
               ),
             ),
       body: _seg(
-        ['Report', 'Costs (${costs.length})', 'Budget (${budgets.length})'],
+        ['Report', 'Costs (${listed.length})', 'Budget (${budgets.length})'],
         money,
         (i) => money = i,
         switch (money) {
@@ -148,14 +153,15 @@ class _CarMoneyState extends State<CarMoney> {
             builder: (q, _) => _costsTab(
               context,
               car,
-              costs,
+              listed,
+              typed.same,
               t,
               projects.toList()..sort(),
               m,
               q,
             ),
           ),
-          _ => _summary(context, st, car, t, m, charged),
+          _ => _summary(context, st, car, t, m, listed, charged),
         },
       ),
     );
@@ -169,6 +175,7 @@ class _CarMoneyState extends State<CarMoney> {
     Car car,
     CarTotals t,
     Money m,
+    List<Cost> costs,
     List<Cost> charged,
   ) {
     final cur = car.currency;
@@ -184,7 +191,7 @@ class _CarMoneyState extends State<CarMoney> {
       children: [
         CarReportView(
           car: car,
-          costs: [...st.costsOf(car.id), ...charged],
+          costs: [...costs, ...charged],
           budgetLeft: t.budgetLeft,
           openBudgets: t.openBudgets,
         ),
@@ -339,6 +346,7 @@ class _CarMoneyState extends State<CarMoney> {
     BuildContext context,
     Car car,
     List<Cost> all,
+    List<(Cost, Cost)> same,
     CarTotals t,
     List<String> projects,
     Money m,
@@ -416,6 +424,28 @@ class _CarMoneyState extends State<CarMoney> {
           ),
         ),
         for (final c in list) _CostTile(car: car, cost: c, m: m),
+        if (same.isNotEmpty && q.isEmpty) ...[
+          const SectionTitle('Typed in Work done, already in Costs'),
+          for (final (l, c) in same)
+            ListTile(
+              dense: true,
+              title: Text(l.item),
+              subtitle: Text(
+                'Taken as the same payment as “${c.item}”, ${fmtD(c.tarih)}',
+              ),
+              trailing: Text(amt(l.tutar, l.pb)),
+              onTap: () => openTypedCost(context, car, l),
+            ),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              'Not added again: the same amount is in Costs within a week. '
+              'If it was a separate payment, add it as a cost and link it to '
+              'the line in Work done.',
+              style: TextStyle(color: PL.muted, fontSize: 12),
+            ),
+          ),
+        ],
         if (list.isEmpty)
           const Padding(
             padding: EdgeInsets.all(32),
@@ -491,7 +521,9 @@ class _CostTile extends StatelessWidget {
     final c = cost;
     final v = valueOf(c, car, m);
     return InkWell(
-      onTap: () => openPage(context, CostEditor(car: car, cost: c)),
+      onTap: () => isTypedCostId(c.id)
+          ? openTypedCost(context, car, c)
+          : openPage(context, CostEditor(car: car, cost: c)),
       child: Container(
         padding: const EdgeInsets.fromLTRB(0, 8, 16, 8),
         decoration: const BoxDecoration(
@@ -516,6 +548,7 @@ class _CostTile extends StatelessWidget {
                       c.tarih.isEmpty ? 'no date' : fmtD(c.tarih),
                       c.type.label,
                       if (c.project.isNotEmpty) c.project,
+                      if (isTypedCostId(c.id)) 'from Work done',
                     ].join(' · '),
                     style: const TextStyle(fontSize: 12, color: PL.muted),
                   ),
