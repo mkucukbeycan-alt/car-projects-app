@@ -729,6 +729,85 @@ Rejected - 8 mm rear spacers
     );
   });
 
+  testWidgets('saved lines go to the system the question was asked under', (
+    t,
+  ) async {
+    final st = await _ui(t);
+    // His clutch fork answer: "spring-clip" and "pivot geometry" made the
+    // guess Chassis for two of the three lines.
+    const one =
+        'CONCLUSION DECIDED: Treat C8OZ-7515-A as an unconfirmed candidate '
+        'because the bellhousing has a ball-stud pivot and a modified/cut '
+        'fork window rather than a standard unmodified spring-clip setup. '
+        'OPEN: Exact clutch fork part number. REJECTED: Ordering C8OZ-7515-A '
+        'solely from the tag, because the fork must match the bellhousing '
+        'pivot geometry.';
+    lastSystem['p'] = 'Transmission';
+    addTearDown(lastSystem.clear);
+    await _open(t, st, SaveAnswerPage(car: st.car('p')!, initial: one));
+    for (var i = 0; i < 3; i++) {
+      expect(
+        find.descendant(
+          of: find.byKey(Key('ai-line-system-$i')),
+          matching: find.text('Transmission'),
+        ),
+        findsOneWidget,
+        reason: 'line $i',
+      );
+    }
+    // One line changed by hand.
+    await t.tap(find.byKey(const Key('ai-line-system-2')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Engine').last);
+    await t.pumpAndSettle();
+    await _shot(t, '8-line-systems');
+    for (var i = 0; i < 3; i++) {
+      await t.tap(find.text('Save').first);
+      await t.pumpAndSettle();
+    }
+    await t.runAsync(settleDown);
+    final saved = {
+      for (final n in st.notesOf('p').where((n) => n.src == 'ai'))
+        n.status: n.system,
+    };
+    expect(saved, {
+      'Settled': 'Transmission',
+      'Open': 'Transmission',
+      'Rejected': 'Engine',
+    });
+  });
+
+  testWidgets('no system known: guessed from the question, one for all', (
+    t,
+  ) async {
+    final st = await _ui(t);
+    await _open(
+      t,
+      st,
+      SaveAnswerPage(
+        car: st.car('p')!,
+        question: 'Which clutch fork fits my Toploader bellhousing?',
+        initial: 'CONCLUSION\nDECIDED: Keep the spring-clip.\nOPEN: x y z',
+      ),
+    );
+    expect(find.text('Transmission'), findsNWidgets(3));
+    // A chip sets every line at once.
+    await t.scrollUntilVisible(
+      find.text('Chassis'),
+      120,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const Key('ai-systems')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.text('Chassis'));
+    await t.pumpAndSettle();
+    expect(find.text('Chassis'), findsNWidgets(3));
+  });
+
   test('an old entry with no status still reads as Settled', () {
     final n = NoteEntry('x', {'kind': 'Decision', 'title': 'a'});
     expect((n.status, n.rejected, n.approved), ('Settled', false, ''));

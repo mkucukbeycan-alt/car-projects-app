@@ -25,6 +25,11 @@ String lastAi = 'ChatGPT';
 /// pasted back (owner 2026-12-22: keep the question with the answer).
 final lastQuestion = <String, String>{};
 
+/// The system last asked under per car (null = the whole car), so lines
+/// pasted back land there (owner 2026-12-22: clutch fork lines asked under
+/// Transmission were filed under Chassis, guessed from "spring-clip").
+final lastSystem = <String, String?>{};
+
 /// Most photos sent in one message (ChatGPT and Gemini take about 10).
 const maxAiPhotos = 10;
 
@@ -291,6 +296,7 @@ class _AskAiPageState extends State<AskAiPage> {
     await Clipboard.setData(ClipboardData(text: text));
     if (ai != null) lastAi = ai;
     lastQuestion[widget.car.id] = question.text.trim();
+    lastSystem[widget.car.id] = system;
     if (!mounted) return;
     snack(
       context,
@@ -310,6 +316,7 @@ class _AskAiPageState extends State<AskAiPage> {
   /// text is copied too, for an AI that takes only the pictures.
   Future<void> _send(String text, List<CarPhoto> photos) async {
     lastQuestion[widget.car.id] = question.text.trim();
+    lastSystem[widget.car.id] = system;
     setState(() {
       sending = true;
       prepared = 0;
@@ -741,6 +748,19 @@ class _SaveAnswerPageState extends State<SaveAnswerPage> {
     text: widget.question ?? lastQuestion[widget.car.id] ?? '',
   );
   late String ai = lastAi;
+
+  /// The system for every line: the one asked under, else one guessed
+  /// from the question; null = guessed line by line.
+  late String? system =
+      widget.system ??
+      lastSystem[widget.car.id] ??
+      switch (systemOf('', question.text)) {
+        'General' => null,
+        final g => g,
+      };
+
+  /// A different system picked for one line.
+  final lineSystem = <int, String>{};
   final other = TextEditingController();
   List<ConclusionLine>? lines;
   final texts = <int, TextEditingController>{};
@@ -791,6 +811,9 @@ class _SaveAnswerPageState extends State<SaveAnswerPage> {
 
   String get _from => ai == 'Other' ? other.text.trim() : ai;
 
+  String _systemOf(int i) =>
+      lineSystem[i] ?? system ?? systemOf('', texts[i]!.text);
+
   void _save(int i) {
     final l = lines![i];
     final t = texts[i]!.text.trim();
@@ -804,7 +827,7 @@ class _SaveAnswerPageState extends State<SaveAnswerPage> {
         text: t,
         from: _from,
         today: todayStr(),
-        system: widget.system,
+        system: _systemOf(i),
         question: question.text,
         answer: answer.text,
       ),
@@ -881,6 +904,38 @@ class _SaveAnswerPageState extends State<SaveAnswerPage> {
                 ),
               ],
             ),
+            if (ls.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                system == null
+                    ? 'System: guessed for each line. Pick one for all:'
+                    : 'System for these lines:',
+                style: const TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 6),
+              SizedBox(
+                height: 40,
+                child: ListView(
+                  key: const Key('ai-systems'),
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    for (final x in systems)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ChoiceChip(
+                          label: Text(x),
+                          selected: system == x,
+                          visualDensity: VisualDensity.compact,
+                          onSelected: (_) => setState(() {
+                            system = system == x ? null : x;
+                            lineSystem.clear();
+                          }),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
             if (ls.isEmpty)
               const Padding(
                 padding: EdgeInsets.only(top: 8),
@@ -904,7 +959,7 @@ class _SaveAnswerPageState extends State<SaveAnswerPage> {
       _ => const Color(0xFFFF8A80),
     };
     final state = done[i];
-    final sys = widget.system ?? systemOf('', texts[i]!.text);
+    final sys = _systemOf(i);
     return Card(
       margin: const EdgeInsets.only(top: 10),
       child: Padding(
@@ -942,11 +997,53 @@ class _SaveAnswerPageState extends State<SaveAnswerPage> {
                   color: PL.muted,
                 ),
               ),
-            Text(
-              l.kind == 'Rejected'
-                  ? 'Kept as history, so no AI suggests it again · $sys'
-                  : 'Goes to Knowledge · $sys',
-              style: const TextStyle(fontSize: 12, color: PL.muted),
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  l.kind == 'Rejected'
+                      ? 'Kept as history, so no AI suggests it again · '
+                      : 'Goes to Knowledge · ',
+                  style: const TextStyle(fontSize: 12, color: PL.muted),
+                ),
+                if (state != null)
+                  Text(
+                    sys,
+                    style: const TextStyle(fontSize: 12, color: PL.muted),
+                  )
+                else
+                  PopupMenuButton<String>(
+                    key: Key('ai-line-system-$i'),
+                    tooltip: 'Change the system',
+                    initialValue: sys,
+                    onSelected: (v) => setState(() => lineSystem[i] = v),
+                    itemBuilder: (_) => [
+                      for (final x in systems)
+                        PopupMenuItem(value: x, child: Text(x)),
+                    ],
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            sys,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: PL.purple,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const Icon(
+                            Icons.arrow_drop_down,
+                            size: 18,
+                            color: PL.purple,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
             ),
             const SizedBox(height: 6),
             if (state == null)
