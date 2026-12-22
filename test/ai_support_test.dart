@@ -4,8 +4,10 @@
 // screenshots (flutter test --update-goldens test/ai_support_test.dart).
 import 'dart:io';
 
+import 'package:image/image.dart' as im;
 import 'package:carprojects/ai_brief.dart';
 import 'package:carprojects/models.dart';
+import 'package:carprojects/photo_edit.dart' show aiPhotoCopy;
 import 'package:carprojects/screens/ask_ai.dart';
 import 'package:carprojects/screens/notebook.dart' show NotebookTab;
 import 'package:carprojects/net_photo.dart';
@@ -577,6 +579,11 @@ Rejected - 8 mm rear spacers
       fetched.add(url);
       return Uint8List.fromList([1, 2, 3]);
     };
+    var shrunk = 0;
+    aiShrink = (b) async {
+      shrunk++;
+      return b;
+    };
     aiShare = (text, files) async {
       sharedText = text;
       sharedFiles = [for (final f in files) '${f.mimeType}'];
@@ -614,6 +621,7 @@ Rejected - 8 mm rear spacers
     await t.pumpAndSettle();
     expect(fetched, ['https://x/aos.jpg', 'https://x/pump.jpg']);
     expect(sharedFiles, ['image/jpeg', 'image/jpeg']);
+    expect(shrunk, 2);
     expect(sharedText, contains('PHOTOS ATTACHED TO THIS MESSAGE (2'));
     expect(sharedText, contains('1. 02.11.2026 · Part number · part no. seen'));
     expect(sharedText, contains('2. 01.10.2026 · Condition'));
@@ -622,5 +630,19 @@ Rejected - 8 mm rear spacers
   test('an old entry with no status still reads as Settled', () {
     final n = NoteEntry('x', {'kind': 'Decision', 'title': 'a'});
     expect((n.status, n.rejected, n.approved), ('Settled', false, ''));
+  });
+
+  test('a photo for the AI is made light: 1600 px long side, upright', () {
+    final big = im.Image(width: 4000, height: 3000);
+    final out = aiPhotoCopy(im.encodeJpg(big, quality: 95));
+    final back = im.decodeJpg(out)!;
+    expect((back.width, back.height), (1600, 1200));
+    final tall = im.decodeJpg(
+      aiPhotoCopy(im.encodeJpg(im.Image(width: 3000, height: 4000))),
+    )!;
+    expect((tall.width, tall.height), (1200, 1600));
+    // Not a picture: sent as it is.
+    final junk = Uint8List.fromList([1, 2, 3]);
+    expect(aiPhotoCopy(junk), junk);
   });
 }
