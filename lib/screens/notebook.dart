@@ -437,6 +437,10 @@ class _NoteEditorState extends State<NoteEditor> {
       'from': from.text,
       'src': n?.src,
       'task': task,
+      // Kept from an AI chat; not edited here.
+      'approved': n?.approved,
+      'question': n?.question,
+      'answer': n?.answer,
     }, id: n?.id);
     Navigator.pop(context);
   }
@@ -479,6 +483,12 @@ class _NoteEditorState extends State<NoteEditor> {
         padding: const EdgeInsets.all(16),
         children: [
           ChoiceRow(noteKinds, kind, (v) => setState(() => kind = v)),
+          // The chat it came from, first, so it is easy to find again.
+          if (n != null && (n!.question.isNotEmpty || n!.answer.isNotEmpty))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: AiChatCard(note: n!),
+            ),
           tf(
             title,
             switch (kind) {

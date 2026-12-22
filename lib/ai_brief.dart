@@ -482,11 +482,31 @@ final _heading = RegExp(
   caseSensitive: false,
 );
 
+/// A CONCLUSION heading followed on the same line by its first label
+/// ("CONCLUSION DECIDED: …").
+final _inlineHeading = RegExp(
+  r'(conclusions?)[\s*_:]*(?=\**\s*(?:decided|decision|open|rejected)\b)',
+  caseSensitive: false,
+);
+
+/// A label in capitals after some text on the same line ("… OPEN: …").
+final _inlineLabel = RegExp(
+  r'''([^\s*_>\-•])[ \t]+(\**)(DECIDED|DECISION|OPEN QUESTION|OPEN|REJECTED)(\**)[ \t]*:''',
+);
+
+/// Owner 2026-12-22: Gemini wrote "CONCLUSION DECIDED: … OPEN: …
+/// REJECTED: …" on one line. Each label is put on its own line before the
+/// block is read. Only labels in capitals with a colon count mid-line, so
+/// ordinary words such as "open" in a sentence are left alone.
+String splitLabels(String text) => text
+    .replaceAllMapped(_inlineHeading, (m) => '${m[1]}\n')
+    .replaceAllMapped(_inlineLabel, (m) => '${m[1]}\n${m[2]}${m[3]}${m[4]}:');
+
 /// Reads the lines of the CONCLUSION block in [answer]. Without a
 /// CONCLUSION heading, the labelled lines anywhere in the text are read.
 /// A line that carries on the one before it (no label) is joined to it.
 List<ConclusionLine> readConclusion(String answer) {
-  var lines = answer.replaceAll('\r', '').split('\n');
+  var lines = splitLabels(answer.replaceAll('\r', '')).split('\n');
   final start = lines.lastIndexWhere((l) => _heading.hasMatch(l));
   if (start >= 0) lines = lines.sublist(start + 1);
   final out = <(String, StringBuffer)>[];
@@ -534,6 +554,8 @@ Map<String, dynamic> conclusionNote(
   required String from,
   required String today,
   String? system,
+  String question = '',
+  String answer = '',
 }) {
   final t = text.trim();
   // A short first sentence is the title; a long line keeps the rest as
@@ -558,5 +580,9 @@ Map<String, dynamic> conclusionNote(
     'from': from,
     'approved': today,
     'src': 'ai',
+    // Owner 2026-12-22: keep what was asked and the whole reply with the
+    // lines saved from it, to read again later.
+    if (question.trim().isNotEmpty) 'question': question.trim(),
+    if (answer.trim().isNotEmpty) 'answer': answer.trim(),
   };
 }

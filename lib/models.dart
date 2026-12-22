@@ -1275,6 +1275,11 @@ class NoteEntry {
   /// When the owner approved it, for a line brought back from an AI chat
   /// (YYYY-MM-DD); '' for entries he wrote himself.
   final String approved;
+
+  /// For a line saved from an AI chat: what was asked and the AI's whole
+  /// reply, as pasted (owner 2026-12-22); '' otherwise.
+  final String question;
+  final String answer;
   bool get rejected => status == 'Rejected';
 
   NoteEntry(this.id, Map<String, dynamic> m)
@@ -1294,6 +1299,8 @@ class NoteEntry {
       from = _s(m['from']),
       src = _s(m['src']),
       approved = _s(m['approved']),
+      question = _s(m['question']),
+      answer = _s(m['answer']),
       system = systemName(_s(m['system']), _noteWords(m)).isNotEmpty
           ? systemName(_s(m['system']), _noteWords(m))
           : systemOf(_s(m['group']), _s(m['title'])),
