@@ -2,7 +2,7 @@
 // the car into any AI chat, and "Save an AI answer" brings its CONCLUSION
 // back, one line at a time, each saved only when the owner taps Save.
 import 'package:firebase_storage/firebase_storage.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show compute, kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:garage_money/garage_money.dart' show todayStr;
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../ai_brief.dart';
 import '../models.dart';
 import '../net_photo.dart';
+import '../photo_edit.dart' show aiPhotoCopy;
 import '../store.dart';
 import '../systems.dart';
 import '../theme.dart';
@@ -26,6 +27,11 @@ const maxAiPhotos = 10;
 /// Reads a saved photo's file. Tests replace it.
 Future<Uint8List?> Function(String url) aiPhotoBytes = (url) =>
     FirebaseStorage.instance.refFromURL(url).getData(40 * 1024 * 1024);
+
+/// Makes a photo light enough to send (off the screen's thread). Tests
+/// replace it.
+Future<Uint8List> Function(Uint8List bytes) aiShrink = (b) =>
+    compute(aiPhotoCopy, b);
 
 /// Shares text and photos through the phone's share sheet. Tests replace it.
 Future<void> Function(String text, List<XFile> files) aiShare = (text, files) =>
@@ -220,6 +226,9 @@ class _AskAiPageState extends State<AskAiPage> {
   var prices = false;
   var sending = false;
 
+  /// Photos made ready so far while sending.
+  var prepared = 0;
+
   /// Photos ticked to send, in the order ticked.
   late final picked = <String>{
     if (widget.part.isNotEmpty)
@@ -295,28 +304,39 @@ class _AskAiPageState extends State<AskAiPage> {
   /// Sends the text with the ticked photos through the share sheet; the
   /// text is copied too, for an AI that takes only the pictures.
   Future<void> _send(String text, List<CarPhoto> photos) async {
-    setState(() => sending = true);
+    setState(() {
+      sending = true;
+      prepared = 0;
+    });
     await Clipboard.setData(ClipboardData(text: text));
-    final files = <XFile>[];
-    var failed = 0;
-    for (var i = 0; i < photos.length; i++) {
+    // Fetched together, made light (about 1600 px, a few hundred KB each)
+    // a few at a time, so ten photos share and upload quickly (owner
+    // 2026-12-22). The originals in the app stay full size.
+    final out = List<XFile?>.filled(photos.length, null);
+    Future<void> one(int i) async {
       try {
         final b = await aiPhotoBytes(photos[i].url);
-        if (b == null) {
-          failed++;
-        } else {
-          files.add(
-            XFile.fromData(
-              b,
-              mimeType: 'image/jpeg',
-              name: 'photo-${i + 1}.jpg',
-            ),
-          );
-        }
+        if (b == null) return;
+        final small = await aiShrink(b);
+        out[i] = XFile.fromData(
+          small,
+          mimeType: 'image/jpeg',
+          name: 'photo-${i + 1}.jpg',
+        );
       } catch (_) {
-        failed++;
+        // Counted as failed below.
+      } finally {
+        if (mounted) setState(() => prepared++);
       }
     }
+
+    for (var i = 0; i < photos.length; i += 3) {
+      await Future.wait([
+        for (var k = i; k < i + 3 && k < photos.length; k++) one(k),
+      ]);
+    }
+    final files = [for (final f in out) ?f];
+    final failed = photos.length - files.length;
     if (!mounted) return;
     setState(() => sending = false);
     if (files.isEmpty) {
@@ -586,7 +606,9 @@ class _AskAiPageState extends State<AskAiPage> {
                     )
                   : const Icon(Icons.send),
               label: Text(
-                'Send with ${sent.length} photo${sent.length == 1 ? '' : 's'}',
+                sending
+                    ? 'Making photos light: $prepared of ${sent.length}'
+                    : 'Send with ${sent.length} photo${sent.length == 1 ? '' : 's'}',
               ),
               onPressed: sending ? null : () => _send(text, sent),
             ),

@@ -98,3 +98,34 @@ Uint8List applyPhotoEdit(
 /// [applyPhotoEdit] in one argument, for running off the screen's thread.
 Uint8List applyPhotoEditJob((Uint8List, PhotoEdit, int, int) a) =>
     applyPhotoEdit(a.$1, a.$2, shownW: a.$3, shownH: a.$4);
+
+/// A light copy of a photo for an AI chat (owner 2026-12-22: ten
+/// full-size photos took too long to share and to upload): upright, the
+/// longest side at most [maxSide] pixels, JPEG [quality]. A picture that
+/// cannot be read is returned as it is.
+Uint8List aiPhotoCopy(Uint8List bytes, {int maxSide = 1600, int quality = 80}) {
+  im.Image o;
+  try {
+    o = uprightOf(bytes);
+  } catch (_) {
+    return bytes;
+  }
+  final long = o.width > o.height ? o.width : o.height;
+  if (long > maxSide) {
+    o = o.width >= o.height
+        ? im.copyResize(
+            o,
+            width: maxSide,
+            interpolation: im.Interpolation.average,
+          )
+        : im.copyResize(
+            o,
+            height: maxSide,
+            interpolation: im.Interpolation.average,
+          );
+  } else if (bytes.length < 600 * 1024) {
+    return bytes;
+  }
+  o.exif = im.ExifData();
+  return im.encodeJpg(o, quality: quality);
+}
