@@ -7,6 +7,7 @@ import 'package:garage_money/garage_money.dart';
 import 'allocation.dart' show jobShares;
 import 'calc.dart';
 import 'models.dart';
+import 'typed_costs.dart' show isTypedCostId;
 
 /// Which costs a report covers: all, one calendar year, or the last 12
 /// months up to today.
@@ -274,8 +275,11 @@ Map<String, Map<String, double>> costSystems(
       add(b.system, withUnit ? i.unitCost! / whole : 1 / pieces.length);
     }
     if (m.isEmpty) {
-      // A garage part charged to this car by a Work done: 'gjob:<job>:…'.
-      final charged = c.id.startsWith('gjob:') ? c.id.split(':')[1] : '';
+      // A garage part charged to this car by a Work done ('gjob:<job>:…')
+      // or an amount typed into one ('job:<job>:…').
+      final charged = c.id.startsWith('gjob:') || isTypedCostId(c.id)
+          ? c.id.split(':')[1]
+          : '';
       for (final j in [
         if (charged.isNotEmpty) ?jobsById[charged],
         if (charged.isEmpty) ...jobs,

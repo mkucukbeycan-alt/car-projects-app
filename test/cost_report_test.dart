@@ -413,9 +413,10 @@ void main() {
       expect(find.text('Summary'), findsNothing);
       expect(find.text('€100,000'), findsOneWidget);
       expect(find.text('Car, bought 14.03.2025'), findsOneWidget);
-      expect(find.text('€105,240'), findsOneWidget);
+      // With the 15,000 TL labour typed in a Work done (€300).
+      expect(find.text('€105,540'), findsOneWidget);
       expect(find.text('Total paid so far'), findsOneWidget);
-      expect(find.text('€5,240'), findsOneWidget);
+      expect(find.text('€5,540'), findsOneWidget);
       expect(find.text('BY YEAR'), findsOneWidget);
       expect(find.text('2026 BY MONTH'), findsOneWidget);
       // Deposit interest: TCMB monthly rates, in a EUR and a TL deposit.
@@ -433,7 +434,7 @@ void main() {
       await t.tap(find.widgetWithText(ChoiceChip, '2026').first);
       await t.pumpAndSettle();
       expect(find.text('Total paid'), findsNothing);
-      expect(find.text('€3,240'), findsWidgets);
+      expect(find.text('€3,540'), findsWidgets);
       await shot(t, '2-report-2026');
     });
 
@@ -451,7 +452,7 @@ void main() {
       expect(find.text('Body & exterior'), findsOneWidget);
       expect(find.text('€580'), findsOneWidget);
       expect(find.text('Not sorted yet'), findsOneWidget);
-      expect(find.text('€2,660'), findsOneWidget);
+      expect(find.text('€2,960'), findsOneWidget);
       await t.tap(find.byKey(const ValueKey('system-Chassis')));
       await t.pumpAndSettle();
       expect(find.text('Bilstein B4 pair'), findsOneWidget);

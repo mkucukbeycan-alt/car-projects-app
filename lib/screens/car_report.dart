@@ -11,6 +11,7 @@ import '../report.dart';
 import '../store.dart';
 import '../systems.dart' show systemIcons;
 import '../theme.dart';
+import '../typed_costs.dart';
 import '../widgets.dart';
 import 'cost_editor.dart';
 import 'jobs.dart' show JobEditor;
@@ -31,6 +32,16 @@ const _short = [
   'Nov',
   'Dec',
 ];
+
+/// Opens the Work done that a typed amount [c] (typed_costs.dart) is in.
+void openTypedCost(BuildContext context, Car car, Cost c) {
+  final id = jobOfTypedCost(c.id);
+  final j = StoreScope.of(context)
+      .jobsOf(car.id)
+      .where((j) => j.id == id)
+      .firstOrNull;
+  if (j != null) openPage(context, JobEditor(car: car, job: j));
+}
 
 /// Period chips: All time, each year (newest first), Last 12 months.
 Widget periodChips(
@@ -700,7 +711,9 @@ class _CarSystemsReportState extends State<CarSystemsReport> {
         '${x.fraction < .995 ? ' · ${nf(x.fraction * 100)}% of ${amt(x.cost.tutar, x.cost.pb)}' : ''}',
       ),
       trailing: Text(cm(x.value, cur)),
-      onTap: x.cost.id.contains(':')
+      onTap: isTypedCostId(x.cost.id)
+          ? () => openTypedCost(context, car, x.cost)
+          : x.cost.id.contains(':')
           ? null
           : () => openPage(context, CostEditor(car: car, cost: x.cost)),
     );
@@ -1045,7 +1058,9 @@ class _CarPartsReportState extends State<CarPartsReport> {
                   cm(v, cur),
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
-                onTap: c.id.contains(':')
+                onTap: isTypedCostId(c.id)
+                    ? () => openTypedCost(context, car, c)
+                    : c.id.contains(':')
                     ? null
                     : () => openPage(context, CostEditor(car: car, cost: c)),
               ),
