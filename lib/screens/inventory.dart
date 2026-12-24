@@ -1422,9 +1422,12 @@ List<TakeOff> takeOffChoices(
 Future<Object?> pickPartGroupOrName(
   BuildContext context,
   Store st,
-  List<Item> stock,
-) {
-  final groups = groupItems(stock);
+  List<Item> stock, {
+  List<Item> onCar = const [],
+}) {
+  // Parts already on the car come first, as their own groups (owner
+  // 2026-12-24: fitted spindles could not be put in a Work done).
+  final groups = [...groupItems(onCar), ...groupItems(stock)];
   return showDialog<Object>(
     context: context,
     builder: (d) => _SearchPick<List<Item>>(
@@ -1438,7 +1441,11 @@ Future<Object?> pickPartGroupOrName(
         subtitle: Text(
           [
             g.first.partNo,
-            st.car(g.first.carId)?.title ?? 'Workshop',
+            if (g.first.fitted)
+              _where(st, g.first)
+            else
+              st.car(g.first.carId)?.title ?? 'Workshop',
+            if (g.first.fitted) 'already fitted',
           ].where((s) => s.isNotEmpty).join(' · '),
         ),
         onTap: () => Navigator.pop(d, g),
@@ -2651,7 +2658,7 @@ List<Widget> _linksSection(BuildContext context, Store st, Item i) {
                 label: const Text('Link to a part line…'),
                 onPressed: () => linkItemToLine(context, st, i),
               ),
-            if (i.inStock)
+            if (i.inStock || (i.fitted && i.carId.isNotEmpty))
               OutlinedButton.icon(
                 key: const ValueKey('item-add-job'),
                 icon: const Icon(Icons.handyman_outlined),

@@ -934,8 +934,14 @@ class _JobEditorState extends State<JobEditor> {
             (i.carId.isEmpty || i.carId == widget.car.id))
           i,
     ];
+    // Parts already fitted to this car (owner 2026-12-24): the Work done
+    // records that it fitted them; they stay where they are.
+    final onCar = [
+      for (final i in st.items)
+        if (i.fitted && i.carId == widget.car.id && !taken.contains(i.id)) i,
+    ];
     // Search first; the last line adds a part that is not there.
-    final got = await pickPartGroupOrName(context, st, stock);
+    final got = await pickPartGroupOrName(context, st, stock, onCar: onCar);
     if (got == null || !context.mounted) return;
     var n = 1;
     if (got is List<Item> && got.length > 1) {
@@ -959,7 +965,7 @@ class _JobEditorState extends State<JobEditor> {
     // part with no location yet gets the optional location sheet.
     final first = got is List<Item> ? got.first : null;
     var loc = first?.loc ?? const <String, String>{};
-    if (loc.isEmpty) {
+    if (loc.isEmpty && !(first?.fitted ?? false)) {
       final l = await pickLocation(
         context,
         name: got is AddNew ? got.name : first!.name,

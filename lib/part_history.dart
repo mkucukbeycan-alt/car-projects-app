@@ -14,6 +14,11 @@ import 'package:garage_money/garage_money.dart' show todayStr;
 import 'hdate.dart';
 import 'models.dart';
 
+/// The note on a "fitted" event that a Work done recorded for a part
+/// already fitted where it is (owner 2026-12-24): history only, the part's
+/// place is never changed by it or by its undoing.
+const inPlaceNote = 'already fitted';
+
 /// One event of a part's life.
 class PartEvent {
   final String id;
