@@ -230,6 +230,18 @@ class _CarPartsViewState extends State<CarPartsView> {
             (i.inStock || i.state == 'Ordered'))
           i,
     ];
+    // Parts fitted on an engine or gearbox that is not on the car (owner
+    // 2026-12-24: the Westar mounts on the spare SBF 302 were on no list).
+    // Shown under Spares with the unit they are on, never counted as
+    // loose spares.
+    final onSpareUnit = [
+      for (final i in st.items)
+        if ((i.carId == car.id || i.carId.isEmpty) &&
+            i.fitted &&
+            i.on.isNotEmpty &&
+            !onCarNow(i, byId))
+          i,
+    ];
     final free = {
       for (final i in unlinkedItems(
         spare,
@@ -313,19 +325,27 @@ class _CarPartsViewState extends State<CarPartsView> {
                   chips: tab == 1 ? const [notLinkedChip] : const [],
                   chipLabel: (c) => '$c (${free.length})',
                   builder: (q, chip) {
+                    bool hit(Item i) => matchesQuery(q, [
+                      i.name,
+                      i.partNo,
+                      i.brand,
+                      i.location,
+                      i.note,
+                      locText(st.locOfItem(i)),
+                      st.item(i.on)?.name ?? '',
+                    ]);
                     final list = [
                       for (final i in tab == 0 ? on : spare)
                         if ((chip != notLinkedChip || free.contains(i.id)) &&
-                            matchesQuery(q, [
-                              i.name,
-                              i.partNo,
-                              i.brand,
-                              i.location,
-                              i.note,
-                              locText(st.locOfItem(i)),
-                            ]))
+                            hit(i))
                           i,
                     ];
+                    final onUnits = tab == 1 && chip != notLinkedChip
+                        ? [
+                            for (final i in onSpareUnit)
+                              if (hit(i)) i,
+                          ]
+                        : const <Item>[];
                     return ListView(
                       padding: const EdgeInsets.only(bottom: 96),
                       children: [
@@ -334,7 +354,17 @@ class _CarPartsViewState extends State<CarPartsView> {
                             ItemTile(g.single)
                           else
                             ItemGroupTile(g),
-                        if (list.isEmpty)
+                        if (onUnits.isNotEmpty) ...[
+                          SectionTitle(
+                            'On a spare engine or gearbox (${onUnits.length})',
+                          ),
+                          for (final g in groupItems(onUnits))
+                            if (g.length == 1)
+                              ItemTile(g.single)
+                            else
+                              ItemGroupTile(g),
+                        ],
+                        if (list.isEmpty && onUnits.isEmpty)
                           Empty(
                             chip == notLinkedChip && q.isEmpty
                                 ? 'Every spare is linked to a part line, a '
