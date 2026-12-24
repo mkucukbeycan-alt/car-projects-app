@@ -1500,6 +1500,11 @@ extension JobParts on Store {
       }
     }
 
+    // Parts this Work done records as fitted where they already were, or
+    // whose such record it undoes: their history changes, their place
+    // never does.
+    final inPlace = <String>{};
+
     // 1. Reversals of entries changed or taken out.
     for (final p in diff.reverse) {
       for (final id in [if (p.item.isNotEmpty) p.item, ...?carriedBy[p.e]]) {
@@ -1515,6 +1520,7 @@ extension JobParts on Store {
                 x['e'] == p.e &&
                 x['act'] != 'reversed' &&
                 !cancelled.contains('${x['id']}')) {
+              if (x['note'] == inPlaceNote) inPlace.add(id);
               (add[id] ??= []).add(
                 partEvent(
                   id: evId(p.e),
@@ -1604,6 +1610,32 @@ extension JobParts on Store {
         final later =
             periodStart(date).compareTo(periodStart(latest)) >= 0 ||
             latest.isEmpty;
+        // Already fitted here (owner 2026-12-24): this Work done records
+        // the fitting where the part is now; its place does not change.
+        // Its stored state is what the app shows, so that decides; the
+        // state, car, line and engine are left exactly as they are.
+        if (i.state == 'Fitted' &&
+            i.carId == car &&
+            (p.slot.isEmpty || p.slot == i.slot)) {
+          (add[p.item] ??= []).add(
+            partEvent(
+              id: evId(p.e),
+              act: 'fitted',
+              date: date,
+              car: car,
+              slot: i.slot,
+              on: i.on,
+              job: jobId,
+              e: p.e,
+              note: inPlaceNote,
+            ),
+          );
+          inPlace.add(p.item);
+          applied[p.e] = i.slot == p.slot
+              ? p
+              : JobPart({...p.toMap(), 'slot': i.slot});
+          continue;
+        }
         if (later &&
             where.state == 'Fitted' &&
             (where.car != car || where.slot != p.slot)) {
@@ -1772,6 +1804,11 @@ extension JobParts on Store {
       final upd = appendEvents(i, add[id] ?? const [], today: todayStr());
       final out = <String, dynamic>{...upd.update};
       if (add[id] == null) out.remove('history');
+      if (inPlace.contains(id)) {
+        for (final k in const ['state', 'carId', 'slot', 'on']) {
+          out.remove(k);
+        }
+      }
       // A location picked while fitting a part that had none.
       if (i.loc.isEmpty && !created.containsKey(id)) {
         final l = [

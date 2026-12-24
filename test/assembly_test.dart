@@ -253,14 +253,23 @@ void main() {
       final (_, st) = await mustang();
       final a = await st.saveJobAllocated(
         'm',
-        job('Belt', '2027-03-01', [fit('p1', 'belt', '')]),
+        job('Belt', '2027-03-01', [fit('p1', 'belt', 'mtrim')]),
       );
       expect(a.ok, isFalse);
-      expect(
-        a.message,
-        contains('fitted on 2.8 Cologne V6'),
-        reason: a.message,
+      expect(a.message, contains('V-belt is fitted'), reason: a.message);
+    });
+
+    test('a Work done can record a part where it is, on the engine '
+        '(owner 2026-12-24)', () async {
+      final (db, st) = await mustang();
+      final a = await st.saveJobAllocated(
+        'm',
+        job('Belt', '2027-03-01', [fit('p1', 'belt', '')]),
       );
+      expect(a.ok, isTrue, reason: a.message);
+      await settleDown();
+      final belt = await item(db, 'belt');
+      expect((belt.state, belt.on), ('Fitted', 'v6'));
     });
 
     test('by hand: engine off the car takes its parts along', () async {
