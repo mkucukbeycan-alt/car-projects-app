@@ -12,6 +12,7 @@ import '../duplicates.dart';
 import '../edit.dart';
 import '../format.dart';
 import '../hdate.dart';
+import '../inventory.dart' show groupName, itemGroupKey;
 import '../job_parts.dart';
 import '../models.dart';
 import '../packages.dart' show parentChoices, pathOf;
@@ -19,12 +20,14 @@ import '../part_history.dart' show fittedOn, periodStart;
 import '../store.dart';
 import '../shelf.dart';
 import '../theme.dart';
+import '../uses.dart';
 import '../widgets.dart';
 import 'job_twins.dart';
-import 'inventory.dart' show AddNew, TakeOff, pickPartGroupOrName, pickPartOff;
+import 'inventory.dart' show AddNew, TakeOff, pickPartOff;
 import '../location.dart' show locText;
 import 'job_photos.dart';
 import 'location_picker.dart';
+import 'uses_view.dart';
 
 export '../calc.dart' show jobTotal;
 
@@ -431,6 +434,14 @@ class _LineCtl {
     shares = {...l.shares};
   }
 
+  Map<String, dynamic> toMap() => {
+    'item': item.text,
+    'tutar': parseAmt(amount.text).v,
+    'pb': pb,
+    'costIds': costIds,
+    'shares': shares,
+  };
+
   void dispose() {
     item.dispose();
     amount.dispose();
@@ -471,7 +482,6 @@ class _JobEditorState extends State<JobEditor> {
   late final lines = [
     for (final l in j?.lines ?? const <JobLine>[])
       if (l.part.isEmpty) _LineCtl(l),
-    if (j == null) _LineCtl(),
   ];
 
   /// Stage 3: parts fitted and removed (as stored), and the lines that
@@ -525,7 +535,7 @@ class _JobEditorState extends State<JobEditor> {
         if (l.amount.text.trim().isEmpty) continue;
         return snack(
           context,
-          'A line has an amount but no name. Fill in "Part or work".',
+          'A row has an amount but no name. Tap it and name it.',
         );
       }
       final a = parseAmt(l.amount.text);
@@ -547,8 +557,8 @@ class _JobEditorState extends State<JobEditor> {
         out.any((l) => l['tutar'] != null && (l['costIds'] as List).isEmpty)) {
       return snack(
         context,
-        'Lines with an amount need an exact day. Pick a day, or link the '
-        'lines to ledger costs.',
+        'An amount typed here needs an exact day. Pick the day this was '
+        'done, or add the payment from Costs instead.',
       );
     }
     final k = int.tryParse(km.text.replaceAll(RegExp(r'[.,\s]'), ''));
@@ -673,84 +683,142 @@ class _JobEditorState extends State<JobEditor> {
       st.buildOf(widget.car.id).where((b) => b.id == slot).firstOrNull?.name ??
       '';
 
-  /// Fitted and removed parts: optional; a Work done with neither saves.
-  List<Widget> _partsSection(BuildContext context, Store st) {
-    final ps = [for (final p in parts) JobPart(p)];
+  /// The rows of the fitted parts: row key -> their places in [parts].
+  /// Pieces of the same part are one row.
+  Map<String, List<int>> _partRows(Store st) {
+    final out = <String, List<int>>{};
+    for (final (k, m) in parts.indexed) {
+      final p = JobPart(m);
+      if (!p.fitted) continue;
+      final i = st.item(p.item);
+      (out[i == null ? 'e:${p.e}' : itemGroupKey(i)] ??= []).add(k);
+    }
+    return out;
+  }
+
+  List<Item> _itemsOf(Store st, List<int> row) => [
+    for (final k in row) ?st.item(JobPart(parts[k]).item),
+  ];
+
+  /// The purchases of the parts of [row], as this car's cost ids.
+  Set<String> _buysOf(Store st, List<int> row) => {
+    for (final i in _itemsOf(st, row))
+      if (partCostId(i, widget.car.id) case final id when id.isNotEmpty) id,
+  };
+
+  /// Every money line as the save writes it: the hand-made ones and one
+  /// for each fitted piece that brings its purchase share.
+  List<Map<String, dynamic>> _allLines(Store st) {
+    final car = widget.car.id;
+    final costs = costsById(st, car);
+    double whole(String cid) => (costs[cid]?.tutar ?? 0).toDouble();
+    return (withPartLines(
+              {
+                'parts': parts,
+                'lines': [...partLines, for (final l in lines) l.toMap()],
+              },
+              car: car,
+              jobId: j?.id ?? '',
+              items: {for (final i in st.items) i.id: i},
+              whole: whole,
+              takenElsewhere: (cid) => cid.startsWith('@')
+                  ? 0
+                  : usesOf(
+                      cid,
+                      whole(cid),
+                      st.jobsOf(car),
+                      exceptJob: j?.id ?? '',
+                    ).fold(0.0, (a, u) => a + u.$2),
+            )['lines']
+            as List)
+        .cast<Map<String, dynamic>>();
+  }
+
+  /// "Parts and costs" (owner 2026-12-24): one list and one Add for what
+  /// this work used. A part and its purchase are one row.
+  List<Widget> _usesSection(BuildContext context, Store st) {
+    final rows = _partRows(st);
+    final all = _allLines(st);
+    final byPart = {
+      for (final m in all)
+        if ('${m['part'] ?? ''}'.isNotEmpty) '${m['part']}': m,
+    };
+    final paidBy = linesOfParts(
+      [for (final l in lines) l.costIds],
+      {for (final e in rows.entries) e.key: _buysOf(st, e.value)},
+    );
+    final t = jobTotal(
+      Job(j?.id ?? '', {'tarih': date, 'lines': all}),
+      widget.car,
+      _costs(st),
+      st.money,
+    );
+    final off = [
+      for (final (k, m) in parts.indexed)
+        if (!JobPart(m).fitted) (k, JobPart(m)),
+    ];
     return [
-      SectionTitle(
-        'Parts fitted and taken off',
-        trailing: Wrap(
-          children: [
-            TextButton.icon(
-              icon: const Icon(Icons.build_circle_outlined),
-              label: const Text('Fitted'),
-              onPressed: () => _addFitted(context, st),
-            ),
-            TextButton.icon(
-              icon: const Icon(Icons.output),
-              label: const Text('Taken off'),
-              onPressed: () => _addRemoved(context, st),
-            ),
-          ],
+      UsesCard(
+        onAdd: () => _addUses(context, st),
+        empty:
+            'Nothing here yet. Tap Add for anything this job used: a part, '
+            'labour, paint, a service.',
+        totalLabel: 'Total',
+        total: rows.isEmpty && lines.isEmpty
+            ? null
+            : cm(t, widget.car.currency),
+        rows: [
+          for (final e in rows.entries)
+            _partTile(context, st, e.key, e.value, byPart, [
+              for (final x in paidBy.entries)
+                if (x.value == e.key) lines[x.key],
+            ]),
+          for (final (k, l) in lines.indexed)
+            if (!paidBy.containsKey(k)) _lineTile(context, st, l),
+          // Shelf uses recorded on this Work done (v0.24.4), read only.
+          if (j != null)
+            for (final x in st.shelf)
+              for (final u in x.uses)
+                if (u.job == j!.id && u.car == widget.car.id)
+                  UseTile(name: x.name, sub: ['From the shelf', u.note]),
+        ],
+      ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton(
+          key: const ValueKey('uses-taken-off'),
+          onPressed: () => _addRemoved(context, st),
+          child: const Text(
+            'Record an old part taken off',
+            style: TextStyle(color: PL.blue),
+          ),
         ),
       ),
-      if (ps.isEmpty)
-        const Text(
-          'Optional. Fitting a part from the inventory records it on the '
-          'car and puts its share of the purchase on this work.',
-          style: TextStyle(color: PL.muted, fontSize: 12),
-        ),
-      // Shelf uses recorded on this Work done (v0.24.4), read only.
-      if (j != null)
-        for (final x in st.shelf)
-          for (final u in x.uses)
-            if (u.job == j!.id && u.car == widget.car.id)
-              ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.shelves, size: 20),
-                title: Text('From the shelf: ${x.name}'),
-                subtitle: u.note.isEmpty ? null : Text(u.note),
-              ),
-      for (final (k, p) in ps.indexed)
+      for (final (k, p) in off)
         ListTile(
           dense: true,
           contentPadding: EdgeInsets.zero,
-          leading: Icon(
-            p.fitted ? Icons.build_circle_outlined : Icons.output,
-            size: 20,
-          ),
+          leading: const Icon(Icons.output, size: 20),
           title: Text(_partTitle(st, p)),
-          subtitle: p.fitted
-              ? Text(
-                  [
-                    _partMoney(st, p),
-                    if (partsOn(p.item, st.items) case final on
-                        when p.item.isNotEmpty && on.isNotEmpty)
-                      'with ${on.length} part(s) on it: '
-                          '${on.map((x) => x.name).join(', ')}',
-                  ].where((x) => x.isNotEmpty).join('\n'),
-                )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      spacing: 6,
-                      children: [
-                        for (final f in removedFates.entries)
-                          ChoiceChip(
-                            label: Text(f.value),
-                            selected:
-                                (p.fate.isEmpty ? 'spare' : p.fate) == f.key,
-                            onSelected: (_) => setState(
-                              () => parts[k] = {...parts[k], 'fate': f.key},
-                            ),
-                          ),
-                      ],
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 6,
+                children: [
+                  for (final f in removedFates.entries)
+                    ChoiceChip(
+                      label: Text(f.value),
+                      selected: (p.fate.isEmpty ? 'spare' : p.fate) == f.key,
+                      onSelected: (_) => setState(
+                        () => parts[k] = {...parts[k], 'fate': f.key},
+                      ),
                     ),
-                    ..._partsOnRemoved(st, k, p),
-                  ],
-                ),
+                ],
+              ),
+              ..._partsOnRemoved(st, k, p),
+            ],
+          ),
           trailing: IconButton(
             tooltip: 'Remove from this record',
             icon: const Icon(Icons.close),
@@ -758,6 +826,442 @@ class _JobEditorState extends State<JobEditor> {
           ),
         ),
     ];
+  }
+
+  /// Why the parts of [row] bring no money of their own, or ''.
+  String _whyNoMoney(Store st, List<int> row) {
+    final buys = _buysOf(st, row);
+    final l = lines.where((l) => l.costIds.any(buys.contains)).firstOrNull;
+    if (l != null) return 'paid in “${l.item.text.trim()}”, counted once';
+    final items = _itemsOf(st, row);
+    if (items.isEmpty) return 'no cost recorded';
+    final costs = costsById(st, widget.car.id);
+    return whyNoMoney(
+      moneyOf(
+        items,
+        all: st.items,
+        car: widget.car.id,
+        whole: (cid) => (costs[cid]?.tutar ?? 0).toDouble(),
+        jobs: st.jobsOf(widget.car.id),
+        jobId: j?.id ?? '',
+      ),
+    );
+  }
+
+  Widget _partTile(
+    BuildContext context,
+    Store st,
+    String key,
+    List<int> row,
+    Map<String, Map<String, dynamic>> byPart,
+    List<_LineCtl> paid,
+  ) {
+    final items = _itemsOf(st, row);
+    final p = JobPart(parts[row.first]);
+    final money = [
+      for (final l in paid) l.toMap(),
+      if (paid.isEmpty)
+        for (final k in row) ?byPart['${parts[k]['e']}'],
+    ];
+    final on = [for (final i in items) ...partsOn(i.id, st.items)];
+    final where = _whereOf(st, p);
+    final name = items.isNotEmpty
+        ? groupName(items)
+        : p.item.isNotEmpty
+        ? '(part removed from inventory)'
+        : p.note.isNotEmpty
+        ? p.note
+        : _slotName(st, p.slot);
+    return UseTile(
+      key: ValueKey('use-$key'),
+      name: name,
+      sub: [
+        'Fitted',
+        if (row.length > 1) '${row.length} pieces',
+        if (where != name) where,
+        if (money.isEmpty) _whyNoMoney(st, row),
+        if (on.isNotEmpty)
+          'with ${on.length} part(s) on it: ${on.map((x) => x.name).join(', ')}',
+      ],
+      money: usesMoney(st, widget.car, money),
+      onTap: () => _partSheet(context, st, key, name, paid),
+    );
+  }
+
+  /// A part row's sheet: how many pieces, its money, where it sits.
+  Future<void> _partSheet(
+    BuildContext context,
+    Store st,
+    String key,
+    String name,
+    List<_LineCtl> paid,
+  ) {
+    final car = widget.car.id;
+    final stored = {for (final p in j?.parts ?? const <JobPart>[]) p.item};
+    // One more or one fewer piece: each then brings its own share.
+    void setN(int n) {
+      final row = _partRows(st)[key] ?? const [];
+      if (row.isEmpty) return;
+      final first = _itemsOf(st, row).first;
+      if (n < row.length) {
+        final out = [
+          ...row
+              .where((k) => !stored.contains('${parts[k]['item']}'))
+              .toList()
+              .reversed,
+          ...row
+              .where((k) => stored.contains('${parts[k]['item']}'))
+              .toList()
+              .reversed,
+        ].take(row.length - n).toSet();
+        parts = [
+          for (final (k, m) in parts.indexed)
+            if (!out.contains(k)) m,
+        ];
+      } else {
+        for (final i in _spareOf(st, first, stored).take(n - row.length)) {
+          parts = [...parts, _fitted(i, parts[row.first]['loc'])];
+        }
+      }
+      lines.removeWhere(paid.contains);
+      paid.clear();
+      _dropUnusedTakes();
+    }
+
+    return useSheet(
+      context,
+      onRemove: () => setState(() {
+        final out = (_partRows(st)[key] ?? const <int>[]).toSet();
+        parts = [
+          for (final (k, m) in parts.indexed)
+            if (!out.contains(k)) m,
+        ];
+        lines.removeWhere(paid.contains);
+        _dropUnusedTakes();
+      }),
+      body: (s, set) {
+        final row = _partRows(st)[key] ?? const <int>[];
+        final items = _itemsOf(st, row);
+        final costs = costsById(st, car);
+        final all = _allLines(st);
+        final keys = {for (final k in row) '${parts[k]['e']}'};
+        final money = [
+          for (final l in paid) l.toMap(),
+          if (paid.isEmpty)
+            for (final m in all)
+              if (keys.contains(m['part'])) m,
+        ];
+        final buys = _buysOf(st, row);
+        final buy = buys.length == 1 ? costs[buys.single] : null;
+        final whole = (buy?.tutar ?? 0).toDouble();
+        final here = buy == null
+            ? 0.0
+            : jobShare({'lines': all}, buy.id, whole);
+        final others = buy == null || buy.id.startsWith('@')
+            ? 0.0
+            : usesOf(
+                buy.id,
+                whole,
+                st.jobsOf(car),
+                exceptJob: j?.id ?? '',
+              ).fold(0.0, (a, u) => a + u.$2);
+        final why = money.isEmpty ? _whyNoMoney(st, row) : '';
+        final pool = items.isEmpty
+            ? 1
+            : row.length + _spareOf(st, items.first, stored).length;
+        final p = row.isEmpty ? null : JobPart(parts[row.first]);
+        final where = p == null ? '' : _whereOf(st, p);
+        return [
+          ...useSheetHead(
+            name,
+            buy == null
+                ? 'No purchase recorded for this car'
+                : 'Bought ${fmtD(buy.tarih)} for ${amt(buy.tutar, buy.pb)}',
+          ),
+          if (pool > 1)
+            PiecesStepper(
+              n: row.length,
+              of: pool,
+              onChanged: (n) {
+                setState(() => setN(n));
+                set(() {});
+              },
+            ),
+          CountedPanel([
+            ('Counted in this job', usesMoney(st, widget.car, money)),
+            if (why.isNotEmpty) (why[0].toUpperCase() + why.substring(1), ''),
+            if (buy != null && why.isEmpty)
+              (
+                'Left for other jobs',
+                amt(leftOf(whole, others + here), buy.pb),
+              ),
+          ]),
+          if (items.isEmpty || items.first.loc.isEmpty)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                key: const ValueKey('use-where'),
+                icon: const Icon(Icons.place_outlined, size: 20),
+                label: Text(where.isEmpty ? 'Where on the car?' : where),
+                onPressed: () async {
+                  final l = await pickLocation(
+                    s,
+                    name: name,
+                    initial: p?.loc ?? const {},
+                  );
+                  if (l == null || !mounted) return;
+                  setState(() {
+                    for (final k in _partRows(st)[key] ?? const <int>[]) {
+                      parts[k] = {...parts[k], 'loc': l}
+                        ..removeWhere((x, _) => x == 'loc' && l.isEmpty);
+                    }
+                  });
+                  if (s.mounted) set(() {});
+                },
+              ),
+            ),
+        ];
+      },
+    );
+  }
+
+  /// Other pieces of the same part that could be added to its row: spares,
+  /// and those already on the car when the row holds such pieces.
+  List<Item> _spareOf(Store st, Item like, Set<String> stored) => [
+    for (final i in sameParts(
+      like,
+      st.items,
+      car: widget.car.id,
+      states: {
+        ...itemStockStates,
+        if (like.fitted && !stored.contains(like.id)) 'Fitted',
+      },
+      taken: {for (final p in parts) '${p['item'] ?? ''}'},
+    ))
+      if (!i.fitted || i.carId == widget.car.id) i,
+  ];
+
+  Map<String, dynamic> _fitted(Item i, [Object? loc]) => {
+    'e': nextPartKey([for (final p in parts) JobPart(p)]),
+    'act': 'fitted',
+    'item': i.id,
+    if (loc != null && i.loc.isEmpty) 'loc': loc,
+  };
+
+  Widget _lineTile(BuildContext context, Store st, _LineCtl l) {
+    final byId = costsById(st, widget.car.id);
+    final costs = [for (final id in l.costIds) byId[id]];
+    final shared = costs.length == 1 && l.shares[l.costIds.single] != null;
+    final name =
+        lineNameFor(l.item.text, [for (final c in costs) c?.item ?? '']) ??
+        '(no name yet)';
+    return UseTile(
+      name: name,
+      sub: [
+        if (l.costIds.isEmpty)
+          l.amount.text.trim().isEmpty ? 'No amount' : 'Paid, typed here'
+        else ...[
+          'Paid',
+          if (costs.any((c) => c == null)) '(cost removed)',
+          if (costs.length > 1)
+            '${costs.length} payments'
+          else if (costs.single case final c?) ...[
+            fmtD(c.tarih),
+            if (shared) 'part of ${amt(c.tutar, c.pb)}',
+          ],
+        ],
+      ],
+      money: usesMoney(st, widget.car, [l.toMap()]),
+      onTap: () => _lineSheet(context, st, l),
+    );
+  }
+
+  /// A payment's or typed row's sheet.
+  Future<void> _lineSheet(BuildContext context, Store st, _LineCtl l) =>
+      useSheet(
+        context,
+        onRemove: () => setState(() {
+          lines.remove(l);
+          _dropUnusedTakes();
+        }),
+        body: (s, set) {
+          void both(VoidCallback f) {
+            setState(f);
+            if (s.mounted) set(() {});
+          }
+
+          return [
+            TextField(
+              key: const ValueKey('use-name'),
+              controller: l.item,
+              decoration: const InputDecoration(labelText: 'Part or work'),
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: 14),
+            if (l.costIds.isEmpty) ...[
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: const ValueKey('use-amount'),
+                      controller: l.amount,
+                      keyboardType: decimalKb,
+                      decoration: const InputDecoration(labelText: 'Amount'),
+                      onChanged: (_) => setState(() {}),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  DropdownButton<String>(
+                    value: l.pb,
+                    items: [
+                      for (final p in currencies)
+                        DropdownMenuItem(value: p, child: Text(p)),
+                    ],
+                    onChanged: (v) => both(() => l.pb = v!),
+                  ),
+                ],
+              ),
+              const Padding(
+                padding: EdgeInsets.only(top: 6),
+                child: Text(
+                  'Counts in the car\'s costs on the day of this work.',
+                  style: TextStyle(color: PL.muted, fontSize: 13),
+                ),
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: () async {
+                    await _recordAsCost(s, st, l);
+                    if (s.mounted) set(() {});
+                  },
+                  child: const Text('Save it in Costs too'),
+                ),
+              ),
+            ] else
+              LineCosts(
+                line: JobLine(l.toMap()),
+                costs: costsById(st, widget.car.id),
+                onShare: (c) async {
+                  await _editShare(s, st, l, c);
+                  if (s.mounted) set(() {});
+                },
+                onRemove: (id) => both(() {
+                  l.costIds = [...l.costIds]..remove(id);
+                  l.shares.remove(id);
+                  _dropUnusedTakes();
+                }),
+              ),
+          ];
+        },
+      );
+
+  /// Amounts being taken over from other records go with their payment.
+  void _dropUnusedTakes() {
+    final used = {for (final o in lines) ...o.costIds};
+    for (final d in takes.values) {
+      d.removeWhere((k, _) => !used.contains(k));
+    }
+    takes.removeWhere((_, d) => d.isEmpty);
+  }
+
+  Future<void> _addUses(BuildContext context, Store st) async {
+    final car = widget.car;
+    final got = await openPage<PickedUses>(
+      context,
+      UsesPicker(
+        car: car,
+        title: title.text,
+        wish: false,
+        jobId: j?.id ?? '',
+        date: precisionOf(date) == DatePrecision.day ? date : '',
+        takenItems: {for (final p in parts) '${p['item'] ?? ''}'},
+        takenCosts: {for (final l in lines) ...l.costIds},
+        partCosts: {for (final r in _partRows(st).values) ..._buysOf(st, r)},
+        left: (c) => leftOf(
+          (c.tutar ?? 0).toDouble(),
+          _takenElsewhere(st, c, picking: true),
+        ),
+        take: (ctx, c) => _takeShare(ctx, st, c),
+        usedBy: (c) => [
+          for (final (job, _) in usesOf(
+            c.id,
+            (c.tutar ?? 0).toDouble(),
+            st.jobsOf(car.id),
+            exceptJob: j?.id ?? '',
+          ))
+            job.title,
+          for (final (w, _) in wishUsesOf(
+            c.id,
+            (c.tutar ?? 0).toDouble(),
+            st.wishOf(car.id),
+          ))
+            'wishlist: ${w.title}',
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (got == null) return setState(_dropUnusedTakes);
+    setState(() {
+      for (final g in got.parts) {
+        for (final i in g) {
+          parts = [...parts, _fitted(i)];
+        }
+      }
+      for (final c in got.costs) {
+        final whole = (c.tutar ?? 0).toDouble();
+        final left = leftOf(whole, _takenElsewhere(st, c, picking: true));
+        lines.add(
+          _LineCtl(
+            JobLine({
+              'item': c.item,
+              'pb': c.pb,
+              'costIds': [c.id],
+              // Partly used elsewhere: what is left, not the whole.
+              if (cents(left) < cents(whole)) 'shares': {c.id: left},
+            }),
+          ),
+        );
+      }
+      _dropUnusedTakes();
+    });
+    final f = got.fresh;
+    if (f == null) return;
+    if (!f.part) {
+      setState(
+        () => lines.add(
+          _LineCtl(JobLine({'item': f.name, 'tutar': f.amount, 'pb': f.pb})),
+        ),
+      );
+      return;
+    }
+    var id = '';
+    if (f.amount != null) {
+      // Bought for this work: the purchase and the part are recorded, so
+      // the part brings its money like any other.
+      if (!context.mounted) return;
+      final r = await saveNewPurchase(
+        context,
+        st,
+        car,
+        f,
+        type: type,
+        usedOn: precisionOf(date) == DatePrecision.day ? date : '',
+      );
+      if (r == null || !mounted) return;
+      id = r.$2;
+    }
+    setState(
+      () => parts = [
+        ...parts,
+        {
+          'e': nextPartKey([for (final p in parts) JobPart(p)]),
+          'act': 'fitted',
+          // With no purchase its record is made on save.
+          if (id.isEmpty) 'note': f.name else 'item': id,
+        },
+      ],
+    );
   }
 
   /// A part taken off that has parts on it (an engine with its
@@ -822,14 +1326,19 @@ class _JobEditorState extends State<JobEditor> {
         : p.item.isEmpty
         ? (p.note.isNotEmpty ? p.note : _slotName(st, p.slot))
         : '(part removed from inventory)';
-    // The location from the fixed list; older records show their build
-    // sheet position instead.
-    final l = locText(i?.loc.isNotEmpty == true ? i!.loc : p.loc);
-    final where = l.isNotEmpty ? l : _slotName(st, p.slot);
+    final where = _whereOf(st, p);
     return [
-      '${p.fitted ? 'Fitted' : 'Taken off'}: $name',
+      'Taken off: $name',
       if (where.isNotEmpty && where != name) where,
     ].join(' · ');
+  }
+
+  /// The location from the fixed list; older records show their build
+  /// sheet position instead.
+  String _whereOf(Store st, JobPart p) {
+    final i = st.item(p.item);
+    final l = locText(i?.loc.isNotEmpty == true ? i!.loc : p.loc);
+    return l.isNotEmpty ? l : _slotName(st, p.slot);
   }
 
   /// Which wishlist job this Work done belongs under (owner 2026-12-21:
@@ -880,125 +1389,6 @@ class _JobEditorState extends State<JobEditor> {
         if (context.mounted) setState(() {});
       },
     );
-  }
-
-  /// The hand-made line of this record that links cost [cid], if any.
-  _LineCtl? _handLineOf(String cid) => cid.isEmpty
-      ? null
-      : lines.where((l) => l.costIds.contains(cid)).firstOrNull;
-
-  /// Where a fitted piece's money stays (owner rules, proposal §2.6).
-  String _partMoney(Store st, JobPart p) {
-    final i = st.item(p.item);
-    if (i == null) return p.item.isEmpty ? 'No purchase linked' : '';
-    if (i.cost.isEmpty) return 'No purchase linked';
-    if (i.alloc.isNotEmpty && i.alloc != j?.id) {
-      return 'Refit: its share stays with the Work done that first fitted it';
-    }
-    // Already counted on another Work done (e.g. linked by hand)?
-    final cid = partCostId(i, widget.car.id);
-    // The same purchase linked by hand on this record: counted once, on
-    // that line (owner 2026-12-21).
-    if (_handLineOf(cid) case final l?) {
-      return 'Paid for in the cost line “${l.item.text.trim()}” below, '
-          'counted once';
-    }
-    final whole = (_costs(st).where((c) => c.id == cid).firstOrNull?.tutar ?? 0)
-        .toDouble();
-    final uses = cid.startsWith('@')
-        ? const <(Job, double)>[]
-        : usesOf(cid, whole, st.jobsOf(widget.car.id), exceptJob: j?.id ?? '');
-    final taken = uses.fold(0.0, (a, u) => a + u.$2);
-    if (!partLines.any((l) => l['part'] == p.e) &&
-        uses.isNotEmpty &&
-        !fits(whole, taken, pieceShare(i, st.items, whole))) {
-      return 'Its purchase is already counted on “${uses.first.$1.title}”: '
-          'no second share';
-    }
-    if (i.costCar == garageLedger) {
-      return 'Its share moves from the garage costs to this car';
-    }
-    if (i.costCar != widget.car.id) {
-      return 'Bought on ${st.car(i.costCar)?.title ?? 'another car'}: '
-          'the money stays there';
-    }
-    return 'Its share of the purchase goes on this work';
-  }
-
-  Future<void> _addFitted(BuildContext context, Store st) async {
-    final taken = {for (final p in parts) '${p['item'] ?? ''}'};
-    final stock = [
-      for (final i in st.items)
-        if (i.inStock &&
-            !taken.contains(i.id) &&
-            (i.carId.isEmpty || i.carId == widget.car.id))
-          i,
-    ];
-    // Parts already fitted to this car (owner 2026-12-24): the Work done
-    // records that it fitted them; they stay where they are.
-    final onCar = [
-      for (final i in st.items)
-        if (i.fitted && i.carId == widget.car.id && !taken.contains(i.id)) i,
-    ];
-    // Search first; the last line adds a part that is not there.
-    final got = await pickPartGroupOrName(context, st, stock, onCar: onCar);
-    if (got == null || !context.mounted) return;
-    var n = 1;
-    if (got is List<Item> && got.length > 1) {
-      final c = await showDialog<int>(
-        context: context,
-        builder: (d) => SimpleDialog(
-          title: Text('How many of ${got.length}?'),
-          children: [
-            for (var k = 1; k <= got.length && k <= 20; k++)
-              SimpleDialogOption(
-                onPressed: () => Navigator.pop(d, k),
-                child: Text('$k'),
-              ),
-          ],
-        ),
-      );
-      if (c == null || !context.mounted) return;
-      n = c;
-    }
-    // Parts first (owner 2026-12-08): no build position is asked. Only a
-    // part with no location yet gets the optional location sheet.
-    final first = got is List<Item> ? got.first : null;
-    var loc = first?.loc ?? const <String, String>{};
-    if (loc.isEmpty && !(first?.fitted ?? false)) {
-      final l = await pickLocation(
-        context,
-        name: got is AddNew ? got.name : first!.name,
-      );
-      if (l == null || !context.mounted) return;
-      loc = l;
-    }
-    setState(() {
-      if (got is AddNew) {
-        // A new part with no purchase: its record is made on save.
-        parts = [
-          ...parts,
-          {
-            'e': nextPartKey([for (final p in parts) JobPart(p)]),
-            'act': 'fitted',
-            'note': got.name,
-            if (loc.isNotEmpty) 'loc': loc,
-          },
-        ];
-        return;
-      }
-      for (final i in (got as List<Item>).take(n)) {
-        parts = [
-          ...parts,
-          {
-            'e': nextPartKey([for (final p in parts) JobPart(p)]),
-            'act': 'fitted',
-            'item': i.id,
-            if (i.loc.isEmpty && loc.isNotEmpty) 'loc': loc,
-          },
-        ];
-      }
-    });
   }
 
   Future<void> _addRemoved(BuildContext context, Store st) async {
@@ -1076,174 +1466,6 @@ class _JobEditorState extends State<JobEditor> {
           if (picked != null) 'item': picked.id,
         },
       ];
-    });
-  }
-
-  Widget _lineMenu(BuildContext context, Store st, _LineCtl l) =>
-      PopupMenuButton<String>(
-        tooltip: 'Line',
-        onSelected: (v) async {
-          switch (v) {
-            case 'link':
-              await _pickCosts(context, st, l);
-            case 'record':
-              await _recordAsCost(context, st, l);
-            case 'remove':
-              setState(() => lines.remove(l));
-          }
-        },
-        itemBuilder: (_) => [
-          const PopupMenuItem(value: 'link', child: Text('Link expenses…')),
-          if (l.costIds.isEmpty)
-            const PopupMenuItem(
-              value: 'record',
-              child: Text('Record as a cost in the ledger'),
-            ),
-          const PopupMenuItem(value: 'remove', child: Text('Remove line')),
-        ],
-      );
-
-  /// The ledger costs a line uses, each with its share; tap to share.
-  List<Widget> _linkedCosts(BuildContext context, Store st, _LineCtl l) {
-    if (l.costIds.isEmpty) return const [];
-    final byId = {for (final c in _costs(st)) c.id: c};
-    return [
-      Wrap(
-        spacing: 6,
-        runSpacing: 4,
-        children: [
-          for (final id in l.costIds)
-            InputChip(
-              avatar: const Icon(Icons.receipt_long, size: 16),
-              label: Text(switch (byId[id]) {
-                null => '(cost removed)',
-                final c => [
-                  c.item,
-                  fmtD(c.tarih),
-                  l.shares[id] == null
-                      ? amt(c.tutar, c.pb)
-                      : '${amt(l.shares[id], c.pb)} of ${amt(c.tutar, c.pb)}',
-                ].join(' · '),
-              }),
-              onPressed: byId[id] == null
-                  ? null
-                  : () => _editShare(context, st, l, byId[id]!),
-              onDeleted: () => setState(() {
-                l.costIds = [...l.costIds]..remove(id);
-                l.shares.remove(id);
-              }),
-            ),
-        ],
-      ),
-    ];
-  }
-
-  /// The job's total from what is on screen (linked costs at their own
-  /// dates; typed amounts at the job's date).
-  List<Widget> _totalLine(Store st) {
-    if (!lines.any((l) => l.costIds.isNotEmpty || l.amount.text.isNotEmpty) &&
-        parts.isEmpty) {
-      return const [];
-    }
-    final tmp = Job(j?.id ?? '', {
-      'tarih': date,
-      'lines': [
-        ...(withPartLines(
-                  {'parts': parts, 'lines': partLines},
-                  car: widget.car.id,
-                  jobId: j?.id ?? '',
-                  items: {for (final i in st.items) i.id: i},
-                  whole: (cid) =>
-                      (_costs(st)
-                                  .where((c) => c.id == cid)
-                                  .firstOrNull
-                                  ?.tutar ??
-                              0)
-                          .toDouble(),
-                )['lines']
-                as List)
-            .cast<Map<String, dynamic>>(),
-        for (final l in lines)
-          {
-            'item': l.item.text,
-            'tutar': parseAmt(l.amount.text).v,
-            'pb': l.pb,
-            'costIds': l.costIds,
-            'shares': l.shares,
-          },
-      ],
-    });
-    final t = jobTotal(tmp, widget.car, _costs(st), st.money);
-    return [
-      Padding(
-        padding: const EdgeInsets.only(top: 4),
-        child: Text(
-          'Total: ${cm(t, widget.car.currency)}',
-          style: const TextStyle(fontWeight: FontWeight.w600),
-        ),
-      ),
-    ];
-  }
-
-  Future<void> _pickCosts(BuildContext context, Store st, _LineCtl l) async {
-    // The car's own ledger only; garage-cost pieces come in by fitting
-    // the part (Fitted parts below), never by hand-linking.
-    final all = [...st.costsOf(widget.car.id)]
-      ..sort((a, b) => b.tarih.compareTo(a.tarih));
-    final picked = await openPage<List<String>>(
-      context,
-      CostPicker(
-        costs: all,
-        chosen: l.costIds,
-        left: (c) => leftOf(
-          (c.tutar ?? 0).toDouble(),
-          _takenElsewhere(st, c, picking: true),
-        ),
-        take: (ctx, c) => _takeShare(ctx, st, c),
-        usedBy: (c) => [
-          for (final (job, _) in usesOf(
-            c.id,
-            (c.tutar ?? 0).toDouble(),
-            st.jobsOf(widget.car.id),
-            exceptJob: j?.id ?? '',
-          ))
-            job.title,
-          for (final (w, _) in wishUsesOf(
-            c.id,
-            (c.tutar ?? 0).toDouble(),
-            st.wishOf(widget.car.id),
-          ))
-            'wishlist: ${w.title}',
-        ],
-      ),
-    );
-    if (picked == null) return;
-    setState(() {
-      l.costIds = picked;
-      l.shares.removeWhere((k, _) => !picked.contains(k));
-      // A take for a cost no line uses any more is dropped.
-      final used = {for (final o in lines) ...o.costIds};
-      for (final d in takes.values) {
-        d.removeWhere((k, _) => !used.contains(k));
-      }
-      takes.removeWhere((_, d) => d.isEmpty);
-      // A cost partly used elsewhere: take what is left, not the whole.
-      for (final id in picked) {
-        final c = all.where((c) => c.id == id).firstOrNull;
-        if (c == null || l.shares.containsKey(id)) continue;
-        final whole = (c.tutar ?? 0).toDouble();
-        final others = _takenElsewhere(st, c) - whole; // minus this line
-        if (others > 0) l.shares[id] = leftOf(whole, others);
-      }
-      if (l.item.text.trim().isEmpty) {
-        l.item.text =
-            lineNameFor('', [
-              for (final id in picked)
-                all.where((c) => c.id == id).firstOrNull?.item ?? '',
-            ]) ??
-            '';
-      }
-      l.amount.clear();
     });
   }
 
@@ -1365,7 +1587,7 @@ class _JobEditorState extends State<JobEditor> {
           children: [
             Text(
               '${amt(c.tutar, c.pb)} on ${fmtD(c.tarih)}. Free for this '
-              'line: ${amt(left, c.pb)}.',
+              'job: ${amt(left, c.pb)}.',
               style: const TextStyle(color: PL.muted),
             ),
             TextField(
@@ -1415,7 +1637,7 @@ class _JobEditorState extends State<JobEditor> {
   Future<void> _recordAsCost(BuildContext context, Store st, _LineCtl l) async {
     final a = parseAmt(l.amount.text);
     if (l.item.text.trim().isEmpty || a.err || a.v == null) {
-      return snack(context, 'Give the line a text and an amount first.');
+      return snack(context, 'Give it a name and an amount first.');
     }
     if (precisionOf(date) != DatePrecision.day) {
       return snack(
@@ -1427,7 +1649,7 @@ class _JobEditorState extends State<JobEditor> {
       context,
       'Add this to the ledger?',
       '${l.item.text.trim()} · ${amt(a.v, l.pb)} on ${fmtD(date)}. It is '
-          'saved as a cost now and linked to this line.',
+          'saved as a cost now and linked to this job.',
     )) {
       return;
     }
@@ -1530,6 +1752,9 @@ class _JobEditorState extends State<JobEditor> {
           ),
           const SizedBox(height: 8),
           tf(km, 'Km at the time (optional)', kb: TextInputType.number),
+          // First after the basics, as in the agreed design (2026-12-24).
+          ..._usesSection(context, st),
+          const SizedBox(height: 8),
           if (j != null) _wishParentTile(context, st, j!),
           JobPhotos(
             car: widget.car,
@@ -1576,81 +1801,8 @@ class _JobEditorState extends State<JobEditor> {
                 ),
             ],
           ),
-          // Simple by default (owner 2026-12-08): Work done is a
-          // Yapılanlar block. Parts fitted / taken off stay for records
-          // that already have them, and behind Show everything.
-          if (st.showAll || parts.isNotEmpty) ..._partsSection(context, st),
-          SectionTitle(
-            'Lines',
-            trailing: TextButton.icon(
-              icon: const Icon(Icons.add),
-              label: const Text('Add line'),
-              onPressed: () => setState(() => lines.add(_LineCtl())),
-            ),
-          ),
-          for (final l in lines)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        flex: 3,
-                        child: TextField(
-                          controller: l.item,
-                          decoration: InputDecoration(
-                            labelText: 'Part or work',
-                            suffixIcon: l.costIds.isEmpty
-                                ? null
-                                : const Tooltip(
-                                    message: 'Linked to a cost in the ledger',
-                                    child: Icon(Icons.link, size: 18),
-                                  ),
-                          ),
-                        ),
-                      ),
-                      // A line linked to the ledger takes its amounts from
-                      // there; an amount typed here would count twice.
-                      if (l.costIds.isEmpty) ...[
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: l.amount,
-                            keyboardType: decimalKb,
-                            decoration: const InputDecoration(
-                              labelText: 'Amount',
-                            ),
-                          ),
-                        ),
-                        DropdownButton<String>(
-                          value: l.pb,
-                          items: [
-                            for (final p in currencies)
-                              DropdownMenuItem(value: p, child: Text(p)),
-                          ],
-                          onChanged: (v) => setState(() => l.pb = v!),
-                        ),
-                      ],
-                      _lineMenu(context, st, l),
-                    ],
-                  ),
-                  ..._linkedCosts(context, st, l),
-                ],
-              ),
-            ),
-          ..._totalLine(st),
           const SizedBox(height: 8),
           tf(note, 'Note', lines: 4),
-          const Text(
-            'Link a line to expenses already in the ledger (⋮ › Link '
-            'expenses): they count in this job\'s total at their own date '
-            'and currency, and can be shared between jobs. An amount typed '
-            'here without a link is added to the car\'s costs at the date '
-            'of this work; money is always counted once.',
-            style: TextStyle(color: PL.muted, fontSize: 12),
-          ),
         ],
       ),
     );
@@ -1679,125 +1831,3 @@ Future<String?> _pickMaint(
     ],
   ),
 );
-
-/// Picks ledger costs of the car for a Work done line: newest first, with
-/// a search, and what is still free of each.
-/// Picks ledger costs for a Work done or a wishlist item line.
-class CostPicker extends StatefulWidget {
-  final List<Cost> costs;
-  final List<String> chosen;
-  final double Function(Cost) left;
-
-  /// For a cost used in full elsewhere: take part of it (true when taken).
-  /// Null: a cost used in full cannot be picked.
-  final Future<bool> Function(BuildContext, Cost)? take;
-
-  /// Titles of the other Work done records that already use a cost.
-  final List<String> Function(Cost) usedBy;
-  const CostPicker({
-    super.key,
-    required this.costs,
-    required this.chosen,
-    required this.left,
-    this.take,
-    required this.usedBy,
-  });
-  @override
-  State<CostPicker> createState() => CostPickerState();
-}
-
-class CostPickerState extends State<CostPicker> {
-  late final sel = {...widget.chosen};
-  String q = '';
-
-  @override
-  Widget build(BuildContext context) {
-    final shown = [
-      for (final c in widget.costs)
-        if (matchesQuery(q, [c.item, c.note, c.tarih, c.project])) c,
-    ];
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Link expenses'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, [
-              for (final c in widget.costs)
-                if (sel.contains(c.id)) c.id,
-            ]),
-            child: Text('Done (${sel.length})'),
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-            child: TextField(
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search),
-                hintText: 'Search the ledger',
-              ),
-              onChanged: (v) => setState(() => q = v),
-            ),
-          ),
-          Expanded(
-            child: ListView(
-              children: [
-                for (final c in shown)
-                  Builder(
-                    builder: (context) {
-                      final whole = (c.tutar ?? 0).toDouble();
-                      final free = widget.left(c);
-                      final mine = sel.contains(c.id);
-                      final full = !mine && free <= 0 && whole > 0;
-                      final users = widget.usedBy(c);
-                      final by = users.isEmpty
-                          ? 'other Work done'
-                          : users.map((t) => '“$t”').join(', ');
-                      return CheckboxListTile(
-                        value: mine,
-                        onChanged: full
-                            ? widget.take == null
-                                  ? null
-                                  : (_) async {
-                                      if (await widget.take!(context, c) &&
-                                          mounted) {
-                                        setState(() => sel.add(c.id));
-                                      }
-                                    }
-                            : (v) => setState(
-                                () => v! ? sel.add(c.id) : sel.remove(c.id),
-                              ),
-                        title: Text(c.item),
-                        subtitle: Text(
-                          [
-                            fmtD(c.tarih),
-                            amt(c.tutar, c.pb),
-                            if (full)
-                              widget.take == null
-                                  ? 'used in full by $by'
-                                  : 'used in full by $by · tap to take part'
-                            else if (cents(free) < cents(whole))
-                              '${amt(free, c.pb)} still free (rest used by $by)',
-                          ].join(' · '),
-                        ),
-                      );
-                    },
-                  ),
-                if (shown.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Text(
-                      'No costs match.',
-                      style: TextStyle(color: PL.muted),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}

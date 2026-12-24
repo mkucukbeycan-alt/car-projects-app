@@ -540,7 +540,7 @@ extension ProtectedStore on Store {
             '${titles.isEmpty ? 'other Work done records' : titles.join(', ')} '
             '(${leftOf(amount, others).toStringAsFixed(2)} left of '
             '${amount.toStringAsFixed(2)} ${cs.data()!['pb'] ?? ''}). '
-            'Take part of it in Link expenses, or unlink it there first',
+            'Take part of it here with Add, or take it off there first',
           );
         }
       }

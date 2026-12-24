@@ -135,13 +135,12 @@ void main() {
     await _shot(t, '5-cost');
   });
 
-  testWidgets('Work done is a Yapılanlar block: no parts fitted / taken off', (
-    t,
-  ) async {
+  testWidgets('Work done has one Add for parts and costs', (t) async {
     final st = await _simple(t);
     await _open(t, st, JobEditor(car: st.car('p')!));
     expect(find.text('Parts fitted and taken off'), findsNothing);
-    expect(find.text('Add line'), findsOneWidget);
+    expect(find.byKey(const ValueKey('uses-add')), findsOneWidget);
+    expect(find.text('Add line'), findsNothing);
     await _shot(t, '6-work-done');
   });
 

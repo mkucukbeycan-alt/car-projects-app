@@ -102,6 +102,9 @@ Map<String, dynamic> withPartLines(
   // part and its own cost added to one Work done must count once). The
   // hand line carries the money; the fitted piece adds no share.
   final byHand = {for (final l in out) ...handCostIds(l)};
+  // What the pieces of this record already take of each purchase: two
+  // pieces that each fit alone may not fit together.
+  final held = <String, double>{};
   for (final p in parts) {
     if (!p.fitted || p.item.isEmpty) continue;
     final i = items[p.item];
@@ -122,9 +125,10 @@ Map<String, dynamic> withPartLines(
     // hand before Stage 3): no second share; it is never counted twice.
     if (old == null &&
         takenElsewhere != null &&
-        !fits(whole(cid), takenElsewhere(cid), share)) {
+        !fits(whole(cid), takenElsewhere(cid) + (held[cid] ?? 0), share)) {
       continue;
     }
+    held[cid] = (held[cid] ?? 0) + share;
     out.add({
       'item': old?['item'] ?? 'Part: ${i.name}',
       'pb': i.pb.isEmpty ? (old?['pb'] ?? 'TL') : i.pb,

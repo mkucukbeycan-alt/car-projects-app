@@ -26,7 +26,6 @@ import 'job_photos.dart' show JobPhotos;
 import 'wish_done.dart';
 import 'wish_review.dart';
 import 'ask_ai.dart';
-import 'inventory.dart' show AddNew, pickPartForWork;
 
 Color noteColor(String kind) => switch (kind) {
   'Decision' => PL.blue,
@@ -1041,154 +1040,6 @@ class _WishEditorState extends State<WishEditor> {
     ];
   }
 
-  List<Widget> _needsSection(BuildContext context, {bool all = true}) {
-    final st = StoreScope.of(context);
-    final items = itemsById(st);
-    final claims = claimsOf(st);
-    final shelf = shelfById(st);
-    return [
-      SectionTitle(
-        'Parts',
-        trailing: TextButton.icon(
-          key: const ValueKey('wish-parts-link'),
-          icon: const Icon(Icons.add_link, size: 20),
-          label: const Text('Link parts'),
-          onPressed: () => _addNeed(context, st),
-        ),
-      ),
-      if (needs.isEmpty && !partsNone)
-        const Text(
-          'No parts linked yet. Link parts you have, have ordered or keep on '
-          'the shelf, or name one still to buy.',
-          style: TextStyle(color: PL.muted, fontSize: 12),
-        ),
-      for (final (k, m) in needs.indexed)
-        Builder(
-          builder: (_) {
-            final n = PartNeed(m);
-            final s = needState(n, items, claims, shelf: shelf);
-            return ListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(
-                s.met ? Icons.check_circle_outline : Icons.pending_outlined,
-                color: s.met ? PL.green : PL.orange,
-                size: 20,
-              ),
-              title: Text('${n.name}${n.qty > 1 ? ' × ${n.qty}' : ''}'),
-              subtitle: Text(
-                [
-                  s.met
-                      ? (n.items.isNotEmpty
-                            ? '${s.inHand} in hand'
-                            : n.shelf.isNotEmpty
-                            ? 'on the shelf'
-                            : 'workshop supplies it')
-                      : s.why,
-                  if (n.route.isNotEmpty) needRoutes[n.route] ?? '',
-                  if (n.fit.isNotEmpty) 'fit: ${fitLabels[n.fit] ?? n.fit}',
-                ].join(' · '),
-              ),
-              onTap: () => _editNeed(context, k),
-              trailing: IconButton(
-                tooltip: 'Remove',
-                icon: const Icon(Icons.close),
-                onPressed: () =>
-                    setState(() => needs = [...needs]..removeAt(k)),
-              ),
-            );
-          },
-        ),
-      if (needs.isEmpty && (all || partsNone))
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('No parts needed'),
-          value: partsNone,
-          onChanged: (v) => setState(() => partsNone = v),
-        ),
-    ];
-  }
-
-  String _nextNeedKey() {
-    var n = 1;
-    final used = {for (final m in needs) '${m['k']}'};
-    while (used.contains('n$n')) {
-      n++;
-    }
-    return 'n$n';
-  }
-
-  Future<void> _addNeed(BuildContext context, Store st) async {
-    // One search over parts in hand, ordered and on the shelf; the last
-    // line names a part still to buy (owner 2026-12-20).
-    final got = await pickPartForWork(
-      context,
-      st,
-      widget.car.id,
-      taken: {for (final m in needs) ...PartNeed(m).items},
-    );
-    if (got == null || !context.mounted) return;
-    if (got is List<Item>) {
-      final g = got;
-      var n = 1;
-      if (g.length > 1) {
-        final c = await showDialog<int>(
-          context: context,
-          builder: (d) => SimpleDialog(
-            title: Text('How many of ${g.length}?'),
-            children: [
-              for (var k = 1; k <= g.length && k <= 20; k++)
-                SimpleDialogOption(
-                  onPressed: () => Navigator.pop(d, k),
-                  child: Text('$k'),
-                ),
-            ],
-          ),
-        );
-        if (c == null) return;
-        n = c;
-      }
-      // Pieces not claimed by another active need first.
-      final claims = claimsOf(st);
-      final pick = [...g]
-        ..sort(
-          (a, b) =>
-              (claims[a.id]?.length ?? 0).compareTo(claims[b.id]?.length ?? 0),
-        );
-      setState(() {
-        needs = [
-          ...needs,
-          PartNeed({
-            'k': _nextNeedKey(),
-            'name': g.first.name,
-            'partNo': g.first.partNo,
-            'qty': n,
-            'items': [for (final i in pick.take(n)) i.id],
-          }).toMap(),
-        ];
-      });
-      return;
-    }
-    if (got is ShelfItem) {
-      setState(() {
-        needs = [
-          ...needs,
-          PartNeed({'k': _nextNeedKey(), 'name': got.name, 'shelf': got.id})
-              .toMap(),
-        ];
-      });
-      return;
-    }
-    final name = (got as AddNew).name;
-    if (name.trim().isEmpty) return;
-    setState(() {
-      needs = [
-        ...needs,
-        PartNeed({'k': _nextNeedKey(), 'name': name.trim()}).toMap(),
-      ];
-    });
-  }
-
   /// Route and fit of a need (physical availability and technical
   /// suitability stay apart).
   Future<void> _editNeed(BuildContext context, int k) async {
@@ -1588,9 +1439,29 @@ class _WishEditorState extends State<WishEditor> {
           if (all) ..._timing(context),
           tf(why, 'Why', lines: 3),
           if (all) ..._readiness(context),
-          // Parts in the simple view too (owner 2026-12-20: "we cannot
-          // link parts in wishlist").
-          ..._needsSection(context, all: all),
+          // One list for parts and money (owner 2026-12-24); recording the
+          // item as Work done moves it all there.
+          WishUses(
+            car: widget.car,
+            wishId: w?.id ?? '',
+            title: title.text,
+            lines: lines,
+            needs: needs,
+            onLines: (v) => setState(() => lines = v),
+            onNeeds: (v) => setState(() {
+              needs = v;
+              if (v.isNotEmpty) partsNone = false;
+            }),
+            onDetails: _editNeed,
+          ),
+          const SizedBox(height: 14),
+          if (needs.isEmpty && (all || partsNone))
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('No parts needed'),
+              value: partsNone,
+              onChanged: (v) => setState(() => partsNone = v),
+            ),
           if (all || parts.text.isNotEmpty) tf(parts, 'Parts notes', lines: 2),
           if (all || parent.isNotEmpty || project || waitFor.isNotEmpty)
             ..._waitsSection(context),
@@ -1603,19 +1474,31 @@ class _WishEditorState extends State<WishEditor> {
             caption: () => title.text,
             onChanged: (v) => setState(() => photos = v),
           ),
-          // Paid ahead for this work (owner 2026-12-19); recording it as
-          // Work done moves them there.
-          WishCosts(
-            car: widget.car,
-            wishId: w?.id ?? '',
-            lines: lines,
-            parts: [for (final m in needs) ...PartNeed(m).items],
-            onChanged: (v) => setState(() => lines = v),
-          ),
           const SizedBox(height: 8),
           const Text('Status', style: TextStyle(color: PL.muted)),
           const SizedBox(height: 6),
           ChoiceRow(wishStatuses, status, (v) => setState(() => status = v)),
+          if (w != null && status != 'Done' && !w!.merged)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: OutlinedButton.icon(
+                key: const ValueKey('wish-mark-done'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: PL.green,
+                  side: const BorderSide(color: PL.green),
+                  minimumSize: const Size.fromHeight(46),
+                ),
+                icon: const Icon(Icons.check),
+                label: const Text('Mark as done'),
+                onPressed: () async {
+                  final was = status;
+                  setState(() => status = 'Done');
+                  await _save();
+                  // Cancelled or refused: as it was.
+                  if (mounted) setState(() => status = was);
+                },
+              ),
+            ),
           if (all || budget.isNotEmpty)
             DropdownButtonFormField<String>(
               initialValue: budget,

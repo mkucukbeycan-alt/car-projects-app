@@ -117,18 +117,9 @@ void main() {
     expect(find.byKey(const ValueKey('item-add-job')), findsOneWidget);
   });
 
-  testWidgets('Work done > Fitted lists parts already on the car', (t) async {
+  testWidgets('Work done > Add lists parts already on the car', (t) async {
     await openPage(t, (st) => JobEditor(car: st.car('p')!));
-    final btn = find.ancestor(
-      of: find.text('Fitted'),
-      matching: find.bySubtype<ButtonStyleButton>(),
-    );
-    await t.scrollUntilVisible(
-      btn,
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
-    t.widget<ButtonStyleButton>(btn.first).onPressed!();
+    await t.tap(find.byKey(const ValueKey('uses-add')));
     await t.pumpAndSettle();
     expect(find.textContaining('2" drop spindles'), findsOneWidget);
     expect(find.textContaining('already fitted'), findsOneWidget);

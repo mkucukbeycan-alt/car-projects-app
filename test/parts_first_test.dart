@@ -118,11 +118,8 @@ void main() {
     );
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField).first, 'Front struts');
-    await t.ensureVisible(find.text('Fitted'));
-    await t.pumpAndSettle();
-
-    // Fitted: search, pick the part. No build position is asked.
-    await tapIn(t, find.text('Fitted'));
+    // Add: search, tick the part. No build position is asked.
+    await tapIn(t, find.byKey(const ValueKey('uses-add')));
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField).last, 'strut');
     await t.pumpAndSettle();
@@ -130,21 +127,30 @@ void main() {
     // The two kits of one purchase are one line (v0.31.1); #1 is taken.
     await t.tap(find.text('Porsche Strut Mount Kit × 2'));
     await t.pumpAndSettle();
-    expect(find.text('How many of 2?'), findsOneWidget);
-    await t.tap(find.text('1'));
+    await t.tap(find.byKey(const ValueKey('uses-done')));
     await t.pumpAndSettle();
+    // Both pieces are in; its row's sheet lowers it to one.
+    await tapIn(t, find.text('Porsche Strut Mount Kit'));
+    await t.pumpAndSettle();
+    expect(find.text('2 of 2'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('use-less')));
+    await t.pumpAndSettle();
+    expect(find.text('1 of 2'), findsOneWidget);
     // Optional location, guessed from the name.
-    expect(find.text('Where is Porsche Strut Mount Kit #1?'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('use-where')));
+    await t.pumpAndSettle();
     await tapIn(t, find.text('Front left'));
     await t.pumpAndSettle();
     await shot(t, '2-location');
     await tapIn(t, find.text('Use this'));
     await t.pumpAndSettle();
 
-    // Taken off: parts on the car by name; the old mount has no record.
-    await tapIn(t, find.text('Taken off'));
+    await t.tap(find.byKey(const ValueKey('use-ok')));
     await t.pumpAndSettle();
-    expect(find.text('Porsche Strut Mount Kit #1'), findsNothing);
+
+    // Taken off: parts on the car by name; the old mount has no record.
+    await tapIn(t, find.byKey(const ValueKey('uses-taken-off')));
+    await t.pumpAndSettle();
     await t.enterText(find.byType(TextField).last, 'Old strut mount');
     await t.pumpAndSettle();
     await shot(t, '3-taken-off-search');
@@ -163,10 +169,9 @@ void main() {
       300,
       scrollable: find.byType(Scrollable).first,
     );
+    expect(find.text('Porsche Strut Mount Kit #1'), findsOneWidget);
     expect(
-      find.text(
-        'Fitted: Porsche Strut Mount Kit #1 · Chassis › Suspension · Front left',
-      ),
+      find.textContaining('Fitted · Chassis › Suspension · Front left'),
       findsOneWidget,
     );
     expect(
