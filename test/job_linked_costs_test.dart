@@ -68,8 +68,8 @@ Future<void> _open(WidgetTester t, Store st) async {
   await t.pumpAndSettle();
 }
 
-Future<void> _linkBoth(WidgetTester t) async {
-  final add = find.text('Add line');
+Future<void> _openSearch(WidgetTester t) async {
+  final add = find.byKey(const ValueKey('uses-add'));
   await t.scrollUntilVisible(
     add,
     300,
@@ -78,12 +78,11 @@ Future<void> _linkBoth(WidgetTester t) async {
   await t.pumpAndSettle();
   await t.tap(add);
   await t.pumpAndSettle();
-  final menu = find.byTooltip('Line').last;
-  await t.ensureVisible(menu);
-  await t.pumpAndSettle();
-  await t.tap(menu);
-  await t.pumpAndSettle();
-  await t.tap(find.text('Link expenses…'));
+}
+
+Future<void> _tickBoth(WidgetTester t) async {
+  await t.tap(find.byKey(const ValueKey('uses-cost-c1')));
+  await t.tap(find.byKey(const ValueKey('uses-cost-c2')));
   await t.pumpAndSettle();
 }
 
@@ -96,7 +95,7 @@ void main() {
     expect(lineNameFor('', ['', ' ']), isNull);
   });
 
-  testWidgets('two costs linked to an unnamed line are saved', (t) async {
+  testWidgets('two costs ticked in the search are saved', (t) async {
     if (shots) await t.runAsync(loadFonts);
     t.view.physicalSize = const Size(1236, 2700);
     t.view.devicePixelRatio = 3;
@@ -104,20 +103,13 @@ void main() {
     late Store st;
     await t.runAsync(() async => st = await _mustang());
     await _open(t, st);
-    await _linkBoth(t);
-    await t.tap(find.text(_name).first);
-    await t.tap(find.text(_name).last);
-    await t.pumpAndSettle();
+    await _openSearch(t);
+    await _tickBoth(t);
     await _shot(t, '1-pick-both');
-    await t.tap(find.text('Done (2)'));
+    await t.tap(find.byKey(const ValueKey('uses-done')));
     await t.pumpAndSettle();
-    // Both costs share a name: the line takes it, as on Save.
-    expect(
-      find.widgetWithText(TextField, _name),
-      findsOneWidget,
-      reason: 'the empty "Part or work" is filled from the costs',
-    );
-    await t.ensureVisible(find.textContaining('Total'));
+    expect(find.text(_name), findsNWidgets(2), reason: 'one row each');
+    await t.ensureVisible(find.byKey(const ValueKey('uses-total')));
     await t.pumpAndSettle();
     await _shot(t, '2-line-named');
     await t.tap(find.text('Save'));
@@ -127,9 +119,8 @@ void main() {
     });
     await t.pumpAndSettle();
     final j = st.jobsOf('m').firstWhere((j) => j.id == 'under');
-    expect(j.lines, hasLength(1));
-    expect(j.lines.single.item, _name);
-    expect(j.lines.single.costIds, unorderedEquals(['c1', 'c2']));
+    expect(j.lines.map((l) => l.item), [_name, _name]);
+    expect(j.lines.expand((l) => l.costIds), unorderedEquals(['c1', 'c2']));
   });
 
   testWidgets('a name cleared by hand still keeps the links', (t) async {
@@ -139,13 +130,14 @@ void main() {
     late Store st;
     await t.runAsync(() async => st = await _mustang());
     await _open(t, st);
-    await _linkBoth(t);
+    await _openSearch(t);
+    await _tickBoth(t);
+    await t.tap(find.byKey(const ValueKey('uses-done')));
+    await t.pumpAndSettle();
     await t.tap(find.text(_name).first);
-    await t.tap(find.text(_name).last);
     await t.pumpAndSettle();
-    await t.tap(find.text('Done (2)'));
-    await t.pumpAndSettle();
-    await t.enterText(find.widgetWithText(TextField, _name), '');
+    await t.enterText(find.byKey(const ValueKey('use-name')), '');
+    await t.tap(find.byKey(const ValueKey('use-ok')));
     await t.pumpAndSettle();
     await t.tap(find.text('Save'));
     await t.runAsync(() async {
@@ -154,8 +146,8 @@ void main() {
     });
     await t.pumpAndSettle();
     final j = st.jobsOf('m').firstWhere((j) => j.id == 'under');
-    expect(j.lines.single.item, _name);
-    expect(j.lines.single.costIds, hasLength(2));
+    expect(j.lines.map((l) => l.item), [_name, _name]);
+    expect(j.lines.expand((l) => l.costIds), hasLength(2));
   });
 
   testWidgets('a cost used by another Work done names it', (t) async {
@@ -180,7 +172,7 @@ void main() {
       ),
     );
     await _open(t, st);
-    await _linkBoth(t);
+    await _openSearch(t);
     expect(
       find.textContaining('used in full by “Wheel arches”'),
       findsOneWidget,

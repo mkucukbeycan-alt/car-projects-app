@@ -52,6 +52,50 @@ String lastPhotoDate(Store st, String car, WishItem w) {
   return ds.isEmpty ? '' : ds.last;
 }
 
+/// What happens to each part and cost of [w] when it becomes Work done.
+List<Widget> _whatMoves(
+  Store st,
+  Car car,
+  WishItem w,
+  List<Item> inHand,
+  bool fit,
+) {
+  final here = {for (final i in inHand) i.id};
+  Widget row(String name, String what, Color color) => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(name),
+        Text(what, style: TextStyle(color: color, fontSize: 12)),
+      ],
+    ),
+  );
+  return [
+    for (final n in w.needs)
+      if (n.items.any(here.contains))
+        row(
+          '${n.name}${n.items.length > 1 ? ' × ${n.items.length}' : ''}',
+          fit ? 'Becomes fitted on ${car.title}' : 'Stays a spare',
+          fit ? PL.green : PL.muted,
+        )
+      else if (n.shelf.isNotEmpty)
+        row(n.name, 'Stays on the shelf', PL.muted)
+      else if (n.items.any((id) => st.item(id)?.state == 'Ordered'))
+        row(n.name, 'Ordered, not here yet, so it is left out', PL.orange)
+      else if (n.items.isEmpty)
+        row(n.name, 'Not bought, so it is left out', PL.orange),
+    for (final l in w.lines)
+      row(
+        l.item.isEmpty ? 'Linked costs' : l.item,
+        l.costIds.isEmpty
+            ? 'Goes with it, no amount'
+            : 'The payment goes with it',
+        l.costIds.isEmpty ? PL.muted : PL.green,
+      ),
+  ];
+}
+
 /// Asks whether ticking [w] Done also records it as Work done. Null =
 /// cancelled (nothing changes).
 Future<WishDone?> askWishDone(
@@ -125,6 +169,7 @@ Future<WishDone?> askWishDone(
                 showSelectedIcon: false,
                 onSelectionChanged: (v) => set(() => type = v.first),
               ),
+              ..._whatMoves(st, car, w, inHand, fit),
               if (inHand.isNotEmpty)
                 SwitchListTile(
                   key: const ValueKey('wish-done-fit'),
@@ -135,12 +180,8 @@ Future<WishDone?> askWishDone(
                         : 'Its ${inHand.length} linked parts were fitted',
                   ),
                   subtitle: Text(
-                    [
-                      if (inHand.length > 1)
-                        inHand.map((i) => i.name).join(', '),
-                      'Recorded as fitted on ${car.title}, each with its '
-                          'share of the purchase, counted once.',
-                    ].join('\n'),
+                    'Switch off to keep ${inHand.length == 1 ? 'it' : 'them'} as '
+                    'spares.',
                     style: const TextStyle(fontSize: 12),
                   ),
                   value: fit,
@@ -164,7 +205,7 @@ Future<WishDone?> askWishDone(
             onPressed: date.isEmpty
                 ? null
                 : () => Navigator.pop(d, RecordDone(date, type, fitParts: fit)),
-            child: const Text('Record as Work done'),
+            child: const Text('Move to Work done'),
           ),
         ],
       ),

@@ -141,7 +141,10 @@ void main() {
       const Offset(0, -700),
     );
     await t.pumpAndSettle();
-    expect(find.textContaining('Paid for in the cost line'), findsWidgets);
+    expect(find.text('LED fog light'), findsOneWidget, reason: 'one row');
+    expect(find.text('Fitted · 2 pieces'), findsOneWidget);
+    expect(find.text('LED fog lights pair'), findsNothing);
+    expect(find.text('€100.01'), findsOneWidget, reason: 'its purchase');
     await shot(t, '2-work-done-with-pieces');
     await t.tap(find.text('Save'));
     await t.pumpAndSettle();
@@ -227,13 +230,14 @@ void main() {
         WishEditor(car: st.car('p')!, item: st.wishOf('p').single),
       );
       await t.scrollUntilVisible(
-        find.byKey(const ValueKey('wish-costs-parts')),
+        find.byKey(const ValueKey('uses-total')),
         300,
         scrollable: find.byType(Scrollable).first,
       );
       await t.pumpAndSettle();
-      expect(find.textContaining('In its linked parts'), findsOneWidget);
-      expect(find.textContaining('Paid so far'), findsOneWidget);
+      expect(find.text('In hand · 2 pieces'), findsOneWidget);
+      expect(find.text('€100.01'), findsOneWidget);
+      expect(find.text('Paid so far'), findsOneWidget);
       await shot(t, '2-wish-parts-costs');
     });
   });
@@ -357,16 +361,12 @@ void main() {
         ),
       );
       await t.scrollUntilVisible(
-        find.byKey(const ValueKey('wish-costs-total')),
+        find.byKey(const ValueKey('uses-total')),
         300,
         scrollable: find.byType(Scrollable).first,
       );
       await t.pumpAndSettle();
-      expect(find.textContaining('In its linked parts'), findsOneWidget);
-      expect(
-        find.textContaining('Already paid in the Work done “Door panels”'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('paid in “Door panels”'), findsOneWidget);
       await shot(t, '3-wish-no-share-parts');
     });
   });

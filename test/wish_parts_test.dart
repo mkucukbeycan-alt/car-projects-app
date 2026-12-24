@@ -72,13 +72,19 @@ Future<void> open(WidgetTester t, Store st, Widget page) async {
 WishItem wish(Store st) => st.wishOf('m').singleWhere((w) => w.id == 'lights');
 
 Future<void> link(WidgetTester t) async {
+  final add = find.byKey(const ValueKey('uses-add'));
   await t.scrollUntilVisible(
-    find.byKey(const ValueKey('wish-parts-link')),
+    add,
     300,
     scrollable: find.byType(Scrollable).first,
   );
   await t.pumpAndSettle();
-  await t.tap(find.byKey(const ValueKey('wish-parts-link')));
+  await t.tap(add);
+  await t.pumpAndSettle();
+}
+
+Future<void> done(WidgetTester t) async {
+  await t.tap(find.byKey(const ValueKey('uses-done')));
   await t.pumpAndSettle();
 }
 
@@ -88,7 +94,7 @@ void main() {
     final st = await setUp(t);
     expect(st.showAll, isFalse);
     await open(t, st, WishEditor(car: st.car('m')!, item: wish(st)));
-    expect(find.textContaining('No parts linked yet'), findsOneWidget);
+    expect(find.textContaining('Nothing here yet'), findsOneWidget);
 
     // A part in hand, found by searching.
     await link(t);
@@ -97,8 +103,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('LED fog light × 2'));
     await t.pumpAndSettle();
-    await t.tap(find.text('2'));
-    await t.pumpAndSettle();
+    await done(t);
 
     // A shelf item.
     await link(t);
@@ -106,6 +111,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Epoxy primer'));
     await t.pumpAndSettle();
+    await done(t);
 
     // A part still to buy.
     await link(t);
@@ -113,8 +119,11 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.textContaining('Add “Fog light relay”'));
     await t.pumpAndSettle();
-    expect(find.text('LED fog light × 2'), findsOneWidget);
-    expect(find.textContaining('No parts linked yet'), findsNothing);
+    await t.tap(find.byKey(const ValueKey('new-use-add')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('In hand · 2 pieces'), findsOneWidget);
+    expect(find.text('Still to buy'), findsOneWidget);
+    expect(find.textContaining('Nothing here yet'), findsNothing);
     await shot(t, '2-linked');
 
     await t.tap(find.text('Save'));
@@ -153,8 +162,8 @@ void main() {
     await t.pumpAndSettle();
     expect(
       find.text('LED fog light'),
-      findsNWidgets(2),
-      reason: 'one in the list behind, one (fog2) offered',
+      findsOneWidget,
+      reason: 'only fog2 is offered',
     );
   });
 }
