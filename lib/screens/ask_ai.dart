@@ -550,8 +550,8 @@ class _AskAiPageState extends State<AskAiPage> {
               leading: const Icon(Icons.forum_outlined, color: PL.yellow),
               title: const Text('Ask here in the app'),
               subtitle: const Text(
-                'Claude or Gemini answers from the whole car\'s records, '
-                'without photos. Nothing to copy.',
+                'Claude or Gemini answers from the whole car\'s records '
+                'and photos. Nothing to copy.',
               ),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => openPage(

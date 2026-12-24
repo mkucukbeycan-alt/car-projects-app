@@ -9,7 +9,9 @@ import 'package:url_launcher/url_launcher.dart';
 import '../ai_brief.dart';
 import '../assistant.dart';
 import '../models.dart';
+import '../net_photo.dart';
 import '../store.dart';
+import '../systems.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'ask_ai.dart' show SaveAnswerPage, lastAi, lastSystem;
@@ -81,6 +83,9 @@ class _AssistantPageState extends State<AssistantPage> {
   var web = Web.auto;
   late String focus = widget.focus.trim();
 
+  /// Photos he picked for the next question, by id.
+  var picked = <String>{};
+
   AssistantChat get chat =>
       assistantChats.putIfAbsent(widget.car.id, AssistantChat.new);
 
@@ -105,6 +110,7 @@ class _AssistantPageState extends State<AssistantPage> {
     final (text, records) = assistantRecords(
       car: car,
       prices: prices,
+      photos: st.photosOf(car.id),
       data: BriefData(
         system: null,
         build: st.buildOf(car.id),
@@ -118,8 +124,20 @@ class _AssistantPageState extends State<AssistantPage> {
         photos: st.photosOf(car.id),
       ),
     );
+    final chosen = picked;
+    final attached = [
+      for (final r in records)
+        if (r.source case final CarPhoto p)
+          if (chosen.contains(p.id)) r.no,
+    ];
     final c = chat;
-    final sent = focus.isEmpty ? q : 'This question starts from: $focus\n\n$q';
+    final sent = [
+      if (focus.isNotEmpty) 'This question starts from: $focus',
+      if (attached.isNotEmpty)
+        'I attached ${attached.length == 1 ? 'a photo' : '${attached.length} photos'}'
+            ' to this question.',
+      q,
+    ].join('\n\n');
     final messages = c.messages(sent, text);
     final turn = Turn(ai, web, q, records, sent: sent);
     setState(() {
@@ -127,6 +145,7 @@ class _AssistantPageState extends State<AssistantPage> {
       question.clear();
       // A forced search is for one question: it costs a little each time.
       if (web == Web.on) web = Web.auto;
+      picked = {};
     });
     _toEnd();
     try {
@@ -135,6 +154,8 @@ class _AssistantPageState extends State<AssistantPage> {
         web: turn.web,
         records: text,
         messages: messages,
+        photos: photoLinks(records, picked: chosen),
+        attached: attached,
       );
       focus = '';
     } on AssistantException catch (e) {
@@ -144,7 +165,10 @@ class _AssistantPageState extends State<AssistantPage> {
     }
     if (!mounted) return;
     // A question that failed comes back, to send again to either AI.
-    if (turn.error.isNotEmpty && question.text.isEmpty) question.text = q;
+    if (turn.error.isNotEmpty && question.text.isEmpty) {
+      question.text = q;
+      if (picked.isEmpty) picked = chosen;
+    }
     setState(() {});
     _toEnd();
   }
@@ -199,9 +223,10 @@ class _AssistantPageState extends State<AssistantPage> {
                         padding: EdgeInsets.all(28),
                         child: Text(
                           'Ask about this car. The answer comes from your '
-                          'records and shows which ones it used. It can\'t '
-                          'see photos, only what you wrote on them, and it '
-                          'can\'t change anything.',
+                          'records and shows which ones it used. It can '
+                          'look at the photos you saved on this car, and you '
+                          'can pick some yourself. It can\'t change '
+                          'anything.',
                           textAlign: TextAlign.center,
                           style: TextStyle(color: PL.muted, height: 1.45),
                         ),
@@ -259,6 +284,24 @@ class _AssistantPageState extends State<AssistantPage> {
                           visualDensity: VisualDensity.compact,
                           onSelected: (_) => setState(() => web = w),
                         ),
+                      ActionChip(
+                        key: const Key('assistant-photos'),
+                        avatar: const Icon(Icons.photo_outlined, size: 18),
+                        label: Text(
+                          picked.isEmpty
+                              ? 'Pick photos'
+                              : '${picked.length} photo'
+                                    '${picked.length == 1 ? '' : 's'}',
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () async {
+                          final p = await openPage<Set<String>>(
+                            context,
+                            PickAssistantPhotos(car: car, picked: picked),
+                          );
+                          if (p != null && mounted) setState(() => picked = p);
+                        },
+                      ),
                       FilterChip(
                         key: const Key('assistant-prices'),
                         label: const Text('Send prices'),
@@ -286,8 +329,8 @@ class _AssistantPageState extends State<AssistantPage> {
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    'Your question, this chat and the car\'s records go only '
-                    'to the one you tap.',
+                    'Your question, this chat, the car\'s records and the '
+                    'photos it looks at go only to the one you tap.',
                     style: TextStyle(color: PL.muted, fontSize: 12),
                   ),
                 ],
@@ -326,6 +369,10 @@ class _TurnView extends StatelessWidget {
     const small = TextStyle(color: PL.muted, fontSize: 12.5, height: 1.4);
     final a = turn.answer;
     final reply = a == null ? null : readReply(a.text, turn.records);
+    final seen = [
+      for (final r in turn.records)
+        if (r.source is CarPhoto && (a?.seen.contains(r.no) ?? false)) r,
+    ];
     final keep = a == null ? 0 : readConclusion(a.text).length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -415,12 +462,41 @@ class _TurnView extends StatelessWidget {
                     text: '${i + 1}. ${r.kind} · ${r.title}',
                     onTap: () => _open(context, r),
                   ),
+                if (seen.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Looked at ${seen.length} photo'
+                    '${seen.length == 1 ? '' : 's'}:',
+                    style: small,
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final r in seen)
+                        GestureDetector(
+                          onTap: () => _open(context, r),
+                          child: _Thumb(r.source as CarPhoto, size: 72),
+                        ),
+                    ],
+                  ),
+                ],
+                if (a.unopened > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      '${a.unopened} photo${a.unopened == 1 ? '' : 's'} could '
+                      'not be opened.',
+                      style: const TextStyle(color: PL.orange, fontSize: 12.5),
+                    ),
+                  ),
                 if (a.noWeb)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
                     child: Text(
-                      '${turn.ai.label} could not search the web with your '
-                      'key, so it answered without.',
+                      '${turn.ai.label} did not allow a web search, so it '
+                      'answered without. A free key can\'t search.',
                       style: small,
                     ),
                   )
@@ -472,6 +548,142 @@ class _TurnView extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _Thumb extends StatelessWidget {
+  final CarPhoto photo;
+  final double size;
+  const _Thumb(this.photo, {required this.size});
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(8),
+    child: SizedBox(
+      width: size,
+      height: size,
+      child: NetPhoto(
+        imageUrl: photo.thumb.isNotEmpty ? photo.thumb : photo.url,
+        fit: BoxFit.cover,
+      ),
+    ),
+  );
+}
+
+/// Picks photos of the car for the next question; closes with their ids.
+class PickAssistantPhotos extends StatefulWidget {
+  final Car car;
+  final Set<String> picked;
+  const PickAssistantPhotos({
+    super.key,
+    required this.car,
+    required this.picked,
+  });
+  @override
+  State<PickAssistantPhotos> createState() => _PickAssistantPhotosState();
+}
+
+class _PickAssistantPhotosState extends State<PickAssistantPhotos> {
+  late final picked = {...widget.picked};
+  String? system;
+
+  void _tap(CarPhoto p) {
+    if (!picked.remove(p.id)) {
+      if (picked.length >= maxAssistantPhotos) {
+        return snack(context, 'Up to $maxAssistantPhotos photos at once.');
+      }
+      picked.add(p.id);
+    }
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Only photos the assistant is told about can be picked.
+    final all = assistantPhotos(StoreScope.of(context).photosOf(widget.car.id))
+      ..sort((a, b) => b.when.compareTo(a.when));
+    final shown = [
+      for (final p in all)
+        if (system == null || p.inSystem(system!)) p,
+    ];
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Photos · ${picked.length} of $maxAssistantPhotos'),
+        actions: [
+          TextButton(
+            key: const Key('assistant-photos-done'),
+            onPressed: () => Navigator.pop(context, picked),
+            child: const Text('Done'),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          SizedBox(
+            height: 48,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              children: [
+                for (final s in [null, ...systems])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      label: Text(s ?? 'All'),
+                      selected: s == system,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) => setState(() => system = s),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: shown.isEmpty
+                ? const Center(
+                    child: Text(
+                      'No photos here.',
+                      style: TextStyle(color: PL.muted),
+                    ),
+                  )
+                : GridView.builder(
+                    padding: const EdgeInsets.all(12),
+                    gridDelegate:
+                        const SliverGridDelegateWithMaxCrossAxisExtent(
+                          maxCrossAxisExtent: 130,
+                          mainAxisSpacing: 6,
+                          crossAxisSpacing: 6,
+                        ),
+                    itemCount: shown.length,
+                    itemBuilder: (context, i) {
+                      final p = shown[i];
+                      final on = picked.contains(p.id);
+                      return GestureDetector(
+                        key: Key('assistant-photo-${p.id}'),
+                        onTap: () => _tap(p),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            _Thumb(p, size: 130),
+                            Positioned(
+                              right: 4,
+                              top: 4,
+                              child: Icon(
+                                on
+                                    ? Icons.check_circle
+                                    : Icons.radio_button_unchecked,
+                                color: on ? PL.purple : Colors.white70,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
     );
   }
 }

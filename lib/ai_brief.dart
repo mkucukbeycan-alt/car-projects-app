@@ -252,15 +252,36 @@ class BriefRecord {
 }
 
 /// Most photo notes told to an AI: in a pasted text, and to the assistant.
-const _photosPasted = 40, _photosAssistant = 200;
+const _photosPasted = 40, _photosAssistant = 300;
+
+/// The photos listed for the assistant when a car has more than fit: those
+/// with a part number or a note first, then those linked to something, then
+/// the rest, each newest first.
+List<CarPhoto> assistantPhotos(List<CarPhoto> all) {
+  int rank(CarPhoto p) => p.partNo.isNotEmpty || p.note.isNotEmpty
+      ? 0
+      : p.items.isNotEmpty || p.parts.isNotEmpty || p.caption.isNotEmpty
+      ? 1
+      : 2;
+  final l = [...all]
+    ..sort((a, b) {
+      final r = rank(a).compareTo(rank(b));
+      if (r != 0) return r;
+      final w = b.when.compareTo(a.when);
+      return w != 0 ? w : a.id.compareTo(b.id);
+    });
+  return l.take(_photosAssistant).toList();
+}
 
 /// The records for the in-app assistant (owner 2026-12-24): the same text
 /// as [aiBrief] without the rules and the question, which are sent apart,
-/// and with every record numbered.
+/// and with every record numbered. [photos] are all the car's photos: the
+/// assistant can look at the ones listed.
 (String, List<BriefRecord>) assistantRecords({
   required Car car,
   required BriefData data,
   bool prices = false,
+  List<CarPhoto> photos = const [],
 }) {
   final records = <BriefRecord>[];
   final text = aiBrief(
@@ -268,6 +289,7 @@ const _photosPasted = 40, _photosAssistant = 200;
     data: data,
     parts: BriefParts(prices: prices),
     numbered: records,
+    looked: photos,
   );
   return (text, records);
 }
@@ -283,6 +305,7 @@ String aiBrief({
   String question = '',
   List<CarPhoto> sent = const [],
   List<BriefRecord>? numbered,
+  List<CarPhoto> looked = const [],
 }) {
   final b = StringBuffer();
   void head(String t) => b.write('\n$t\n');
@@ -300,8 +323,7 @@ String aiBrief({
     b.writeln(aiRules);
   } else {
     b.writeln(
-      'THE RECORDS OF THIS CAR. Not among them: the documents and manuals, '
-      'and what the photos look like (only what is written on them)'
+      'THE RECORDS OF THIS CAR. Not among them: the documents and manuals'
       '${parts.prices ? '' : ', and all prices and costs, which the owner '
                 'left out of this question'}.',
     );
@@ -417,16 +439,45 @@ String aiBrief({
     }
   }
 
-  if (parts.parts && data.photos.isNotEmpty) {
-    head('WHAT MY PHOTOS SHOW (${data.photos.length}, newest first)');
-    final most = numbered == null ? _photosPasted : _photosAssistant;
-    for (final p in data.photos.take(most)) {
+  if (numbered != null && looked.isNotEmpty) {
+    final list = assistantPhotos(looked);
+    final names = {
+      for (final p in [
+        ...data.fitted,
+        ...data.absent,
+        ...data.facts,
+        ...data.off,
+        ...data.coming,
+      ])
+        p.id: p.name,
+      for (final i in [...data.spares, ...data.workshop]) i.id: i.name,
+    };
+    head(
+      'MY PHOTOS (${list.length} of ${looked.length}'
+      '${list.length < looked.length ? ', the best described' : ''})',
+    );
+    for (final p in list) {
+      final shows = {
+        for (final id in [...p.items, ...p.parts]) ?names[id],
+      }.take(6).join(', ');
       final title = [
         p.caption,
         p.partNo,
+        shows,
         p.note,
+        p.system,
       ].firstWhere((x) => x.trim().isNotEmpty, orElse: () => 'Photo');
-      rec('Photo', title, p, _photo(p));
+      final text = _join([
+        _photo(p),
+        p.system,
+        if (shows.isNotEmpty) 'shows: $shows',
+      ]);
+      rec('Photo', title, p, text.isEmpty ? 'nothing written on it' : text);
+    }
+  } else if (numbered == null && parts.parts && data.photos.isNotEmpty) {
+    head('WHAT MY PHOTOS SHOW (${data.photos.length}, newest first)');
+    for (final p in data.photos.take(_photosPasted)) {
+      line(_photo(p));
     }
   }
 

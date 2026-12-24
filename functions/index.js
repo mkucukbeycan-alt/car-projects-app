@@ -9,8 +9,12 @@ import { defineSecret, defineString } from 'firebase-functions/params';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
 import { answer, AskError, isOwner } from './assistant.js';
+import { photoLoader } from './photos.js';
 
 initializeApp();
+
+// Where the app keeps its photos (lib/firebase_web.dart).
+const BUCKET = 'diecast-inventory-72605.firebasestorage.app';
 
 const claudeKey = defineSecret('ANTHROPIC_API_KEY');
 const geminiKey = defineSecret('GEMINI_API_KEY');
@@ -24,8 +28,9 @@ export const assistant = onCall(
     region: 'europe-west1',
     secrets: [claudeKey, geminiKey],
     timeoutSeconds: 300,
-    memory: '512MiB',
+    memory: '1GiB',
     maxInstances: 2,
+    concurrency: 4,
   },
   async (request) => {
     if (!request.auth) {
@@ -39,6 +44,7 @@ export const assistant = onCall(
     }
     try {
       return await answer(request.data, {
+        loadPhoto: photoLoader(request.auth.uid, BUCKET),
         keys: {
           claude: () => claudeKey.value(),
           gemini: () => geminiKey.value(),

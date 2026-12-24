@@ -7,6 +7,7 @@ import 'dart:convert';
 
 import 'package:carprojects/ai_brief.dart';
 import 'package:carprojects/assistant.dart';
+import 'package:carprojects/models.dart';
 import 'package:carprojects/screens/ask_ai.dart';
 import 'package:carprojects/screens/assistant.dart';
 import 'package:carprojects/screens/inventory.dart' show ItemPage;
@@ -19,12 +20,20 @@ import 'package:material_ui/material_ui.dart';
 import 'ai_support_test.dart' show aiGarage, aiOpen, aiUi;
 import 'parts_first_test.dart' show shots;
 
-typedef Asked = ({Ai ai, Web web, String records, List<Map<String, String>> m});
+typedef Asked = ({
+  Ai ai,
+  Web web,
+  String records,
+  List<Map<String, String>> m,
+  Map<String, String> photos,
+  List<int> attached,
+});
 
 (String, List<BriefRecord>) _records(Store st, {bool prices = false}) =>
     assistantRecords(
       car: st.car('p')!,
       prices: prices,
+      photos: st.photosOf('p'),
       data: BriefData(
         system: null,
         build: st.buildOf('p'),
@@ -180,8 +189,17 @@ void main() {
             required web,
             required records,
             required messages,
+            required photos,
+            required attached,
           }) async {
-            final a = (ai: ai, web: web, records: records, m: messages);
+            final a = (
+              ai: ai,
+              web: web,
+              records: records,
+              m: messages,
+              photos: photos,
+              attached: attached,
+            );
             asked.add(a);
             return reply(a);
           };
@@ -305,6 +323,58 @@ void main() {
       expect(find.byType(SaveAnswerPage), findsOneWidget);
       expect(find.textContaining('[R'), findsNothing);
       expect(st.notesOf('p').length, notes);
+    });
+
+    testWidgets('photos: offered to the AI tapped, picked ones attached, '
+        'the ones looked at shown', (t) async {
+      await open(t);
+      reply = (a) async {
+        final no = a.photos.keys.map(int.parse).toList();
+        return AssistantAnswer(
+          a.ai,
+          'The label reads **997.107.023** [R${no.first}].',
+          seen: [no.first],
+          unopened: 1,
+        );
+      };
+      await ask(t, Ai.claude, 'What is the number on the AOS box?');
+      final a = asked.single;
+      // Every photo is listed, also one with nothing written on it.
+      expect(a.records, contains('MY PHOTOS (3 of 3)'));
+      expect(a.records, contains('shows: Air-oil separator'));
+      expect(a.photos.values, contains('https://x/aos.jpg'));
+      expect(a.photos, hasLength(3));
+      expect(a.attached, isEmpty);
+      expect(find.text('Looked at 1 photo:'), findsOneWidget);
+      expect(find.text('1 photo could not be opened.'), findsOneWidget);
+      await _shot(t, '4-photo-answer');
+
+      await t.tap(find.byKey(const Key('assistant-photos')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('assistant-photo-ph2')));
+      await t.pumpAndSettle();
+      expect(find.text('Photos · 1 of 8'), findsOneWidget);
+      await _shot(t, '5-pick-photos');
+      await t.tap(find.byKey(const Key('assistant-photos-done')));
+      await t.pumpAndSettle();
+      expect(find.text('1 photo'), findsOneWidget);
+      await ask(t, Ai.gemini, 'And this one?');
+      expect(asked.last.ai, Ai.gemini);
+      expect(
+        asked.last.photos['${asked.last.attached.single}'],
+        'https://x/pump.jpg',
+      );
+      // Picked for one question only.
+      expect(find.text('Pick photos'), findsOneWidget);
+      await ask(t, Ai.gemini, 'Next');
+      expect(asked.last.attached, isEmpty);
+    });
+
+    test('a photo left out of presentations goes only when he picks it', () {
+      final p = CarPhoto('x', {'url': 'https://x/plate.jpg', 'leaveOut': true});
+      final r = [BriefRecord(5, 'Photo', 'x', p)];
+      expect(photoLinks(r), isEmpty);
+      expect(photoLinks(r, picked: {'x'}), {'5': 'https://x/plate.jpg'});
     });
 
     testWidgets('numbers of changed records are left out of the chat', (

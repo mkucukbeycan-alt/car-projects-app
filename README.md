@@ -66,7 +66,9 @@ records to one Firebase function (`functions/`), which holds the AI keys and
 passes them to **only the AI whose button was tapped**. There is no default
 and no switching over when one fails; `functions/assistant.test.js` checks
 this. The assistant can't write to the records. Prices are left out unless
-ticked. Web search: the AI decides, always, or never, at most 3 searches (a
+ticked. It can look at the car's saved photos, up to 8 for a question: the
+function fetches only the ones asked for (`functions/photos.js`, the owner's
+own folder only) and sends them only to that AI. Web search: the AI decides, always, or never, at most 3 searches (a
 hard limit for Claude, an instruction for Gemini, which has no such setting).
 
 Setup, once. No key ever goes into the app, this repository or a chat:

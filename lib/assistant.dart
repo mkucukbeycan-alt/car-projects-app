@@ -11,6 +11,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 
 import 'ai_brief.dart';
+import 'models.dart' show CarPhoto;
 
 enum Ai {
   claude('Claude'),
@@ -29,6 +30,9 @@ enum Web {
   final String label;
   const Web(this.label);
 }
+
+/// Most photos looked at for one question (the server part's limit too).
+const maxAssistantPhotos = 8;
 
 const assistantUrl =
     'https://europe-west1-diecast-inventory-72605.cloudfunctions.net/assistant';
@@ -62,6 +66,10 @@ class AssistantAnswer {
   /// True when a search was allowed but this AI's key can't search.
   final bool noWeb;
 
+  /// Numbers of the photos it looked at, and how many could not be opened.
+  final List<int> seen;
+  final int unopened;
+
   const AssistantAnswer(
     this.ai,
     this.text, {
@@ -70,6 +78,8 @@ class AssistantAnswer {
     this.queries = const [],
     this.sources = const [],
     this.noWeb = false,
+    this.seen = const [],
+    this.unopened = 0,
   });
 }
 
@@ -139,20 +149,44 @@ typedef AskAssistant = Future<AssistantAnswer> Function({
   required Web web,
   required String records,
   required List<Map<String, String>> messages,
+  required Map<String, String> photos,
+  required List<int> attached,
 });
 
 /// Asks [ai], and only that one. Tests replace it.
 AskAssistant askAssistant =
-    ({required ai, required web, required records, required messages}) async {
+    ({
+      required ai,
+      required web,
+      required records,
+      required messages,
+      required photos,
+      required attached,
+    }) async {
       final token = await FirebaseAuth.instance.currentUser?.getIdToken();
       return postQuestion(
         ai: ai,
         web: web,
         records: records,
         messages: messages,
+        photos: photos,
+        attached: attached,
         token: token ?? '',
       );
     };
+
+/// Where the photos among [records] are, by record number, for the server
+/// part to fetch when the AI looks at one. A photo he marked to leave out of
+/// presentations (a plate, a face) is there only when he picked it himself.
+Map<String, String> photoLinks(
+  List<BriefRecord> records, {
+  Set<String> picked = const {},
+}) => {
+  for (final r in records)
+    if (r.source case final CarPhoto p)
+      if (p.url.isNotEmpty && (!p.leaveOut || picked.contains(p.id)))
+        '${r.no}': p.url,
+};
 
 /// Sends one question to the server part (Firebase's callable protocol).
 Future<AssistantAnswer> postQuestion({
@@ -160,6 +194,8 @@ Future<AssistantAnswer> postQuestion({
   required Web web,
   required String records,
   required List<Map<String, String>> messages,
+  Map<String, String> photos = const {},
+  List<int> attached = const [],
   required String token,
   http.Client? client,
 }) async {
@@ -179,6 +215,8 @@ Future<AssistantAnswer> postQuestion({
               'web': web.name,
               'records': records,
               'messages': messages,
+              'photos': photos,
+              'attached': attached,
             },
           }),
         )
@@ -207,6 +245,7 @@ Future<AssistantAnswer> postQuestion({
       throw const AssistantException('The answer could not be read.');
     }
     final w = m['web'] is Map ? m['web'] as Map : const {};
+    final p = m['photos'] is Map ? m['photos'] as Map : const {};
     return AssistantAnswer(
       ai,
       '${m['text'] ?? ''}',
@@ -218,6 +257,11 @@ Future<AssistantAnswer> postQuestion({
           if (s is Map) WebSource('${s['title']}', '${s['url']}'),
       ],
       noWeb: w['unavailable'] == true,
+      seen: [
+        for (final n in p['seen'] as List? ?? const [])
+          if (n is num) n.toInt(),
+      ],
+      unopened: (p['failed'] as List? ?? const []).length,
     );
   }
   final e = body is Map ? body['error'] : null;

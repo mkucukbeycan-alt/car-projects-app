@@ -20,11 +20,14 @@ import {
 const got = { claude: [], gemini: [] };
 let fail = {}; // provider -> [status, message]
 let failSearch = false; // Gemini refuses requests with the search tool
+let looks = []; // photo numbers the AI asks to see, one round each
 let searched = false; // the AI answers after a web search
 const PAGE = { url: 'https://parts.example/d4ze', title: 'D4ZE heads' };
 
 function claudeReply(res) {
-  const at = searched ? 1 : 0;
+  const look = looks.shift();
+  const stop = look ? 'tool_use' : 'end_turn';
+  const at = searched || look ? 1 : 0;
   const events = [
     {
       type: 'message_start',
@@ -39,6 +42,29 @@ function claudeReply(res) {
         usage: { input_tokens: 1, output_tokens: 1 },
       },
     },
+    ...(look
+      ? [
+          {
+            type: 'content_block_start',
+            index: 0,
+            content_block: {
+              type: 'tool_use',
+              id: `t${got.claude.length}`,
+              name: 'look_at_photos',
+              input: {},
+            },
+          },
+          {
+            type: 'content_block_delta',
+            index: 0,
+            delta: {
+              type: 'input_json_delta',
+              partial_json: JSON.stringify({ numbers: look }),
+            },
+          },
+          { type: 'content_block_stop', index: 0 },
+        ]
+      : []),
     ...(searched
       ? [
           {
@@ -80,12 +106,12 @@ function claudeReply(res) {
     {
       type: 'content_block_delta',
       index: at,
-      delta: { type: 'text_delta', text: 'From Claude [R1]' },
+      delta: { type: 'text_delta', text: look ? '' : 'From Claude [R1]' },
     },
     { type: 'content_block_stop', index: at },
     {
       type: 'message_delta',
-      delta: { stop_reason: 'end_turn', stop_sequence: null },
+      delta: { stop_reason: stop, stop_sequence: null },
       usage: {
         output_tokens: 5,
         server_tool_use: {
@@ -104,6 +130,27 @@ function claudeReply(res) {
 }
 
 function geminiReply(res) {
+  const look = looks.shift();
+  if (look) {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        id: 'i0',
+        model: GEMINI_MODEL,
+        status: 'requires_action',
+        steps: [
+          { type: 'thought', signature: 'keep-me' },
+          {
+            type: 'function_call',
+            id: `g${got.gemini.length}`,
+            name: 'look_at_photos',
+            arguments: { numbers: look },
+          },
+        ],
+      }),
+    );
+    return;
+  }
   res.writeHead(200, { 'content-type': 'application/json' });
   res.end(
     JSON.stringify({
@@ -180,9 +227,16 @@ beforeEach(() => {
   fail = {};
   failSearch = false;
   searched = false;
+  looks = [];
 });
 
+const loaded = [];
 const deps = {
+  loadPhoto: async (url) => {
+    loaded.push(url);
+    if (url.includes('broken')) throw new Error('gone');
+    return Buffer.from(url).toString('base64');
+  },
   keys: { claude: () => 'c-key', gemini: () => 'g-key' },
   clients: {
     claude: (apiKey) =>
@@ -209,6 +263,7 @@ test('a question for Claude reaches Claude only', async () => {
     model: CLAUDE_MODEL,
     cut: false,
     web: { searches: 0, queries: [], sources: [], unavailable: false },
+    photos: { seen: [], failed: [] },
   });
   assert.equal(got.claude.length, 1);
   assert.equal(got.gemini.length, 0);
@@ -296,7 +351,8 @@ test('only the owner, with a checked address, may ask', () => {
 });
 
 test('web search: allowed in auto and on, absent when off, capped', async () => {
-  for (const web of ['auto', 'on', 'off']) await answer(ask('claude', web), deps);
+  for (const web of ['auto', 'on', 'off'])
+    await answer(ask('claude', web), deps);
   const sent = got.claude.map((x) => x.body);
   assert.equal(sent[0].tools[0].max_uses, 3);
   assert.equal(sent[1].tools[0].type, 'web_search_20260318');
@@ -331,4 +387,71 @@ test('a free Gemini key cannot search: asked again of Gemini, and said', async (
   assert.equal(r.web.unavailable, true);
   assert.equal(got.gemini.at(-1).body.tools, undefined);
   assert.equal(got.claude.length, 0);
+});
+
+const b64 = (x) => Buffer.from(x).toString('base64');
+const withPhotos = (provider, attached = []) => ({
+  ...ask(provider),
+  photos: { 40: 'u40', 41: 'u41', 42: 'broken' },
+  attached,
+});
+
+for (const name of ['claude', 'gemini']) {
+  const other = name === 'claude' ? 'gemini' : 'claude';
+
+  test(`${name}: photos he picked are sent, only there`, async () => {
+    const r = await answer(withPhotos(name, [41]), deps);
+    assert.deepEqual(r.photos, { seen: [41], failed: [] });
+    assert.equal(got[name].length, 1);
+    assert.match(JSON.stringify(got[name][0].body), new RegExp(b64('u41')));
+    assert.doesNotMatch(
+      JSON.stringify(got[name][0].body),
+      new RegExp(b64('u40')),
+    );
+    assert.equal(got[other].length, 0);
+  });
+
+  test(`${name}: looks at photos by itself, only there`, async () => {
+    looks = [[40, 42, 7], [41]];
+    const r = await answer(withPhotos(name), deps);
+    assert.deepEqual(r.photos, { seen: [40, 41], failed: [42] });
+    assert.match(r.text, /^From/);
+    assert.equal(r.cut, false);
+    assert.equal(got[name].length, 3);
+    const last = JSON.stringify(got[name].at(-1).body);
+    assert.match(last, new RegExp(b64('u40')));
+    assert.match(last, /R42 could not be opened/);
+    assert.match(last, /R7 is not a photo/);
+    // What was sent before is sent again unchanged, with more after it.
+    const list = (x) => x.body.messages ?? x.body.input;
+    const before = list(got[name][1]);
+    assert.deepEqual(list(got[name][2]).slice(0, before.length), before);
+    assert.equal(got[other].length, 0);
+  });
+
+  test(`${name}: at most 8 photos for a question, and it ends`, async () => {
+    const data = ask(name);
+    data.photos = Object.fromEntries(
+      Array.from({ length: 30 }, (_, i) => [i + 1, `u${i}`]),
+    );
+    looks = Array.from({ length: 20 }, (_, i) => [i + 1]);
+    await assert.rejects(answer(data, deps), /empty answer/);
+    assert.equal(got[name].length, 8);
+    looks = [Array.from({ length: 12 }, (_, i) => i + 1)];
+    assert.equal((await answer(data, deps)).photos.seen.length, 8);
+  });
+}
+
+test('a picked photo must be one of the listed ones', () => {
+  assert.throws(
+    () => readRequest({ ...withPhotos('claude'), attached: [99] }),
+    /photos could not be read/,
+  );
+});
+
+test('photos already sent to Claude are cached between rounds', async () => {
+  looks = [[40]];
+  await answer(withPhotos('claude'), deps);
+  assert.equal(got.claude[0].body.cache_control, undefined);
+  assert.deepEqual(got.claude[1].body.cache_control, { type: 'ephemeral' });
 });
