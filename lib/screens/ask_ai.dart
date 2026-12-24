@@ -17,6 +17,7 @@ import '../store.dart';
 import '../systems.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'assistant.dart';
 
 /// The AI picked last, offered first when an answer is pasted back.
 String lastAi = 'ChatGPT';
@@ -182,6 +183,11 @@ class AiCard extends StatelessWidget {
             Wrap(
               spacing: 8,
               children: [
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.forum_outlined, size: 18),
+                  label: const Text('Assistant'),
+                  onPressed: () => openPage(context, AssistantPage(car: car)),
+                ),
                 OutlinedButton.icon(
                   icon: const Icon(Icons.auto_awesome, size: 18),
                   label: const Text('Ask an AI'),
@@ -534,6 +540,28 @@ class _AskAiPageState extends State<AskAiPage> {
             decoration: const InputDecoration(
               labelText: 'Your question',
               hintText: 'Optional: you can also ask in the chat',
+            ),
+          ),
+          const SizedBox(height: 8),
+          Card(
+            margin: EdgeInsets.zero,
+            child: ListTile(
+              key: const Key('ai-in-app'),
+              leading: const Icon(Icons.forum_outlined, color: PL.yellow),
+              title: const Text('Ask here in the app'),
+              subtitle: const Text(
+                'Claude or Gemini answers from the whole car\'s records '
+                'and photos. Nothing to copy.',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => openPage(
+                context,
+                AssistantPage(
+                  car: car,
+                  question: question.text,
+                  focus: widget.focus,
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 10),

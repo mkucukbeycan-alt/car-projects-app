@@ -1,0 +1,89 @@
+name: Publish assistant
+
+# Tests the in-app assistant's server part (functions/) and publishes it to
+# Firebase. The keys go from the repository secrets to Google Secret
+# Manager; they are never in the code. Setup: README, "In-app assistant".
+# Until the secrets are there the tests run and nothing is published.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - functions/**
+      - .github/workflows/assistant.yml
+  pull_request:
+    paths:
+      - functions/**
+      - .github/workflows/assistant.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: assistant-${{ github.ref }}
+
+jobs:
+  assistant:
+    runs-on: ubuntu-latest
+    env:
+      PROJECT: diecast-inventory-72605
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Test
+        working-directory: functions
+        run: |
+          npm ci
+          npm test
+
+      - name: Secrets present?
+        id: s
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          OWNER: ${{ secrets.ASSISTANT_OWNER_EMAILS }}
+          CLAUDE: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          ok=true
+          [ -n "$SA" ] || { echo "::warning::FIREBASE_SERVICE_ACCOUNT is missing"; ok=false; }
+          [ -n "$OWNER" ] || { echo "::warning::ASSISTANT_OWNER_EMAILS is missing"; ok=false; }
+          [ -n "$CLAUDE$GEMINI" ] || { echo "::warning::ANTHROPIC_API_KEY and GEMINI_API_KEY are both missing"; ok=false; }
+          $ok || echo "::warning::Assistant not published (see README, In-app assistant)"
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
+
+      - name: Publish
+        if: steps.s.outputs.ok == 'true'
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          ASSISTANT_OWNER_EMAILS: ${{ secrets.ASSISTANT_OWNER_EMAILS }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
+        run: |
+          set -euo pipefail
+          umask 077
+          trap 'rm -f "$GOOGLE_APPLICATION_CREDENTIALS" "functions/.env.$PROJECT"' EXIT
+          printf '%s' "$SA" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          printf 'ASSISTANT_OWNER_EMAILS="%s"\n' "$ASSISTANT_OWNER_EMAILS" > "functions/.env.$PROJECT"
+          npm install --global firebase-tools@16.0.1
+          # A key is stored again only when it changed. An AI without a key
+          # gets "none", which the function reads as "not set up".
+          for name in ANTHROPIC_API_KEY GEMINI_API_KEY; do
+            value="$(printf '%s' "${!name}" | tr -d '[:space:]')"
+            value="${value:-none}"
+            stored="$(firebase functions:secrets:access "$name" --project "$PROJECT" 2>/dev/null || true)"
+            if [ "$stored" != "$value" ]; then
+              printf '%s' "$value" | firebase functions:secrets:set "$name" \
+                --project "$PROJECT" --data-file - --force --non-interactive
+            fi
+          done
+          # Only this repository's functions ("garage"): --force must not
+          # touch anything else in the shared Firebase project.
+          firebase deploy --only functions:garage --project "$PROJECT" \
+            --force --non-interactive

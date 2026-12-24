@@ -14,6 +14,14 @@
       }
     ]
   },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "garage",
+      "runtime": "nodejs22",
+      "ignore": ["node_modules", ".git", "*.test.js", "*.log"]
+    }
+  ],
   "firestore": { "rules": "firestore.rules" },
   "storage": { "rules": "storage.rules" }
 }

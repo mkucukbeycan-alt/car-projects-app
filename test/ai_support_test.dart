@@ -21,6 +21,12 @@ import 'parts_first_test.dart' show shots;
 import 'parts_first_test.dart' as pf;
 import 'stage3_test.dart' show carDoc, col, settleDown;
 
+/// The made-up garage, for the assistant's tests too.
+Future<(FakeFirebaseFirestore, Store)> aiGarage() => _garage();
+Future<Store> aiUi(WidgetTester t) => _ui(t);
+Future<void> aiOpen(WidgetTester t, Store st, Widget page) =>
+    _open(t, st, page);
+
 Future<(FakeFirebaseFirestore, Store)> _garage() async {
   final db = FakeFirebaseFirestore();
   final p = carDoc(db, 'p');
@@ -601,6 +607,11 @@ Rejected - 8 mm rear spacers
     // The part's own photo is ticked already.
     expect(find.text('1 of 10'), findsOneWidget);
     expect(find.text('Send with 1 photo'), findsOneWidget);
+    await t.scrollUntilVisible(
+      find.text('Copy text only'),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Copy text only'), findsOneWidget);
     await t.tap(
       find

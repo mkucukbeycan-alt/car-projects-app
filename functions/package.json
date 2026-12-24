@@ -1,0 +1,20 @@
+{
+  "name": "mks-garage-functions",
+  "description": "The in-app assistant's server part: holds the AI keys",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@google/genai": "^3.12.0",
+    "firebase-admin": "^14.7.0",
+    "firebase-functions": "^7.4.1",
+    "sharp": "^0.35.6"
+  }
+}
