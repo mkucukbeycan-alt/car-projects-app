@@ -52,3 +52,5 @@ android/key.properties
 android/release.jks
 *.jks
 packages/garage_money/pubspec.lock
+functions/node_modules/
+functions/.env*

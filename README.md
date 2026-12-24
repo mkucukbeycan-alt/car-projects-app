@@ -58,6 +58,36 @@ these paths: each user reads and writes only their own data.
    `FIREBASE_SERVICE_ACCOUNT`. In Chrome, use the install icon in the
    address bar to get a desktop window and icon.
 
+## In-app assistant
+
+Ask Claude or Gemini about a car from inside the app (`lib/assistant.dart`,
+`lib/screens/assistant.dart`). The app sends the question and the car's
+records to one Firebase function (`functions/`), which holds the AI keys and
+passes them to **only the AI whose button was tapped**. There is no default
+and no switching over when one fails; `functions/assistant.test.js` checks
+this. The assistant can't write to the records. Prices are left out unless
+ticked. Web search: the AI decides, always, or never, at most 3 searches (a
+hard limit for Claude, an instruction for Gemini, which has no such setting).
+
+Setup, once. No key ever goes into the app, this repository or a chat:
+
+1. **Firebase plan**: the project must be on Blaze (pay as you go).
+2. **Rights to publish**: in Google Cloud > IAM, give the
+   `firebase-adminsdk-...` account (the one behind
+   `FIREBASE_SERVICE_ACCOUNT`) the roles *Editor*, *Cloud Functions Admin*,
+   *Cloud Run Admin*, *Service Account User* and *Secret Manager Admin*.
+3. **Repository secrets** (Settings > Secrets and variables > Actions):
+   - `ASSISTANT_OWNER_EMAILS`: the Google address used to sign in to the
+     app. Only it can use the assistant.
+   - `ANTHROPIC_API_KEY`: from the Claude Console.
+   - `GEMINI_API_KEY`: from Google AI Studio. Either key may be left out;
+     that AI then says it is not set up.
+4. **Publish**: Actions > *Publish assistant* > Run workflow. Later changes
+   to `functions/` publish themselves. After changing a secret, run it again.
+
+A free Gemini key can't search the web, and Google may use what it is sent
+to improve its products; a key in a project with billing avoids both.
+
 ## Checking an import against your own file
 
 ```

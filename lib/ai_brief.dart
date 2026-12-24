@@ -239,7 +239,41 @@ class BriefData {
   );
 }
 
-/// The whole text to copy into an AI chat.
+/// One record given to the in-app assistant, under the number it is asked
+/// to name when it uses the record ("[R12]").
+class BriefRecord {
+  final int no;
+  final String kind; // shown on the chip under an answer: "Work done"
+  final String title;
+
+  /// The record itself (BuildItem, Item, Job...), to open its page.
+  final Object source;
+  const BriefRecord(this.no, this.kind, this.title, this.source);
+}
+
+/// Most photo notes told to an AI: in a pasted text, and to the assistant.
+const _photosPasted = 40, _photosAssistant = 200;
+
+/// The records for the in-app assistant (owner 2026-12-24): the same text
+/// as [aiBrief] without the rules and the question, which are sent apart,
+/// and with every record numbered.
+(String, List<BriefRecord>) assistantRecords({
+  required Car car,
+  required BriefData data,
+  bool prices = false,
+}) {
+  final records = <BriefRecord>[];
+  final text = aiBrief(
+    car: car,
+    data: data,
+    parts: BriefParts(prices: prices),
+    numbered: records,
+  );
+  return (text, records);
+}
+
+/// The whole text to copy into an AI chat. With [numbered] it is the
+/// assistant's version instead (see [assistantRecords]).
 String aiBrief({
   required Car car,
   required BriefData data,
@@ -248,13 +282,30 @@ String aiBrief({
   String focus = '',
   String question = '',
   List<CarPhoto> sent = const [],
+  List<BriefRecord>? numbered,
 }) {
   final b = StringBuffer();
   void head(String t) => b.write('\n$t\n');
   void line(String t) => b.write('- $t\n');
+  void rec(String kind, String title, Object source, String t) {
+    if (numbered == null) return line(t);
+    final no = numbered.length + 1;
+    numbered.add(BriefRecord(no, kind, title, source));
+    b.write('- [R$no] $t\n');
+  }
+
   final about = system ?? 'whole car';
 
-  b.writeln(aiRules);
+  if (numbered == null) {
+    b.writeln(aiRules);
+  } else {
+    b.writeln(
+      'THE RECORDS OF THIS CAR. Not among them: the documents and manuals, '
+      'and what the photos look like (only what is written on them)'
+      '${parts.prices ? '' : ', and all prices and costs, which the owner '
+                'left out of this question'}.',
+    );
+  }
   head('CAR FACTS (always true, read these first)');
   for (final f in carFacts(car)) {
     line(f);
@@ -280,7 +331,7 @@ String aiBrief({
     head('${about.toUpperCase()}: ON THE CAR NOW (${data.fitted.length})');
     if (data.fitted.isEmpty) b.writeln('(none recorded)');
     for (final p in data.fitted) {
-      line(_part(p, units));
+      rec('On the car', p.name, p, _part(p, units));
     }
     // Facts already copied into the car's facts card (Tidy up, owner
     // 2026-12-18) are not told twice.
@@ -292,13 +343,13 @@ String aiBrief({
     if (facts.isNotEmpty) {
       head('${about.toUpperCase()}: RECORDED FACTS');
       for (final p in facts) {
-        line(_join([p.name, p.number, p.note]));
+        rec('Fact', p.name, p, _join([p.name, p.number, p.note]));
       }
     }
     if (data.absent.isNotEmpty) {
       head('KNOWN NOT TO BE ON THE CAR');
       for (final p in data.absent) {
-        line(_join([p.name, p.note]));
+        rec('Not on the car', p.name, p, _join([p.name, p.note]));
       }
     }
   }
@@ -308,10 +359,18 @@ String aiBrief({
     head('${about.toUpperCase()}: SPARES AND PARTS IN HAND ($n)');
     if (n == 0) b.writeln('(none recorded)');
     for (final p in data.off) {
-      line(_join([_part(p, units), 'off the car', p.fate]));
+      rec(
+        'Off the car',
+        p.name,
+        p,
+        _join([_part(p, units), 'off the car', p.fate]),
+      );
     }
     for (final i in data.spares) {
-      line(
+      rec(
+        'Spare',
+        i.name,
+        i,
         _join([
           i.name,
           if (i.partNo.isNotEmpty) 'no. ${i.partNo}',
@@ -324,7 +383,7 @@ String aiBrief({
       );
     }
     for (final p in data.coming) {
-      line(_join([_part(p, units), p.place.toLowerCase()]));
+      rec(p.place, p.name, p, _join([_part(p, units), p.place.toLowerCase()]));
     }
     if (data.workshop.isNotEmpty || data.shelf.isNotEmpty) {
       head(
@@ -332,7 +391,10 @@ String aiBrief({
         '(${data.workshop.length + data.shelf.length}, usable on this car)',
       );
       for (final i in data.workshop) {
-        line(
+        rec(
+          'Workshop',
+          i.name,
+          i,
           _join([
             i.name,
             if (i.partNo.isNotEmpty) 'no. ${i.partNo}',
@@ -345,15 +407,26 @@ String aiBrief({
         );
       }
       for (final x in data.shelf) {
-        line(_join([x.name, x.brand, x.kind, x.qty, x.place, 'on the shelf']));
+        rec(
+          'Shelf',
+          x.name,
+          x,
+          _join([x.name, x.brand, x.kind, x.qty, x.place, 'on the shelf']),
+        );
       }
     }
   }
 
   if (parts.parts && data.photos.isNotEmpty) {
     head('WHAT MY PHOTOS SHOW (${data.photos.length}, newest first)');
-    for (final p in data.photos.take(40)) {
-      line(_photo(p));
+    final most = numbered == null ? _photosPasted : _photosAssistant;
+    for (final p in data.photos.take(most)) {
+      final title = [
+        p.caption,
+        p.partNo,
+        p.note,
+      ].firstWhere((x) => x.trim().isNotEmpty, orElse: () => 'Photo');
+      rec('Photo', title, p, _photo(p));
     }
   }
 
@@ -368,7 +441,10 @@ String aiBrief({
                 ? '${l.item.trim()} (${_money(l.tutar!, l.pb)})'
                 : l.item.trim(),
       ];
-      line(
+      rec(
+        'Work done',
+        j.title,
+        j,
         _join([
           j.tarih.isEmpty ? 'no date' : fmtD(j.tarih),
           j.title,
@@ -383,7 +459,10 @@ String aiBrief({
   if (parts.plans && (data.wishes.isNotEmpty || data.maint.isNotEmpty)) {
     head('PLANNED (${data.wishes.length + data.maint.length})');
     for (final w in data.wishes) {
-      line(
+      rec(
+        'Wishlist',
+        w.title,
+        w,
         _join([
           w.title,
           w.must ? 'must do' : '',
@@ -394,7 +473,10 @@ String aiBrief({
       );
     }
     for (final m in data.maint) {
-      line(
+      rec(
+        'Maintenance',
+        m.item,
+        m,
         _join([
           'Maintenance: ${m.item}',
           if (m.every.isNotEmpty) 'every ${m.every}',
@@ -423,7 +505,10 @@ String aiBrief({
           : n.outcome.isNotEmpty
           ? n.outcome
           : n.why;
-      line(
+      rec(
+        'Knowledge',
+        n.title,
+        n,
         _join([
           '$label${n.tarih.isEmpty ? '' : ' ${fmtD(n.tarih)}'}: ${n.title}',
           if (extra.isNotEmpty) _short(extra),
@@ -434,6 +519,8 @@ String aiBrief({
       );
     }
   }
+
+  if (numbered != null) return b.toString();
 
   if (sent.isNotEmpty) {
     head('PHOTOS ATTACHED TO THIS MESSAGE (${sent.length}, in this order)');
@@ -446,6 +533,57 @@ String aiBrief({
   b.writeln(question.trim().isEmpty ? '(I will ask in the chat.)' : question);
   b.write('\n$conclusionAsk\n');
   return b.toString();
+}
+
+/// An assistant's answer, ready to show.
+class AssistantReply {
+  /// The answer without its CONCLUSION block and without record numbers
+  /// that don't exist.
+  final String text;
+
+  /// The records it named, in the order named, each once.
+  final List<BriefRecord> used;
+
+  /// True when it named a number that is not among the records.
+  final bool unknown;
+  const AssistantReply(this.text, this.used, this.unknown);
+}
+
+final _refs = RegExp(r'[ \t]*\[\s*(R\s*\d+(?:\s*[,;]\s*R?\s*\d+)*)\s*\]');
+final _conclusionStart = RegExp(
+  r'^[\s>*_#\-]*conclusions?[\s*_:]*(?:$|(?=\**\s*(?:decided|open|rejected)\b))',
+  caseSensitive: false,
+  multiLine: true,
+);
+
+/// [answer] without its record numbers, for reading outside this chat.
+String withoutRefs(String answer) => answer.replaceAll(_refs, '');
+
+/// Reads [answer]: which of [records] it used, and the text to show, with
+/// each "[R12]" turned into the number of its chip below the answer.
+AssistantReply readReply(String answer, List<BriefRecord> records) {
+  var text = answer.replaceAll('\r', '');
+  final heads = _conclusionStart.allMatches(text);
+  if (heads.isNotEmpty && readConclusion(text).isNotEmpty) {
+    text = text.substring(0, heads.last.start);
+  }
+  final byNo = {for (final r in records) r.no: r};
+  final used = <BriefRecord>[];
+  var unknown = false;
+  text = text.replaceAllMapped(_refs, (m) {
+    final out = <int>[];
+    for (final d in RegExp(r'\d+').allMatches(m[1]!)) {
+      final r = byNo[int.tryParse(d[0]!)];
+      if (r == null) {
+        unknown = true;
+        continue;
+      }
+      if (!used.contains(r)) used.add(r);
+      out.add(used.indexOf(r) + 1);
+    }
+    return out.isEmpty ? '' : ' [${out.join(', ')}]';
+  });
+  return AssistantReply(text.trim(), used, unknown);
 }
 
 String _photo(CarPhoto p) => _join([
