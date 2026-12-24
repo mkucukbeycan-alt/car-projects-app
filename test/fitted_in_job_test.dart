@@ -2,7 +2,7 @@
 // "I cannot select parts but only costs for a work done!!" about the
 // Mustang's fitted 2" drop spindles). The Work done records that it
 // fitted the part; the part stays where it is, whatever the dates.
-import 'package:carprojects/screens/inventory.dart' show ItemPage;
+import 'package:carprojects/screens/inventory.dart' show CarPartsView, ItemPage;
 import 'package:carprojects/screens/jobs.dart' show JobEditor;
 import 'package:carprojects/store.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -132,5 +132,51 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining('2" drop spindles'), findsOneWidget);
     expect(find.textContaining('already fitted'), findsOneWidget);
+  });
+
+  testWidgets('Spares lists parts on a spare engine, apart from the count '
+      '(owner 2026-12-24: Westar mounts on the SBF 302)', (t) async {
+    t.view.physicalSize = const Size(1236, 2700);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    late Store st;
+    await t.runAsync(() async {
+      final (db, s) = await garage();
+      st = s;
+      await col(db, 'inventory').doc('eng').set({
+        'name': 'SBF 302cu Engine',
+        'state': 'In stock',
+        'carId': 'p',
+        'createdAt': '2026-12-14',
+      });
+      await col(db, 'inventory').doc('mnt').set({
+        'name': 'Westar Front Engine Mount',
+        'state': 'Fitted',
+        'carId': 'p',
+        'on': 'eng',
+        'createdAt': '2026-12-14',
+      });
+      await settleDown();
+    });
+    await t.pumpWidget(
+      StoreScope(
+        store: st,
+        child: MaterialApp(
+          home: Scaffold(body: CarPartsView(car: st.car('p')!)),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.textContaining('Westar'), findsNothing, reason: 'not on car');
+    final spares = find.textContaining('Spares (');
+    await t.tap(spares);
+    await t.pumpAndSettle();
+    expect(find.text('ON A SPARE ENGINE OR GEARBOX (1)'), findsOneWidget);
+    expect(find.text('Westar Front Engine Mount'), findsOneWidget);
+    expect(find.textContaining('On SBF 302cu Engine'), findsOneWidget);
+    // Searching by the engine's name finds it too.
+    await t.enterText(find.byType(TextField), 'sbf');
+    await t.pumpAndSettle();
+    expect(find.text('Westar Front Engine Mount'), findsOneWidget);
   });
 }
