@@ -89,7 +89,7 @@ WishItem wish(Store st, String id) =>
 
 Future<void> toCosts(WidgetTester t) async {
   await t.scrollUntilVisible(
-    find.byKey(const ValueKey('wish-costs-link')),
+    find.byKey(const ValueKey('uses-add')),
     300,
     scrollable: find.byType(Scrollable).first,
   );
@@ -119,22 +119,26 @@ void main() {
     final st = await setUp(t);
     await open(t, st, WishEditor(car: st.car('m')!, item: wish(st, 'front')));
     await toCosts(t);
-    expect(find.textContaining('Nothing paid yet'), findsOneWidget);
-    await t.tap(find.byKey(const ValueKey('wish-costs-link')));
+    expect(find.textContaining('Nothing here yet'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('uses-add')));
     await t.pumpAndSettle();
     await t.tap(find.text('Amortisör takımı'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Done (1)'));
+    await t.tap(find.byKey(const ValueKey('uses-done')));
     await t.pumpAndSettle();
-    expect(find.byKey(const ValueKey('wish-cost-kit')), findsOneWidget);
     // Half of it: the kit has front and rear shocks.
-    await t.tap(find.byKey(const ValueKey('wish-cost-kit')));
+    await t.tap(find.text('Amortisör takımı'));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('use-share-kit')));
     await t.pumpAndSettle();
     await shot(t, '2-share');
     await t.enterText(find.byKey(const ValueKey('wish-share-amount')), '2000');
     await t.tap(find.byKey(const ValueKey('wish-share-ok')));
     await t.pumpAndSettle();
-    expect(find.textContaining('2,000 ₺ of 4,000 ₺'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('use-ok')));
+    await t.pumpAndSettle();
+    expect(find.text('2,000 ₺'), findsOneWidget);
+    expect(find.textContaining('part of 4,000 ₺'), findsOneWidget);
     await shot(t, '1-wish-costs');
     await t.tap(find.text('Save'));
     await t.pumpAndSettle();
@@ -147,16 +151,18 @@ void main() {
     // The rear item sees only what is left.
     await open(t, st, WishEditor(car: st.car('m')!, item: wish(st, 'rear')));
     await toCosts(t);
-    await t.tap(find.byKey(const ValueKey('wish-costs-link')));
+    await t.tap(find.byKey(const ValueKey('uses-add')));
     await t.pumpAndSettle();
     expect(
-      find.textContaining('still free (rest used by “wishlist: Front shock'),
+      find.textContaining(
+        'still free of 4,000 ₺ (rest used by “wishlist: Front shock',
+      ),
       findsOneWidget,
     );
     await shot(t, '3-picker-rest');
     await t.tap(find.text('Amortisör takımı'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Done (1)'));
+    await t.tap(find.byKey(const ValueKey('uses-done')));
     await t.pumpAndSettle();
     await t.tap(find.text('Save'));
     await t.pumpAndSettle();

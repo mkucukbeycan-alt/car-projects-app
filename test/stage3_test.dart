@@ -1326,6 +1326,11 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Readiness: Deferred'), findsOneWidget);
     expect(find.text('No parts needed'), findsOneWidget);
+    await t.scrollUntilVisible(
+      find.text('WAITS FOR'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('WAITS FOR'), findsOneWidget);
   });
 
@@ -1363,12 +1368,10 @@ void main() {
       300,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Fitted: Trim clip · Door trim'), findsOneWidget);
+    expect(find.text('Trim clip'), findsOneWidget);
+    expect(find.textContaining('Fitted · Door trim'), findsOneWidget);
     expect(find.text('Taken off: Front left dust cover'), findsOneWidget);
-    expect(
-      find.text('Its share moves from the garage costs to this car'),
-      findsOneWidget,
-    );
+    expect(find.text('\$1'), findsOneWidget, reason: 'its garage share');
     await t.pumpWidget(
       MaterialApp(
         home: StoreScope(

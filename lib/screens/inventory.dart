@@ -14,7 +14,6 @@ import '../models.dart';
 import '../part_history.dart';
 import '../location.dart';
 import 'location_picker.dart';
-import '../readiness.dart' show inHandStates;
 import '../shelf.dart';
 import '../store.dart';
 import '../sync.dart';
@@ -1422,12 +1421,9 @@ List<TakeOff> takeOffChoices(
 Future<Object?> pickPartGroupOrName(
   BuildContext context,
   Store st,
-  List<Item> stock, {
-  List<Item> onCar = const [],
-}) {
-  // Parts already on the car come first, as their own groups (owner
-  // 2026-12-24: fitted spindles could not be put in a Work done).
-  final groups = [...groupItems(onCar), ...groupItems(stock)];
+  List<Item> stock,
+) {
+  final groups = groupItems(stock);
   return showDialog<Object>(
     context: context,
     builder: (d) => _SearchPick<List<Item>>(
@@ -1441,86 +1437,11 @@ Future<Object?> pickPartGroupOrName(
         subtitle: Text(
           [
             g.first.partNo,
-            if (g.first.fitted)
-              _where(st, g.first)
-            else
-              st.car(g.first.carId)?.title ?? 'Workshop',
-            if (g.first.fitted) 'already fitted',
+            st.car(g.first.carId)?.title ?? 'Workshop',
           ].where((s) => s.isNotEmpty).join(' · '),
         ),
         onTap: () => Navigator.pop(d, g),
       ),
-    ),
-  );
-}
-
-/// Picks what a planned job needs (owner 2026-12-20: parts could not be
-/// linked on a wishlist item): one search over parts in hand or ordered
-/// (this car and the workshop first, then other cars) and shelf items;
-/// the last line names a part still to buy or find. Returns a
-/// `List<Item>` (a group of identical pieces), a [ShelfItem] or an
-/// [AddNew].
-Future<Object?> pickPartForWork(
-  BuildContext context,
-  Store st,
-  String car, {
-  Set<String> taken = const {},
-}) {
-  int rank(List<Item> g) => g.first.carId == car
-      ? 0
-      : g.first.carId.isEmpty
-      ? 1
-      : 2;
-  final groups =
-      groupItems([
-        for (final i in st.items)
-          if ((inHandStates.contains(i.state) || i.state == 'Ordered') &&
-              !taken.contains(i.id))
-            i,
-      ])..sort((a, b) {
-        final d = rank(a) - rank(b);
-        return d != 0 ? d : groupName(a).compareTo(groupName(b));
-      });
-  final shelf = [
-    for (final x in st.shelf)
-      if (!x.isUsedUp) x,
-  ];
-  return showDialog<Object>(
-    context: context,
-    builder: (d) => _SearchPick<Object>(
-      title: 'Which part?',
-      items: [...groups, ...shelf],
-      text: (o) => o is List<Item>
-          ? [o.first.name, o.first.partNo, o.first.brand, o.first.note]
-          : [(o as ShelfItem).name, 'shelf'],
-      addLabel: (q) => 'Add “$q” (a part still to buy or find)',
-      tile: (o) {
-        if (o is ShelfItem) {
-          return ListTile(
-            dense: true,
-            leading: const Icon(Icons.inventory_2_outlined, size: 20),
-            title: Text(o.name),
-            subtitle: const Text('On the shelf'),
-            onTap: () => Navigator.pop(d, o),
-          );
-        }
-        final g = o as List<Item>;
-        return ListTile(
-          dense: true,
-          leading: const Icon(Icons.build_outlined, size: 20),
-          title: Text('${groupName(g)}${g.length > 1 ? ' × ${g.length}' : ''}'),
-          subtitle: Text(
-            [
-              g.first.partNo,
-              g.first.carId.isEmpty
-                  ? 'Workshop'
-                  : st.car(g.first.carId)?.title ?? '',
-              groupCounts(g),
-            ].where((s) => s.isNotEmpty).join(' · '),
-          ),
-          onTap: () => Navigator.pop(d, g),
-        );
-      },
     ),
   );
 }

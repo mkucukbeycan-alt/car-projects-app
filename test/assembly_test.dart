@@ -405,12 +405,17 @@ void main() {
 
     testWidgets('Work done: V6 taken off lists the parts on it', (t) async {
       final st = await open(t, (s) => JobEditor(car: s.car('m')!));
-      await tapIn(t, find.widgetWithText(TextButton, 'Taken off'));
+      await tapIn(t, find.byKey(const ValueKey('uses-taken-off')));
       await t.pumpAndSettle();
       await t.tap(find.text('2.8 Cologne V6').last);
       await t.pumpAndSettle();
       await t.tap(find.text('Keep as spare').last);
       await t.pumpAndSettle();
+      await t.scrollUntilVisible(
+        find.textContaining('Parts on 2.8 Cologne V6 (2)'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(
         find.textContaining('Parts on 2.8 Cologne V6 (2)'),
         findsOneWidget,
