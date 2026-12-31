@@ -22,6 +22,8 @@ let fail = {}; // provider -> [status, message]
 let failSearch = false; // Gemini refuses requests with the search tool
 let looks = []; // photo numbers the AI asks to see, one round each
 let searched = false; // the AI answers after a web search
+const QUOTA =
+  'You exceeded your current quota, please check your plan and billing details.';
 const PAGE = { url: 'https://parts.example/d4ze', title: 'D4ZE heads' };
 
 function claudeReply(res) {
@@ -199,9 +201,9 @@ before(async () => {
           body: JSON.parse(body),
         });
         const noSearch =
-          name === 'gemini' && failSearch && JSON.parse(body).tools;
+          name === 'gemini' && failSearch && body.includes('google_search');
         if (!fail[name] && !noSearch) return reply(res);
-        const [status, message] = fail[name] ?? [400, 'search not available'];
+        const [status, message] = fail[name] ?? [429, QUOTA];
         res.writeHead(status, { 'content-type': 'application/json' });
         res.end(
           JSON.stringify({
@@ -244,7 +246,7 @@ const deps = {
     gemini: (apiKey) =>
       new GoogleGenAI({
         apiKey,
-        httpOptions: { baseUrl: url.gemini, retryOptions: { attempts: 1 } },
+        httpOptions: { baseUrl: url.gemini },
       }),
   },
 };
@@ -295,7 +297,7 @@ for (const [status, message, said] of [
 }
 
 test('Gemini failing is told, and Claude is not tried', async () => {
-  fail = { gemini: [429, 'quota'] };
+  fail = { gemini: [429, QUOTA] };
   await assert.rejects(answer(ask('gemini'), deps), /Gemini's limit/);
   assert.equal(got.claude.length, 0);
 });
@@ -386,6 +388,34 @@ test('a free Gemini key cannot search: asked again of Gemini, and said', async (
   assert.equal(r.text, 'From Gemini [R1]');
   assert.equal(r.web.unavailable, true);
   assert.equal(got.gemini.at(-1).body.tools, undefined);
+  assert.equal(got.gemini.length, 2);
+  assert.equal(got.claude.length, 0);
+});
+
+test('a refused search is not tried again with the next question', async () => {
+  failSearch = true;
+  const memo = {};
+  await answer(ask('gemini', 'auto'), { ...deps, memo });
+  for (const web of ['auto', 'on']) {
+    got.gemini = [];
+    const r = await answer(ask('gemini', web), { ...deps, memo });
+    assert.equal(got.gemini.length, 1);
+    assert.equal(r.web.unavailable, true);
+  }
+  memo.noSearchUntil = Date.now() - 1;
+  got.gemini = [];
+  failSearch = false;
+  const r = await answer(ask('gemini', 'auto'), { ...deps, memo });
+  assert.equal(r.web.unavailable, false);
+});
+
+test('a free Gemini key still looks at photos when the search is refused', async () => {
+  failSearch = true;
+  looks = [[40]];
+  const r = await answer({ ...withPhotos('gemini'), web: 'auto' }, deps);
+  assert.equal(r.web.unavailable, true);
+  assert.deepEqual(r.photos.seen, [40]);
+  assert.equal(got.gemini.length, 3);
   assert.equal(got.claude.length, 0);
 });
 

@@ -23,6 +23,8 @@ const geminiKey = defineSecret('GEMINI_API_KEY');
 // which costs money, answers only these addresses (comma-separated).
 const owners = defineString('ASSISTANT_OWNER_EMAILS');
 
+const memo = {};
+
 export const assistant = onCall(
   {
     region: 'europe-west1',
@@ -45,6 +47,7 @@ export const assistant = onCall(
     try {
       return await answer(request.data, {
         loadPhoto: photoLoader(request.auth.uid, BUCKET),
+        memo,
         keys: {
           claude: () => claudeKey.value(),
           gemini: () => geminiKey.value(),

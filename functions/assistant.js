@@ -343,7 +343,10 @@ async function askClaude(client, ask, photos) {
   };
 }
 
-async function askGemini(client, ask, photos) {
+// How long a refused search is remembered before it is tried again.
+const NO_SEARCH_MS = 60 * 60 * 1000;
+
+async function askGemini(client, ask, photos, memo) {
   const piece = (x) =>
     x.image
       ? {
@@ -378,7 +381,7 @@ async function askGemini(client, ask, photos) {
         : []),
       ...(web === 'off' ? [] : [{ type: 'google_search' }]),
     ];
-    return client.interactions.create({
+    const body = {
       model: GEMINI_MODEL,
       // Google keeps interactions unless told not to.
       store: false,
@@ -391,11 +394,20 @@ async function askGemini(client, ask, photos) {
         // Google asks for this mode when search and own tools are combined.
         ...(tools.length > 1 ? { tool_choice: 'validated' } : {}),
       },
+    };
+    // Google's library asks again 4 times by default. A free key allows about
+    // 5 requests a minute, so one refused search would use them all up.
+    return client.interactions.create(body, {
+      maxRetries: web === 'off' ? 1 : 0,
     });
   };
   let { web } = ask;
-  let input = start(web);
   let unavailable = false;
+  if (web !== 'off' && Date.now() < (memo.noSearchUntil ?? 0)) {
+    web = 'off';
+    unavailable = true;
+  }
+  let input = start(web);
   let r;
   try {
     r = await send(web, input);
@@ -408,6 +420,8 @@ async function askGemini(client, ask, photos) {
     input = start(web);
     r = await send(web, input);
     unavailable = true;
+    // The next questions go without the search straight away.
+    memo.noSearchUntil = Date.now() + NO_SEARCH_MS;
   }
   const steps = [...(r.steps ?? [])];
   let calls = [];
@@ -465,6 +479,15 @@ export function explain(provider, e) {
   const name = NAMES[provider];
   const status = e?.status;
   const about = `${e?.message ?? ''}`.toLowerCase();
+  // Google's text for any limit, a free key's too, speaks of billing.
+  if (provider === 'gemini' && status === 429) {
+    return new AskError(
+      'resource-exhausted',
+      "Gemini's limit is reached for now. A free key allows only a few " +
+        'questions a minute and a day. Try again in a minute, or tomorrow. ' +
+        'Nothing was sent to another AI.',
+    );
+  }
   if (/credit balance|billing|spend limit|usage limit/.test(about)) {
     return new AskError(
       'resource-exhausted',
@@ -498,9 +521,10 @@ export function explain(provider, e) {
 /**
  * Answers one question with the AI named in it, and only that one.
  * [clients] makes a client for an AI from its key; [keys] holds the keys;
- * [loadPhoto] fetches one of the owner's photos.
+ * [loadPhoto] fetches one of the owner's photos; [memo] keeps, between
+ * questions, that a key was refused the web search.
  */
-export async function answer(data, { clients, keys, loadPhoto }) {
+export async function answer(data, { clients, keys, loadPhoto, memo = {} }) {
   const ask = readRequest(data);
   const { provider } = ask;
   const key = (keys[provider]() ?? '').trim();
@@ -516,7 +540,7 @@ export async function answer(data, { clients, keys, loadPhoto }) {
     const client = clients[provider](key);
     out = await (provider === 'claude'
       ? askClaude(client, ask, photos)
-      : askGemini(client, ask, photos));
+      : askGemini(client, ask, photos, memo));
   } catch (e) {
     throw explain(provider, e);
   }
