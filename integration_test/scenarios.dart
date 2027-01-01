@@ -8,6 +8,8 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:carprojects/backup.dart';
+import 'package:carprojects/backup_files.dart';
 import 'package:carprojects/car_files.dart';
 import 'package:carprojects/importer.dart';
 import 'package:carprojects/integrity.dart';
@@ -18,7 +20,10 @@ import 'package:carprojects/reimport.dart';
 import 'package:carprojects/store.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:garage_money/garage_money.dart' show Rate;
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
+
+import 'browser_folder.dart';
 
 class Env {
   final FirebaseFirestore dbA, dbB;
@@ -1197,6 +1202,104 @@ final scenarios = <Scenario>[
     );
     check(zip.isNotEmpty, 'zip built');
     return ['records ${ex['counts']}; zip ${zip.length} bytes'];
+  }),
+  // ---------------- full backup and restore (2027-01-01) ----------------
+  Scenario('BKP', 'full backup to a folder, restored for another user', (
+    e,
+  ) async {
+    final fs = FirebaseStorage.instance;
+    Future<String> up(String path, int size, String type) async {
+      final r = fs.ref('users/${e.uid}/$path');
+      await r.putData(
+        Uint8List.fromList([for (var i = 0; i < size; i++) i * 7 % 251]),
+        SettableMetadata(contentType: type),
+      );
+      return r.getDownloadURL();
+    }
+
+    final car = e.root.collection('garage').doc('p');
+    await car.set({'name': '997'});
+    final photo = {
+      'url': await up('cars/p/p1.jpg', 3000000, 'image/jpeg'),
+      'thumb': await up('cars/p/p1_t.jpg', 900, 'image/jpeg'),
+      'taken': Timestamp(1752019200, 5000),
+      'car': car,
+      'raw': Blob(Uint8List.fromList([1, 2, 255])),
+      'n': [40.0, 1.25, null, true],
+    };
+    await car.collection('photos').doc('ph').set(photo);
+    await car.collection('costs').doc('x1').set({'tutar': 9.99, 'pb': 'USD'});
+    await e.root.collection('library').doc('man').set({
+      'url': await up('library/files/f1/plan 1.dwg', 50, 'application/acad'),
+    });
+    await e.root.collection('items').doc('dc1').set({'name': 'Diecast'});
+    final folder = await browserFolder('bkp-${e.uid}');
+    final r = await makeBackup(
+      user: e.dbA.collection('users').doc(e.uid),
+      files: FirebaseBackupFiles(),
+      to: folder,
+      at: '2027-01-01T18:30:05',
+      appVersion: 'emu',
+    );
+    check(r.files == 3 && r.copied == 3, 'files ${r.files}, new ${r.copied}');
+    check(r.lost.isEmpty, 'lost ${r.lost}');
+    final again = await makeBackup(
+      user: e.dbA.collection('users').doc(e.uid),
+      files: FirebaseBackupFiles(),
+      to: folder,
+      at: '2027-01-02T18:30:05',
+      appVersion: 'emu',
+    );
+    check(again.copied == 0, 'second backup copies nothing: ${again.copied}');
+
+    final other = (await FirebaseAuth.instance.createUserWithEmailAndPassword(
+      email: 'restored-${e.uid.toLowerCase()}@uat.test',
+      password: 'uat-only-123',
+    )).user!.uid;
+    final me = e.dbA.collection('users').doc(other);
+    final b = await findBackup(folder);
+    final (records, files) = await restoreBackup(
+      b: b,
+      folder: folder,
+      user: me,
+      files: FirebaseBackupFiles(),
+    );
+    final d =
+        (await me
+                .collection('garage/p/photos')
+                .doc('ph')
+                .get(const GetOptions(source: Source.server)))
+            .data()!;
+    check('${d['url']}'.contains('users%2F$other%2Fcars'), 'url ${d['url']}');
+    check(d['taken'] == photo['taken'], 'timestamp ${d['taken']}');
+    check(
+      (d['car'] as DocumentReference).path == 'users/$other/garage/p',
+      'ref',
+    );
+    check('${(d['raw'] as Blob).bytes}' == '[1, 2, 255]', 'bytes');
+    final back = await fs.ref('users/$other/cars/p/p1.jpg').getData(4000000);
+    check(back?.length == 3000000 && back![1000] == 7000 % 251, 'photo bytes');
+    final dwg = await fs
+        .ref('users/$other/library/files/f1/plan 1.dwg')
+        .getMetadata();
+    check(dwg.contentType == 'application/acad', 'type ${dwg.contentType}');
+    check(
+      !(await me.collection('items').get()).docs.any((_) => true),
+      'no diecast records',
+    );
+    var refused = false;
+    try {
+      await restoreBackup(
+        b: b,
+        folder: folder,
+        user: me,
+        files: FirebaseBackupFiles(),
+      );
+    } on BackupError {
+      refused = true;
+    }
+    check(refused, 'a second restore is refused');
+    return ['records $records, files $files'];
   }),
   // ---------------- own exchange rates (2026-12-08) ----------------
   Scenario(

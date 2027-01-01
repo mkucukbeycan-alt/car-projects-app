@@ -8,6 +8,7 @@ import '../store.dart';
 import '../updater.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'backup.dart';
 import 'data_checks.dart';
 import 'import_page.dart';
 import 'rates.dart';
@@ -43,6 +44,17 @@ class MorePage extends StatelessWidget {
                         '${st.ownRatesOn ? ' · the garage\'s own' : ' · old shared table'}',
             ),
             onTap: () => openPage(context, const RatesPage()),
+          ),
+          ListTile(
+            leading: const Icon(Icons.save_alt),
+            title: const Text('Full backup'),
+            subtitle: Text(
+              st.lastBackup.isEmpty
+                  ? 'Every record, photo and document in a folder on your '
+                        'computer'
+                  : 'Last one ${fmtD(st.lastBackup.substring(0, 10))}',
+            ),
+            onTap: () => openPage(context, const BackupPage()),
           ),
           if (st.showAll)
             ListTile(

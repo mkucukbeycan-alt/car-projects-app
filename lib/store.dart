@@ -423,6 +423,12 @@ class Store extends ChangeNotifier {
     return garageSettingsRef.set({'showAll': on}, SetOptions(merge: true));
   }
 
+  /// When the last full backup was finished ('' = never).
+  String get lastBackup => '${garageSettings['lastBackup'] ?? ''}';
+
+  Future<void> setLastBackup(String at) =>
+      garageSettingsRef.set({'lastBackup': at}, SetOptions(merge: true));
+
   /// Order of the photos on a part, a folder and a Work done (owner
   /// 2026-12-18: "better to view by date, ascending or descending"). By
   /// when each was taken, else uploaded; newest first unless switched.

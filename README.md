@@ -47,6 +47,34 @@ Photos and documents are in Firebase Storage under `users/{uid}/cars/` and
 `users/{uid}/library/`. `firestore.rules` and `storage.rules` let each
 signed-in user reach only their own data.
 
+## Full backup
+
+Settings > *Full backup*, in Chrome or Edge on a computer (`lib/backup.dart`).
+It saves every garage record, and every photo and document, into a folder you
+pick. Use the same folder each time: only new files are added. Keep it
+somewhere outside the Firebase project, such as OneDrive, and keep it
+private, because prices and personal papers are in it. The knowledge export
+is not a backup: it leaves out several kinds of records and every file.
+
+**Restore** works only into an empty garage, for example after signing in
+with another Google account. It never merges or overwrites. Before anything
+is written, every file in the backup is looked for; afterwards every record
+is read back and compared.
+
+One-time setting, so that the browser may read the stored files. In
+[Cloud Shell](https://shell.cloud.google.com/?project=diecast-inventory-72605):
+
+```
+echo '[{"origin":["https://diecast-inventory-72605.web.app"],"method":["GET"],"maxAgeSeconds":3600}]' > cors.json
+gcloud storage buckets update gs://diecast-inventory-72605.firebasestorage.app --cors-file=cors.json
+```
+
+It doesn't change who may read the files; `storage.rules` still decides that.
+
+A new kind of record must be added to the lists at the top of
+`lib/backup.dart`; `test/backup_test.dart` fails until it is. The round trip
+against the Firebase emulators is scenario `BKP` in `tool/emulator`.
+
 ## Building and publishing
 
 A push to `main` runs these GitHub workflows:
