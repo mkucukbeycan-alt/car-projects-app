@@ -87,8 +87,13 @@ Setup, once. No key ever goes into the app, this repository or a chat:
 4. **Publish**: Actions > *Publish assistant* > Run workflow. Later changes
    to `functions/` publish themselves. After changing a secret, run it again.
 
+For a free Gemini key, create it in a Google project of its own, without
+billing. A key made in this app's Firebase project is never free, because
+that project has billing; it works only with prepaid Gemini credit (error
+402 without it). Don't turn billing off there: the photos need it.
+
 A free Gemini key can't search the web, and Google may use what it is sent
-to improve its products; a key in a project with billing avoids both.
+to improve its products; a key with prepaid credit avoids both.
 
 ## Checking an import against your own file
 

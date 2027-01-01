@@ -63,6 +63,7 @@ export const assistant = onCall(
       logger.warn('assistant', {
         provider: request.data?.provider === 'gemini' ? 'gemini' : 'claude',
         code: e.code,
+        status: e.status ?? null,
         reason: e.message,
       });
       throw new HttpsError(e.code, e.message);
