@@ -432,6 +432,7 @@ class _NoteEditorState extends State<NoteEditor> {
       'alt': alt.text,
       'outcome': outcome.text,
       'confidence': confidence,
+      if (n?.isAi ?? false) 'checked': confidence == 'Confirmed',
       'status': status,
       'from': from.text,
       'src': n?.src,
@@ -537,6 +538,15 @@ class _NoteEditorState extends State<NoteEditor> {
           ],
           if (kind != 'Decision') tf(outcome, 'Outcome or answer', lines: 3),
           const Text('How sure', style: TextStyle(color: PL.muted)),
+          if (n?.isAi ?? false)
+            const Padding(
+              padding: EdgeInsets.only(top: 4),
+              child: Text(
+                'You accepted this from an AI. Pick Confirmed only when it '
+                'was checked on the car or in a document.',
+                style: TextStyle(color: PL.muted, fontSize: 12.5),
+              ),
+            ),
           const SizedBox(height: 6),
           ChoiceRow(
             confidences,
