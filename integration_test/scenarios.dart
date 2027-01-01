@@ -1233,7 +1233,10 @@ final scenarios = <Scenario>[
       'url': await up('library/files/f1/plan 1.dwg', 50, 'application/acad'),
     });
     await e.root.collection('items').doc('dc1').set({'name': 'Diecast'});
-    final folder = await browserFolder('bkp-${e.uid}');
+    final chosen = await browserFolder('bkp-${e.uid}');
+    final folder = await backupPlace(chosen);
+    check(folder.name == backupFolderName, 'folder ${folder.name}');
+    check((await backupPlace(folder)).name == folder.name, 'same place');
     final r = await makeBackup(
       user: e.dbA.collection('users').doc(e.uid),
       files: FirebaseBackupFiles(),
@@ -1257,7 +1260,7 @@ final scenarios = <Scenario>[
       password: 'uat-only-123',
     )).user!.uid;
     final me = e.dbA.collection('users').doc(other);
-    final b = await findBackup(folder);
+    final b = await findBackup(await restorePlace(chosen));
     final (records, files) = await restoreBackup(
       b: b,
       folder: folder,

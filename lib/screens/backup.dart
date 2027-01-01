@@ -66,8 +66,9 @@ class _BackupPageState extends State<BackupPage> {
   }
 
   Future<void> _backup(Store st) => _run(() async {
-    final to = await pickFolder(write: true);
-    if (to == null) return null;
+    final chosen = await pickFolder(write: true);
+    if (chosen == null) return null;
+    final to = await backupPlace(chosen);
     if (mounted) setState(() => backing = true);
     final at = DateTime.now().toIso8601String().substring(0, 19);
     final r = await makeBackup(
@@ -81,7 +82,7 @@ class _BackupPageState extends State<BackupPage> {
     );
     if (r.failed.isEmpty) await st.setLastBackup(at);
     return '${r.failed.isEmpty ? 'Backup complete' : 'Backup not complete'}: ${nf(r.records)} records, ${nf(r.files)} files '
-        '(${nf(r.copied)} new).'
+        '(${nf(r.copied)} new), in the folder "${to.name}".'
         '${r.failed.isEmpty ? '' : '\n\n${_files(r.failed.length)} could not '
                   'be saved, also after trying again. Back up into the same '
                   'folder again: only what is missing is added.\n'
@@ -96,8 +97,8 @@ class _BackupPageState extends State<BackupPage> {
   Future<void> _restore(Store st) => _run(() async {
     final user = st.root;
     // First: the browser opens its window only right after a tap.
-    final folder = await pickFolder(write: false);
-    if (folder == null) return null;
+    final chosen = await pickFolder(write: false);
+    if (chosen == null) return null;
     _step('Looking at this garage…', null);
     if (!await garageIsEmpty(user)) {
       throw const BackupError(
@@ -106,6 +107,7 @@ class _BackupPageState extends State<BackupPage> {
       );
     }
     _step('Checking the backup…', null);
+    final folder = await restorePlace(chosen);
     final b = await findBackup(folder);
     if (!mounted ||
         !await confirm(
@@ -149,8 +151,9 @@ class _BackupPageState extends State<BackupPage> {
           children: [
             const Text(
               'Saves everything in a folder on your computer: every record '
-              'with its costs, and every photo and document. Use the same '
-              'folder each time; only new files are added.',
+              'with its costs, and every photo and document. The backup gets its '
+              'own folder, "$backupFolderName", inside the one you choose. '
+              'Choose the same one each time; only new files are added.',
               style: soft,
             ),
             const SizedBox(height: 12),
