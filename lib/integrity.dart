@@ -14,11 +14,13 @@ class BrokenLink {
 }
 
 /// Every link between records whose target is missing: cost → budget line,
-/// wish → budget line, job line → cost, photo → part, spare part → car,
+/// wish → budget line, job line → cost, photo → part (on the car and physical), Work done →
+/// photo, spare part → car,
 /// library item → car. Reads only.
 List<BrokenLink> brokenLinks(Store st) {
   final out = <BrokenLink>[];
   final carIds = {for (final c in st.cars) c.id};
+  final itemIds = {for (final i in st.items) i.id};
   for (final c in st.cars) {
     final id = c.id;
     final budgets = {for (final b in st.budgetOf(id)) b.id};
@@ -61,7 +63,6 @@ List<BrokenLink> brokenLinks(Store st) {
       }
     }
     // Stage 3: parts needed, what work waits for, parts in Work done.
-    final itemIds = {for (final i in st.items) i.id};
     final shelfIds = {for (final x in st.shelf) x.id};
     final noteIds = {for (final n in st.notesOf(id)) n.id};
     for (final w in st.wishOf(id)) {
@@ -129,9 +130,27 @@ List<BrokenLink> brokenLinks(Store st) {
           );
         }
       }
+      for (final i in p.parts) {
+        if (!itemIds.contains(i)) {
+          out.add(
+            BrokenLink(
+              id,
+              'Photo${p.caption.isEmpty ? '' : ': ${p.caption}'}',
+              'physical part $i',
+            ),
+          );
+        }
+      }
+    }
+    final photoIds = {for (final p in st.photosOf(id)) p.id};
+    for (final j in st.jobsOf(id)) {
+      for (final p in j.photos) {
+        if (!photoIds.contains(p)) {
+          out.add(BrokenLink(id, 'Work done: ${j.title}', 'photo $p'));
+        }
+      }
     }
   }
-  final itemIds = {for (final i in st.items) i.id};
   for (final c in st.cars) {
     for (final b in st.buildOf(c.id)) {
       for (final i in b.items) {

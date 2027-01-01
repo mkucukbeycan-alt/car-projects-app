@@ -327,7 +327,7 @@ class _WishUsesState extends State<WishUses> {
     final costs = costsById(st, car.id);
     final money = _money(st);
     final paidBy = _paidBy(st);
-    final total = jobTotal(
+    final (total, left) = jobSum(
       Job('', {
         'tarih': todayStr(),
         'lines': [...lines, for (final m in money.values) ...m.lines],
@@ -346,6 +346,7 @@ class _WishUsesState extends State<WishUses> {
           'have or must buy, or something you already paid for.',
       totalLabel: 'Paid so far',
       total: cm(total, car.currency),
+      left: left,
       rows: [
         for (final (k, m) in needs.indexed)
           _needTile(context, st, k, PartNeed(m), items, claims, shelf, [

@@ -1913,7 +1913,11 @@ class _PhotoPageState extends State<PhotoPage> {
     final mine = st.items
         .where((i) => i.carId == widget.car.id || parts.contains(i.id))
         .toList();
-    if (mine.isEmpty) return const [];
+    final gone = [
+      for (final id in parts)
+        if (st.item(id) == null) id,
+    ];
+    if (mine.isEmpty && gone.isEmpty) return const [];
     bool hit(Item i) =>
         q.isEmpty ||
         '${i.name} ${i.partNo} ${i.brand} ${i.state}'.toLowerCase().contains(q);
@@ -1941,7 +1945,15 @@ class _PhotoPageState extends State<PhotoPage> {
     );
     return [
       SectionTitle('Physical parts in this photo (${parts.length})'),
-      if (shown.isEmpty)
+      for (final id in gone)
+        CheckboxListTile(
+          key: ValueKey('photo-gone-$id'),
+          value: true,
+          title: const Text('A part that is no longer recorded'),
+          subtitle: const Text('Untick and save to clear this old link'),
+          onChanged: (_) => setState(() => parts.remove(id)),
+        ),
+      if (shown.isEmpty && mine.isNotEmpty)
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Text(

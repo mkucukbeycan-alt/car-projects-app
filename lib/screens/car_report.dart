@@ -3,6 +3,7 @@
 // year and month, and a list per Work done. Read only.
 import 'package:material_ui/material_ui.dart';
 
+import '../calc.dart' show notCounted;
 import '../deposit.dart' show depositLabel;
 import '../format.dart';
 import '../models.dart';
@@ -578,6 +579,7 @@ class _CarJobsReportState extends State<CarJobsReport> {
                                 r.job.type.label,
                                 '${r.job.lines.length} line'
                                     '${r.job.lines.length == 1 ? '' : 's'}',
+                                if (r.left > 0) notCounted(r.left),
                               ].join(' · '),
                               style: const TextStyle(
                                 color: PL.muted,

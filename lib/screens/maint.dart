@@ -30,11 +30,13 @@ String dueText(Due d) {
     switch (d.state) {
       DueState.overdue when d.year != null => 'Overdue since ${d.year}',
       DueState.thisYear => 'Due ${d.year}',
+      DueState.none when d.kmUnsure => 'Done ${fmtDone(d.last)}',
       DueState.soon || DueState.ok => 'Next ${d.year ?? ''}',
       _ => d.state.label,
     },
     if (d.km != null) 'at ${nf(d.km)} km',
     if (d.plannedThisYear) 'planned this year',
+    if (d.kmUnsure) '· km of the last service not recorded',
   ];
   // Audit BC-01: the dated history stays the reference; undated services
   // are flagged, because the item may have been done more recently.

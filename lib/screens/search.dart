@@ -453,6 +453,29 @@ class _SearchPageState extends State<SearchPage> {
   /// Off again every time the page opens (privacy, board 2026-12-08).
   bool finances = false;
 
+  /// Most results shown of a group until he asks for all of them.
+  static const _first = 40;
+
+  /// Groups opened in full, until the search changes.
+  final _all = <String>{};
+
+  List<Widget> _hits(BuildContext context, String group, List<Hit> list) => [
+    for (final h in _all.contains(group) ? list : list.take(_first))
+      _tile(context, h),
+    if (list.length > _first && !_all.contains(group))
+      Align(
+        alignment: Alignment.centerLeft,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: TextButton(
+            key: ValueKey('search-all-$group'),
+            onPressed: () => setState(() => _all.add(group)),
+            child: Text('Show all ${list.length}'),
+          ),
+        ),
+      ),
+  ];
+
   @override
   void dispose() {
     ctl.dispose();
@@ -505,7 +528,7 @@ class _SearchPageState extends State<SearchPage> {
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
             child: TextField(
               controller: ctl,
-              onChanged: (_) => setState(() {}),
+              onChanged: (_) => setState(_all.clear),
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search),
                 hintText: 'Part number, part, cost, note, document…',
@@ -514,7 +537,10 @@ class _SearchPageState extends State<SearchPage> {
                     : IconButton(
                         tooltip: 'Clear',
                         icon: const Icon(Icons.close),
-                        onPressed: () => setState(ctl.clear),
+                        onPressed: () => setState(() {
+                          ctl.clear();
+                          _all.clear();
+                        }),
                       ),
               ),
             ),
@@ -522,12 +548,18 @@ class _SearchPageState extends State<SearchPage> {
           _chips(
             [('', 'All cars'), for (final c in st.cars) (c.id, c.title)],
             car,
-            (v) => setState(() => car = v),
+            (v) => setState(() {
+              car = v;
+              _all.clear();
+            }),
           ),
           _chips(
             [('', 'Everything'), for (final k in searchKinds.keys) (k, k)],
             kind,
-            (v) => setState(() => kind = v),
+            (v) => setState(() {
+              kind = v;
+              _all.clear();
+            }),
           ),
           const SizedBox(height: 4),
           if (hidden > 0)
@@ -571,10 +603,10 @@ class _SearchPageState extends State<SearchPage> {
                         if (_bySystem.contains(e.key))
                           for (final (sys, list) in _systemsOf(e.value)) ...[
                             _SystemHead(sys, list.length),
-                            for (final h in list.take(40)) _tile(context, h),
+                            ..._hits(context, '${e.key}/$sys', list),
                           ]
                         else
-                          for (final h in e.value.take(40)) _tile(context, h),
+                          ..._hits(context, e.key, e.value),
                       ],
                     ],
                   ),

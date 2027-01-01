@@ -78,6 +78,10 @@ class Due {
   /// BC-01). They are not used for [year] (no date is invented), but the
   /// item may have been done more recently than [last].
   final int undated;
+
+  /// The last service has no km, only an earlier one does: no km is given,
+  /// because counting from the earlier one could say overdue too soon.
+  final bool kmUnsure;
   const Due(
     this.item,
     this.state,
@@ -86,6 +90,7 @@ class Due {
     this.last = '',
     this.plannedThisYear = false,
     this.undated = 0,
+    this.kmUnsure = false,
   ]);
 }
 
@@ -96,6 +101,11 @@ List<Job> undatedDone(MaintItem m, Iterable<Job> jobs) => [
         (j.tarih.trim().isEmpty || !isHistDate(j.tarih)))
       j,
 ];
+
+/// Whether date [a] is surely later than [b]. "2026" and "2026-03" are not:
+/// they may be the same service.
+bool _surelyAfter(String a, String b) =>
+    !a.startsWith(b) && !b.startsWith(a) && a.compareTo(b) > 0;
 
 int _year(String d) => int.parse(d.substring(0, 4));
 
@@ -118,18 +128,17 @@ Due dueOf(
   final now = _year(today);
   final h = doneHistory(m, jobs);
   final last = h.isEmpty ? null : h.last.date;
-  int? lastKm;
-  for (final e in h.reversed) {
-    if (e.km != null) {
-      lastKm = e.km;
-      break;
-    }
-  }
+  final kmEntry = h.where((e) => e.km != null).lastOrNull;
+  final kmUnsure =
+      m.km != null &&
+      kmEntry != null &&
+      h.any((e) => e.km == null && _surelyAfter(e.date, kmEntry.date));
+  final lastKm = kmUnsure ? null : kmEntry?.km;
   final planned =
       m.planned.contains(now) && !h.any((e) => e.date.startsWith('$now'));
   final undated = undatedDone(m, jobs).length;
   Due due(DueState s, int? y, [int? k]) =>
-      Due(m, s, y, k, last ?? '', planned, undated);
+      Due(m, s, y, k, last ?? '', planned, undated, kmUnsure);
   if (m.condition) return due(DueState.condition, null);
   // By km, when the car's odometer and the km at the last job are known.
   final kmDue = m.km != null && lastKm != null ? lastKm + m.km! : null;
