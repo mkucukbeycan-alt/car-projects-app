@@ -1256,6 +1256,9 @@ const noteKinds = ['Decision', 'Diagnostic', 'Question', 'Change', 'Note'];
 /// AI suggests it again (vision doc: rejected hypotheses are history).
 const noteStatuses = ['Open', 'Settled', 'Rejected'];
 
+/// [NoteEntry.src] of a line the owner accepted from an AI's answer.
+const aiSrc = 'ai';
+
 /// [NoteEntry.src] of a saved assistant chat.
 const chatSrc = 'ai-chat';
 
@@ -1289,6 +1292,10 @@ class NoteEntry {
   /// Nothing in it is approved, so no AI is told it as a record.
   bool get isChat => src == chatSrc;
 
+  /// A line from an AI's answer. Accepting it makes it the owner's
+  /// decision; whether what it says is true is [confidence].
+  bool get isAi => src == aiSrc;
+
   NoteEntry(this.id, Map<String, dynamic> m)
     : kind = noteKinds.contains(_s(m['kind'])) ? _s(m['kind']) : 'Note',
       tarih = _s(m['tarih']),
@@ -1297,7 +1304,15 @@ class NoteEntry {
       why = _s(m['why']),
       alt = _s(m['alt']),
       outcome = _s(m['outcome']),
-      confidence = confidences.contains(_s(m['confidence']))
+      // Lines saved from an AI answer were stored as "Confirmed" until
+      // 2027-01-01, as if they were proven. They count as confirmed only
+      // when the owner said so himself.
+      confidence =
+          _s(m['src']) == aiSrc &&
+              m['checked'] != true &&
+              _s(m['confidence']) == 'Confirmed'
+          ? 'Unknown'
+          : confidences.contains(_s(m['confidence']))
           ? _s(m['confidence'])
           : 'Unknown',
       status = noteStatuses.contains(_s(m['status']))

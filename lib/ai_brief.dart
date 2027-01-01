@@ -11,6 +11,7 @@
 // them.
 import 'format.dart' show fmtD;
 import 'models.dart';
+import 'privacy.dart' show amountGone, withoutAmounts;
 import 'systems.dart';
 import 'tidy_car.dart' show factText, normNo, unitLines;
 
@@ -110,17 +111,22 @@ bool _textIn(String? system, Iterable<String> texts) =>
 
 /// One part line of the text. A unit's note (an engine's markings,
 /// balance, donor: facts moved there by Tidy up) is told with it.
-String _part(BuildItem b, [Set<String> units = const {}]) => _join([
-  b.unit.isEmpty || b.unit == b.name ? b.name : '${b.unit}: ${b.name}',
-  if (b.number.isNotEmpty) 'no. ${b.number}',
-  b.brand,
-  if (b.maker.isNotEmpty && b.maker != 'Not known') makerLabels[b.maker] ?? '',
-  ...b.tags,
-  b.position,
-  if (b.confidence != 'Confirmed') 'not sure',
-  if (units.contains(b.id) && b.note.trim().isNotEmpty)
-    'notes: ${b.note.trim().replaceAll(RegExp(r'\s*\n\s*'), '; ')}',
-]);
+String _part(BuildItem b, [Set<String> units = const {}, bool full = false]) =>
+    _join([
+      b.unit.isEmpty || b.unit == b.name ? b.name : '${b.unit}: ${b.name}',
+      if (b.number.isNotEmpty) 'no. ${b.number}',
+      b.brand,
+      if (b.maker.isNotEmpty && b.maker != 'Not known')
+        makerLabels[b.maker] ?? '',
+      ...b.tags,
+      b.position,
+      if (b.confidence != 'Confirmed') 'not sure',
+      if (full && b.fittedOn.isNotEmpty) 'fitted ${fmtD(b.fittedOn)}',
+      if (full && b.removedOn.isNotEmpty) 'removed ${fmtD(b.removedOn)}',
+      if (full && b.catRef.isNotEmpty) 'catalogue: ${b.catRef}',
+      if ((full || units.contains(b.id)) && b.note.trim().isNotEmpty)
+        'notes: ${b.note.trim().replaceAll(RegExp(r'\s*\n\s*'), '; ')}',
+    ]);
 
 /// How many records of each kind a text would hold, for the ticks.
 class BriefCounts {
@@ -317,14 +323,43 @@ String aiBrief({
   List<CarDoc> documents = const [],
 }) {
   final b = StringBuffer();
+  final full = numbered != null;
+  // The assistant reads every note whole; a pasted text has to stay short.
+  String cut(String s, [int max = 220]) => _short(s, full ? 1 << 30 : max);
+  final links = <int, _Links>{};
+  final nos = <String, int>{};
   void head(String t) => b.write('\n$t\n');
   void line(String t) => b.write('- $t\n');
-  void rec(String kind, String title, Object source, String t) {
+  void rec(
+    String kind,
+    String title,
+    Object source,
+    String t, [
+    _Links linked = const [],
+  ]) {
     if (numbered == null) return line(t);
     final no = numbered.length + 1;
     numbered.add(BriefRecord(no, kind, title, source));
-    b.write('- [R$no] $t\n');
+    if (_key(source) case final k?) nos[k] = no;
+    links[no] = linked;
+    b.write('- [R$no] $t\u0001$no\u0001\n');
   }
+
+  // A part on the parts list and the piece in stock are two records of one
+  // thing: told as such, or an AI counts it twice (2027-01-01).
+  final lineOf = <String, String>{
+    for (final p in [...data.fitted, ...data.off, ...data.coming])
+      for (final i in p.items) i: p.id,
+  };
+  const same = 'the same part as';
+  _Links ofLine(BuildItem p) => [
+    (same, [for (final i in p.items) 'i:$i']),
+    ('fitted on', [if (p.on.isNotEmpty) 'b:${p.on}']),
+  ];
+  _Links ofItem(Item i) => [
+    (same, [if (lineOf[i.id] case final l?) 'b:$l']),
+    ('fitted on', [if (i.on.isNotEmpty) 'i:${i.on}']),
+  ];
 
   final about = system ?? 'whole car';
 
@@ -335,7 +370,12 @@ String aiBrief({
       'THE RECORDS OF THIS CAR. Not among them: registration, insurance, '
       'inspection, invoice and unsorted papers'
       '${parts.prices ? '' : ', and all prices and costs, which the owner '
-                'left out of this question'}.',
+                'left out of this question: "$amountGone" stands where a '
+                'note named one'}.',
+    );
+    b.writeln(
+      '"$same" between two records means one thing written down in two '
+      'places, never two pieces.',
     );
   }
   head('CAR FACTS (always true, read these first)');
@@ -363,7 +403,7 @@ String aiBrief({
     head('${about.toUpperCase()}: ON THE CAR NOW (${data.fitted.length})');
     if (data.fitted.isEmpty) b.writeln('(none recorded)');
     for (final p in data.fitted) {
-      rec('On the car', p.name, p, _part(p, units));
+      rec('On the car', p.name, p, _part(p, units, full), ofLine(p));
     }
     // Facts already copied into the car's facts card (Tidy up, owner
     // 2026-12-18) are not told twice.
@@ -395,7 +435,8 @@ String aiBrief({
         'Off the car',
         p.name,
         p,
-        _join([_part(p, units), 'off the car', p.fate]),
+        _join([_part(p, units, full), 'off the car', p.fate]),
+        ofLine(p),
       );
     }
     for (final i in data.spares) {
@@ -410,12 +451,20 @@ String aiBrief({
           i.state == 'In stock' ? 'in hand, not fitted' : i.state,
           i.location,
           if (i.unsure) 'not sure',
+          if (full) cut(i.note),
           if (parts.prices && i.unitCost != null) _money(i.unitCost!, i.pb),
         ]),
+        ofItem(i),
       );
     }
     for (final p in data.coming) {
-      rec(p.place, p.name, p, _join([_part(p, units), p.place.toLowerCase()]));
+      rec(
+        p.place,
+        p.name,
+        p,
+        _join([_part(p, units, full), p.place.toLowerCase()]),
+        ofLine(p),
+      );
     }
     if (data.workshop.isNotEmpty || data.shelf.isNotEmpty) {
       head(
@@ -434,8 +483,10 @@ String aiBrief({
             i.state == 'In stock' ? 'in hand' : i.state,
             i.location,
             if (i.unsure) 'not sure',
+            if (full) cut(i.note),
             if (parts.prices && i.unitCost != null) _money(i.unitCost!, i.pb),
           ]),
+          ofItem(i),
         );
       }
       for (final x in data.shelf) {
@@ -443,7 +494,16 @@ String aiBrief({
           'Shelf',
           x.name,
           x,
-          _join([x.name, x.brand, x.kind, x.qty, x.place, 'on the shelf']),
+          _join([
+            x.name,
+            x.brand,
+            x.kind,
+            x.qty,
+            x.place,
+            'on the shelf',
+            if (full && x.usedOn.isNotEmpty) 'used on: ${cut(x.usedOn)}',
+            if (full) cut(x.note),
+          ]),
         );
       }
     }
@@ -478,11 +538,19 @@ String aiBrief({
         p.system,
       ].firstWhere((x) => x.trim().isNotEmpty, orElse: () => 'Photo');
       final text = _join([
-        _photo(p),
+        _photo(p, full),
         p.system,
         if (shows.isNotEmpty) 'shows: $shows',
       ]);
-      rec('Photo', title, p, text.isEmpty ? 'nothing written on it' : text);
+      rec('Photo', title, p, text.isEmpty ? 'nothing written on it' : text, [
+        (
+          'of',
+          [
+            for (final id in p.items) 'b:$id',
+            for (final id in p.parts) 'i:$id',
+          ],
+        ),
+      ]);
     }
   } else if (numbered == null && parts.parts && data.photos.isNotEmpty) {
     head('WHAT MY PHOTOS SHOW (${data.photos.length}, newest first)');
@@ -533,9 +601,22 @@ String aiBrief({
           j.title,
           if (j.km != null) '${_km(j.km!)} km',
         ]),
+        [
+          for (final (label, fitted) in [('fitted', true), ('took off', false)])
+            (
+              label,
+              [
+                for (final p in j.parts)
+                  if (p.fitted == fitted)
+                    p.item.isNotEmpty ? 'i:${p.item}' : 'b:${p.slot}',
+              ],
+            ),
+          ('carried out', [for (final m in j.maint) 'm:$m']),
+          ('photos', [for (final p in j.photos) 'p:$p']),
+        ],
       );
-      if (ls.isNotEmpty) b.writeln('    ${_short(ls.join('; '), 400)}');
-      if (j.note.trim().isNotEmpty) b.writeln('    Note: ${_short(j.note)}');
+      if (ls.isNotEmpty) b.writeln('    ${cut(ls.join('; '), 400)}');
+      if (j.note.trim().isNotEmpty) b.writeln('    Note: ${cut(j.note)}');
     }
   }
 
@@ -550,9 +631,35 @@ String aiBrief({
           w.title,
           w.must ? 'must do' : '',
           w.status == 'Open' ? '' : w.status.toLowerCase(),
-          if (w.why.isNotEmpty) 'why: ${_short(w.why, 160)}',
-          if (w.parts.isNotEmpty) 'parts: ${_short(w.parts, 160)}',
+          if (w.why.isNotEmpty) 'why: ${cut(w.why, 160)}',
+          if (w.parts.isNotEmpty) 'parts: ${cut(w.parts, 160)}',
+          if (full) ...[
+            if (w.when.isNotEmpty) 'when: ${cut(w.when)}',
+            if (w.due.isNotEmpty) 'due ${fmtD(w.due)}',
+            for (final n in w.needs)
+              if (n.name.isNotEmpty)
+                'needs: ${[n.name, n.partNo, cut(n.note)].where((x) => x.isNotEmpty).join(', ')}',
+            if (w.note.isNotEmpty) 'note: ${cut(w.note)}',
+          ],
         ]),
+        [
+          ('part of', [if (w.parent.isNotEmpty) 'w:${w.parent}']),
+          (
+            'waits for',
+            [
+              for (final (kind, id) in w.waitFor)
+                '${kind == 'note' ? 'n' : 'w'}:$id',
+            ],
+          ),
+          (
+            'parts in hand for it',
+            [
+              for (final n in w.needs)
+                for (final i in n.items) 'i:$i',
+            ],
+          ),
+          ('photos', [for (final p in w.photos) 'p:$p']),
+        ],
       );
     }
     for (final m in data.maint) {
@@ -563,7 +670,9 @@ String aiBrief({
         _join([
           'Maintenance: ${m.item}',
           if (m.every.isNotEmpty) 'every ${m.every}',
-          _short(m.note, 160),
+          if (full && m.lastDone != null) 'last done ${fmtD(m.lastDone!)}',
+          if (full && m.planned.isNotEmpty) 'planned ${m.planned.join(', ')}',
+          cut(m.note, 160),
         ]),
       );
     }
@@ -594,16 +703,44 @@ String aiBrief({
         n,
         _join([
           '$label${n.tarih.isEmpty ? '' : ' ${fmtD(n.tarih)}'}: ${n.title}',
-          if (extra.isNotEmpty) _short(extra),
-          if (n.alt.isNotEmpty) 'not chosen: ${_short(n.alt, 160)}',
+          if (extra.isNotEmpty) cut(extra),
+          if (full)
+            for (final x in {n.why, n.outcome})
+              if (x.isNotEmpty && x != extra) cut(x),
+          if (n.alt.isNotEmpty) 'not chosen: ${cut(n.alt, 160)}',
           if (n.confidence == 'Hypothesis') 'not confirmed',
           if (n.from.isNotEmpty && n.from != 'app') 'from ${n.from}',
+          // Owner 2027-01-01: his decision, where it came from and whether
+          // it was checked are three different things.
+          if (n.isAi && !n.open)
+            n.confidence == 'Confirmed'
+                ? 'accepted and checked by me'
+                : 'accepted by me, not checked',
         ]),
       );
     }
   }
 
-  if (numbered != null) return b.toString();
+  if (numbered != null) {
+    // A fitted piece has no record of its own: its line stands for it.
+    for (final e in lineOf.entries) {
+      if (nos['b:${e.value}'] case final no?) {
+        nos.putIfAbsent('i:${e.key}', () => no);
+      }
+    }
+    final text = b.toString().replaceAllMapped(RegExp('\u0001(\\d+)\u0001'), (
+      m,
+    ) {
+      final no = int.parse(m[1]!);
+      return [
+        for (final (label, keys) in links[no]!)
+          if ({for (final k in keys) ?nos[k]}..remove(no) case final to
+              when to.isNotEmpty)
+            ' · $label ${to.map((n) => '[R$n]').join(' ')}',
+      ].join();
+    });
+    return parts.prices ? text : withoutAmounts(text);
+  }
 
   if (sent.isNotEmpty) {
     head('PHOTOS ATTACHED TO THIS MESSAGE (${sent.length}, in this order)');
@@ -612,6 +749,11 @@ String aiBrief({
     }
   }
 
+  // The question is his own words of this moment: nothing is taken out.
+  final records = parts.prices ? b.toString() : withoutAmounts(b.toString());
+  b
+    ..clear()
+    ..write(records);
   head('MY QUESTION');
   b.writeln(question.trim().isEmpty ? '(I will ask in the chat.)' : question);
   b.write('\n$conclusionAsk\n');
@@ -669,12 +811,26 @@ AssistantReply readReply(String answer, List<BriefRecord> records) {
   return AssistantReply(text.trim(), used, unknown);
 }
 
-String _photo(CarPhoto p) => _join([
+/// What a record is linked to: (how, keys of the other records).
+typedef _Links = List<(String, List<String>)>;
+
+/// The key a record is linked by; null for kinds nothing links to.
+String? _key(Object source) => switch (source) {
+  final BuildItem x => 'b:${x.id}',
+  final Item x => 'i:${x.id}',
+  final CarPhoto x => 'p:${x.id}',
+  final WishItem x => 'w:${x.id}',
+  final MaintItem x => 'm:${x.id}',
+  final NoteEntry x => 'n:${x.id}',
+  _ => null,
+};
+
+String _photo(CarPhoto p, [bool full = false]) => _join([
   p.when.isEmpty ? '' : fmtD(p.when),
   p.caption,
   p.role,
   if (p.partNo.isNotEmpty) 'part no. seen: ${p.partNo}',
-  _short(p.note, 160),
+  _short(p.note, full ? 1 << 30 : 160),
 ]);
 
 String _money(double v, String pb) =>
@@ -792,7 +948,8 @@ Map<String, dynamic> conclusionNote(
     'group': '',
     'system': sys,
     if (line.kind == 'Open') 'outcome': rest else 'why': rest,
-    'confidence': line.kind == 'Open' ? 'Unknown' : 'Confirmed',
+    // Accepted is not proven: the owner marks it Confirmed himself.
+    'confidence': 'Unknown',
     'status': switch (line.kind) {
       'Open' => 'Open',
       'Rejected' => 'Rejected',
@@ -800,7 +957,7 @@ Map<String, dynamic> conclusionNote(
     },
     'from': from,
     'approved': today,
-    'src': 'ai',
+    'src': aiSrc,
     // Owner 2026-12-22: keep what was asked and the whole reply with the
     // lines saved from it, to read again later.
     if (question.trim().isNotEmpty) 'question': question.trim(),

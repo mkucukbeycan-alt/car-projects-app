@@ -14,6 +14,7 @@ import 'package:http/http.dart' as http;
 
 import 'ai_brief.dart';
 import 'models.dart' show CarDoc, CarPhoto, chatSrc;
+import 'privacy.dart' show withoutAmounts;
 import 'systems.dart';
 
 enum Ai {
@@ -120,6 +121,15 @@ class Turn {
   /// Ids of the photos he picked for it.
   final Set<String> picked;
 
+  /// Picked photos that have no stored picture, so could not be sent.
+  final int missing;
+
+  /// True when amounts of money went along ("Send prices" was on).
+  final bool prices;
+
+  /// The records text that went with it: its record numbers belong to it.
+  final String recordsText;
+
   /// When it was asked, and how long the answer took.
   final _asked = Stopwatch()..start();
   Duration took = Duration.zero;
@@ -130,6 +140,9 @@ class Turn {
     this.records, {
     String? sent,
     this.picked = const {},
+    this.missing = 0,
+    this.prices = false,
+    this.recordsText = '',
   }) : sent = sent ?? question;
   bool get waiting => answer == null && error.isEmpty;
 }
@@ -164,37 +177,41 @@ class AssistantChat extends ChangeNotifier {
   ];
   bool get saved => savedAs != null && savedAnswers == answered.length;
 
-  String _records = '';
-
-  /// The messages for [question], after the answered ones before it. Record
-  /// numbers in earlier answers are left out when the records have changed
-  /// since: the same number could then mean another record.
-  List<Map<String, String>> messages(String question, String records) {
-    final same = records == _records;
-    _records = records;
-    final before = turns.where((t) => t.answer != null).toList();
-    if (!same) {
-      for (final t in before) {
-        _stale.add(t);
-      }
-    }
+  /// The messages for [question] to [ai], after the answered ones before
+  /// it. Record numbers in earlier answers are left out when the records
+  /// have changed since: the same number could then mean another record.
+  ///
+  /// Without [prices], amounts are taken out of an earlier question and its
+  /// answer when they went with prices, or to the other AI. What this AI
+  /// was told without prices stays: it has it already, and a shop price it
+  /// found itself is needed to talk on.
+  List<Map<String, String>> messages(
+    String question,
+    String records, {
+    required Ai ai,
+    bool prices = false,
+  }) {
+    final before = answered;
+    String told(Turn t, String text) =>
+        !prices && (t.prices || t.ai != ai) ? withoutAmounts(text) : text;
     return [
       for (final t in before.skip(
         before.length > _turnsSent ? before.length - _turnsSent : 0,
       )) ...[
-        {'role': 'user', 'text': t.sent},
+        {'role': 'user', 'text': told(t, t.sent)},
         {
           'role': 'assistant',
-          'text': _stale.contains(t)
-              ? withoutRefs(t.answer!.text)
-              : t.answer!.text,
+          'text': told(
+            t,
+            t.recordsText == records
+                ? t.answer!.text
+                : withoutRefs(t.answer!.text),
+          ),
         },
       ],
       {'role': 'user', 'text': question},
     ];
   }
-
-  final _stale = <Turn>{};
 }
 
 /// The Knowledge entry for a whole chat: every answered question with the
@@ -242,6 +259,19 @@ String _turnText(Turn t) {
 String pagesText(List<int> pages) {
   final l = [...pages]..sort();
   return '${l.length == 1 ? 'file page' : 'file pages'} ${l.join(', ')}';
+}
+
+/// "You picked 3 photos. It looked at 4, 1 could not be opened."
+String photosText(Turn t) {
+  final a = t.answer!;
+  final picked = t.picked.length, failed = a.unopened + t.missing;
+  if (picked == 0 && a.seen.isEmpty && failed == 0) return '';
+  String n(int x) => '$x photo${x == 1 ? '' : 's'}';
+  return [
+    if (picked > 0) 'You picked ${n(picked)}.',
+    'It looked at ${a.seen.isEmpty ? 'none' : n(a.seen.length)}'
+        '${failed > 0 ? ', $failed could not be opened' : ''}.',
+  ].join(' ');
 }
 
 /// How long an answer took, what it read and wrote, and what it cost.
@@ -297,14 +327,18 @@ AskAssistant askAssistant =
 
 /// Where the photos among [records] are, by record number, for the server
 /// part to fetch when the AI looks at one. A photo he marked to leave out of
-/// presentations (a plate, a face) is there only when he picked it himself.
+/// presentations (a plate, a face) is there only when he picked it himself;
+/// a photo of a receipt also when [prices] are sent.
 Map<String, String> photoLinks(
   List<BriefRecord> records, {
   Set<String> picked = const {},
+  bool prices = false,
 }) => {
   for (final r in records)
     if (r.source case final CarPhoto p)
-      if (p.url.isNotEmpty && (!p.leaveOut || picked.contains(p.id)))
+      if (p.url.isNotEmpty &&
+          (picked.contains(p.id) ||
+              !p.leaveOut && (prices || !p.allRoles.contains('Receipt'))))
         '${r.no}': p.url,
 };
 

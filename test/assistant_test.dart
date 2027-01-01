@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'package:carprojects/ai_brief.dart';
 import 'package:carprojects/assistant.dart';
 import 'package:carprojects/models.dart';
+import 'package:carprojects/privacy.dart' show amountGone;
 import 'package:carprojects/screens/ask_ai.dart';
 import 'package:carprojects/screens/assistant.dart';
 import 'package:carprojects/screens/inventory.dart' show ItemPage;
@@ -84,8 +85,153 @@ void main() {
       expect((k.kind, k.title), ('Spare', 'Kayser AOS'));
       expect(recs[_no(text, 'Megafuse 80 A') - 1].kind, 'Workshop');
       expect(recs.map((r) => r.no), [for (var i = 1; i <= recs.length; i++) i]);
-      expect('[R'.allMatches(text).length, recs.length);
+      expect('- [R'.allMatches(text).length, recs.length);
       expect(_records(st, prices: true).$1, contains('4321 TL'));
+    });
+
+    final car = Car('c', {'make': 'Ford', 'model': 'Mustang II'});
+    BriefData data({
+      List<BuildItem> build = const [],
+      List<Item> items = const [],
+      List<Job> jobs = const [],
+      List<WishItem> wishes = const [],
+      List<MaintItem> maint = const [],
+      List<NoteEntry> notes = const [],
+    }) => BriefData(
+      system: null,
+      build: build,
+      items: items,
+      jobs: jobs,
+      wishes: wishes,
+      maint: maint,
+      notes: notes,
+    );
+
+    test('notes go whole, with the amounts in them only when ticked', () {
+      final long = '${'word ' * 200}paid 450 EUR, the end';
+      final d = data(
+        jobs: [
+          Job('j', {'title': 'Seals', 'note': long}),
+        ],
+        items: [
+          Item('i', {'name': 'Pump 80 EUR', 'note': long}),
+        ],
+        notes: [
+          NoteEntry('n', {'kind': 'Note', 'title': 'Shop', 'outcome': long}),
+        ],
+      );
+      final off = assistantRecords(car: car, data: d).$1;
+      expect('paid $amountGone, the end'.allMatches(off), hasLength(3));
+      expect(off, contains('Pump $amountGone'));
+      expect(off, isNot(contains('450')));
+      final on = assistantRecords(car: car, data: d, prices: true).$1;
+      expect('paid 450 EUR, the end'.allMatches(on), hasLength(3));
+      expect(on, isNot(contains(amountGone)));
+      // The text to copy is cut, and has no amounts either.
+      final copied = aiBrief(
+        car: car,
+        data: d,
+        parts: const BriefParts(),
+        question: 'Is 300 EUR fair?',
+      );
+      expect(copied, contains('…'));
+      expect(copied, isNot(contains('80 EUR')));
+      expect(copied, contains('Is 300 EUR fair?'));
+    });
+
+    test('linked records name each other', () {
+      final (text, recs) = assistantRecords(
+        car: car,
+        photos: [
+          CarPhoto('ph', {
+            'url': 'https://x/1.jpg',
+            'items': ['lens'],
+          }),
+        ],
+        data: data(
+          build: [
+            BuildItem('house', {'name': 'Housing', 'place': 'Off the car'}),
+            BuildItem('lens', {
+              'name': 'Lens',
+              'place': 'Off the car',
+              'on': 'house',
+              'items': ['lensItem'],
+            }),
+            BuildItem('pump', {
+              'name': 'Pump',
+              'place': 'Fitted',
+              'items': ['pumpItem'],
+            }),
+          ],
+          items: [
+            Item('lensItem', {'name': 'Lens in box', 'state': 'In stock'}),
+          ],
+          jobs: [
+            Job('j', {
+              'title': 'Pump change',
+              'parts': [
+                {'e': '1', 'act': 'fitted', 'item': 'pumpItem'},
+                {'e': '2', 'act': 'removed', 'item': 'gone'},
+              ],
+              'maint': ['m'],
+              'photos': ['ph'],
+            }),
+          ],
+          maint: [
+            MaintItem('m', {'item': 'Coolant'}),
+          ],
+        ),
+      );
+      int no(String t) => recs.firstWhere((r) => r.title == t).no;
+      String lineOf(String t) =>
+          text.split('\n').firstWhere((l) => l.startsWith('- [R${no(t)}]'));
+      expect(
+        lineOf('Lens'),
+        endsWith(
+          'the same part as [R${no('Lens in box')}] · '
+          'fitted on [R${no('Housing')}]',
+        ),
+      );
+      expect(
+        lineOf('Lens in box'),
+        endsWith('the same part as [R${no('Lens')}]'),
+      );
+      final photo = recs.firstWhere((r) => r.kind == 'Photo').no;
+      // A fitted piece has no line of its own: its place on the car is named.
+      expect(
+        lineOf('Pump change'),
+        endsWith(
+          'Pump change · fitted [R${no('Pump')}] · '
+          'carried out [R${no('Coolant')}] · photos [R$photo]',
+        ),
+      );
+      expect(text, isNot(contains('\u0001')));
+    });
+
+    test('an accepted AI line is not told as checked', () {
+      final saved = conclusionNote(
+        const ConclusionLine('Decided', 'x'),
+        text: 'The fork fits',
+        from: 'Claude',
+        today: '2027-01-01',
+      );
+      String line(Map<String, dynamic> m) => assistantRecords(
+        car: car,
+        data: data(notes: [NoteEntry('n', m)]),
+      ).$1.split('\n').firstWhere((l) => l.contains('The fork fits'));
+      const open = 'from Claude · accepted by me, not checked';
+      expect(line(saved), endsWith(open));
+      // As it was stored until now.
+      expect(line({...saved, 'confidence': 'Confirmed'}), endsWith(open));
+      expect(
+        line({...saved, 'confidence': 'Confirmed', 'checked': true}),
+        endsWith('accepted and checked by me'),
+      );
+      // His own decisions are told as before.
+      expect(
+        line({...saved, 'src': '', 'from': '', 'confidence': 'Confirmed'}),
+        endsWith('The fork fits'),
+      );
     });
   });
 
@@ -307,6 +453,51 @@ void main() {
       expect(asked[1].records, contains('4321'));
     });
 
+    testWidgets('amounts in earlier answers: not to the other AI, and not '
+        'after prices were on', (t) async {
+      await open(t);
+      reply = (a) async => AssistantAnswer(a.ai, 'A new one costs 99 EUR.');
+      await ask(t, Ai.claude, 'Is 80 EUR fair?');
+      expect(asked.last.m.single['text'], 'Is 80 EUR fair?');
+      await ask(t, Ai.claude, '2');
+      // Claude was told and said these without the prices: it keeps them.
+      expect(asked.last.m[0]['text'], 'Is 80 EUR fair?');
+      expect(asked.last.m[1]['text'], contains('99 EUR'));
+      await ask(t, Ai.gemini, '3');
+      expect(asked.last.m[0]['text'], 'Is $amountGone fair?');
+      expect(asked.last.m[1]['text'], isNot(contains('99')));
+      await t.tap(find.byKey(const Key('assistant-prices')));
+      await ask(t, Ai.gemini, '4');
+      expect(asked.last.m[1]['text'], contains('99 EUR'));
+      await t.tap(find.byKey(const Key('assistant-prices')));
+      await ask(t, Ai.gemini, '5');
+      expect(asked.last.m[5]['text'], contains('99 EUR')); // question 3
+      expect(asked.last.m[7]['text'], isNot(contains('99'))); // question 4
+    });
+
+    testWidgets('See what is sent shows the text and sends nothing', (t) async {
+      await open(t);
+      reply = (a) async => AssistantAnswer(a.ai, 'It costs 99 EUR.');
+      await ask(t, Ai.claude, 'First');
+      await t.enterText(
+        find.byKey(const Key('assistant-question')),
+        'My next question',
+      );
+      await t.tap(find.byKey(const Key('assistant-preview')));
+      await t.pumpAndSettle();
+      expect(find.text('My next question'), findsOneWidget);
+      expect(find.textContaining('No amounts to take out'), findsOneWidget);
+      expect(find.textContaining('Claude already read'), findsOneWidget);
+      expect(find.text('Answer: It costs 99 EUR.'), findsOneWidget);
+      await _shot(t, '9-what-is-sent');
+      await t.tap(find.byKey(const Key('preview-gemini')));
+      await t.pumpAndSettle();
+      expect(find.textContaining('1 amount taken out'), findsOneWidget);
+      expect(find.textContaining('already read'), findsNothing);
+      expect(find.text('Answer: It costs $amountGone.'), findsOneWidget);
+      expect(asked, hasLength(1));
+    });
+
     testWidgets('records and pages used are shown and open; nothing is '
         'written until he saves', (t) async {
       final st = await open(t);
@@ -369,8 +560,10 @@ void main() {
       expect(a.photos.values, contains('https://x/aos.jpg'));
       expect(a.photos, hasLength(3));
       expect(a.attached, isEmpty);
-      expect(find.text('Looked at 1 photo:'), findsOneWidget);
-      expect(find.text('1 photo could not be opened.'), findsOneWidget);
+      expect(
+        find.text('It looked at 1 photo, 1 could not be opened.'),
+        findsOneWidget,
+      );
       await _shot(t, '4-photo-answer');
 
       await t.tap(find.byKey(const Key('assistant-photos')));
@@ -387,6 +580,12 @@ void main() {
       expect(
         asked.last.photos['${asked.last.attached.single}'],
         'https://x/pump.jpg',
+      );
+      expect(
+        find.text(
+          'You picked 1 photo. It looked at 1 photo, 1 could not be opened.',
+        ),
+        findsOneWidget,
       );
       // Picked for one question only.
       expect(find.text('Pick photos'), findsOneWidget);
@@ -475,6 +674,14 @@ void main() {
       final r = [BriefRecord(5, 'Photo', 'x', p)];
       expect(photoLinks(r), isEmpty);
       expect(photoLinks(r, picked: {'x'}), {'5': 'https://x/plate.jpg'});
+    });
+
+    test('a photo of a receipt goes only with prices or when picked', () {
+      final p = CarPhoto('x', {'url': 'https://x/r.jpg', 'role': 'Receipt'});
+      final r = [BriefRecord(5, 'Photo', 'x', p)];
+      expect(photoLinks(r), isEmpty);
+      expect(photoLinks(r, prices: true), hasLength(1));
+      expect(photoLinks(r, picked: {'x'}), hasLength(1));
     });
 
     testWidgets('numbers of changed records are left out of the chat', (

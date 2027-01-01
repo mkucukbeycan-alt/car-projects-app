@@ -12,10 +12,12 @@ import '../ai_brief.dart';
 import '../assistant.dart';
 import '../models.dart';
 import '../net_photo.dart';
+import '../privacy.dart' show withoutAmounts;
 import '../store.dart';
 import '../systems.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'assistant_preview.dart';
 import 'ask_ai.dart' show SaveAnswerPage, lastAi, lastSystem;
 import 'build_sheet.dart' show PhotoPage;
 import 'docs.dart' show openDoc;
@@ -106,9 +108,9 @@ class _AssistantPageState extends State<AssistantPage> {
     }
   });
 
-  Future<void> _ask(Ai ai) async {
-    final q = question.text.trim();
-    if (q.isEmpty) return snack(context, 'Write your question first.');
+  /// Everything one question sends, as it is now: used to send it and to
+  /// show it first ("See what is sent").
+  Outgoing _outgoing(Ai ai, String q) {
     final st = StoreScope.of(context);
     final car = st.car(widget.car.id) ?? widget.car;
     final (text, records) = assistantRecords(
@@ -129,22 +131,54 @@ class _AssistantPageState extends State<AssistantPage> {
         photos: st.photosOf(car.id),
       ),
     );
-    final chosen = picked;
+    final photos = photoLinks(records, picked: picked, prices: prices);
     final attached = [
       for (final r in records)
         if (r.source case final CarPhoto p)
-          if (chosen.contains(p.id)) r.no,
+          if (picked.contains(p.id) && photos.containsKey('${r.no}')) r.no,
     ];
-    final c = chat;
+    final missing = picked.length - attached.length;
     final sent = [
-      if (focus.isNotEmpty) 'This question starts from: $focus',
+      if (focus.isNotEmpty)
+        'This question starts from: ${prices ? focus : withoutAmounts(focus)}',
       if (attached.isNotEmpty)
         'I attached ${attached.length == 1 ? 'a photo' : '${attached.length} photos'}'
             ' to this question.',
+      if (missing > 0)
+        '${missing == 1 ? 'A photo' : '$missing photos'} I picked could not '
+            'be attached: you have not seen ${missing == 1 ? 'it' : 'them'}.',
       q,
     ].join('\n\n');
-    final messages = c.messages(sent, text);
-    final turn = Turn(ai, web, q, records, sent: sent, picked: chosen);
+    return Outgoing(
+      turn: Turn(
+        ai,
+        web,
+        q,
+        records,
+        sent: sent,
+        picked: picked,
+        missing: missing,
+        prices: prices,
+        recordsText: text,
+      ),
+      messages: chat.messages(sent, text, ai: ai, prices: prices),
+      photos: photos,
+      attached: attached,
+      documents: documentLinks(records),
+    );
+  }
+
+  void _preview() => openPage(
+    context,
+    SentPreview(make: (ai) => _outgoing(ai, question.text.trim())),
+  );
+
+  Future<void> _ask(Ai ai) async {
+    final q = question.text.trim();
+    if (q.isEmpty) return snack(context, 'Write your question first.');
+    final c = chat;
+    final out = _outgoing(ai, q);
+    final turn = out.turn;
     setState(() {
       c.turns.add(turn);
       question.clear();
@@ -159,11 +193,11 @@ class _AssistantPageState extends State<AssistantPage> {
       answer = await askAssistant(
         ai: ai,
         web: turn.web,
-        records: text,
-        messages: messages,
-        photos: photoLinks(records, picked: chosen),
-        attached: attached,
-        documents: documentLinks(records),
+        records: turn.recordsText,
+        messages: out.messages,
+        photos: out.photos,
+        attached: out.attached,
+        documents: out.documents,
       );
     } on AssistantException catch (e) {
       error = e.message;
@@ -380,12 +414,24 @@ class _AssistantPageState extends State<AssistantPage> {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  const Text(
-                    'Your question, this chat, the car\'s records and the '
-                    'photos and manual pages it opens go only to the one you '
-                    'tap. Registration, insurance and invoices are never '
-                    'offered.',
-                    style: TextStyle(color: PL.muted, fontSize: 12),
+                  Text(
+                    '${prices ? 'Prices go along with this question.' : 'Amounts are taken out of your records and notes, and out of '
+                              'this chat when you switch to the other AI, but '
+                              'not out of the question you write now.'} '
+                    'Everything goes only to the one you tap. Registration, '
+                    'insurance and invoices are never offered.',
+                    style: const TextStyle(color: PL.muted, fontSize: 12),
+                  ),
+                  InkWell(
+                    key: const Key('assistant-preview'),
+                    onTap: _preview,
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 6),
+                      child: Text(
+                        'See what is sent',
+                        style: TextStyle(color: PL.blue, fontSize: 13),
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -533,13 +579,16 @@ class _TurnView extends StatelessWidget {
                     text: '${i + 1}. ${r.kind} · ${r.title}',
                     onTap: () => _open(context, r),
                   ),
-                if (seen.isNotEmpty) ...[
+                if (photosText(turn).isNotEmpty) ...[
                   const SizedBox(height: 8),
                   Text(
-                    'Looked at ${seen.length} photo'
-                    '${seen.length == 1 ? '' : 's'}:',
-                    style: small,
+                    photosText(turn),
+                    style: a.unopened + turn.missing > 0
+                        ? small.copyWith(color: PL.orange)
+                        : small,
                   ),
+                ],
+                if (seen.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Wrap(
                     spacing: 6,
@@ -553,15 +602,6 @@ class _TurnView extends StatelessWidget {
                     ],
                   ),
                 ],
-                if (a.unopened > 0)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(
-                      '${a.unopened} photo${a.unopened == 1 ? '' : 's'} could '
-                      'not be opened.',
-                      style: const TextStyle(color: PL.orange, fontSize: 12.5),
-                    ),
-                  ),
                 if (a.pages.isNotEmpty) ...[
                   const SizedBox(height: 8),
                   const Text('Read in your documents:', style: small),
