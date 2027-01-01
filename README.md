@@ -55,6 +55,9 @@ pick. Use the same folder each time: only new files are added. Keep it
 somewhere outside the Firebase project, such as OneDrive, and keep it
 private, because prices and personal papers are in it. The knowledge export
 is not a backup: it leaves out several kinds of records and every file.
+A file that can't be saved, for example because a sync program holds it, is
+tried again at the end; if it still fails it is listed, and the next backup
+into the same folder adds it.
 
 **Restore** works only into an empty garage, for example after signing in
 with another Google account. It never merges or overwrites. Before anything

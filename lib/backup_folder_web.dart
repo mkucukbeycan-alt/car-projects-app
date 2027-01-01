@@ -127,14 +127,17 @@ class WebBackupFolder implements BackupFolder {
   @override
   Future<void> write(String path, Uint8List bytes) async {
     final parts = path.split('/');
-    final d = await _dir(parts.sublist(0, parts.length - 1), create: true);
-    final f = await d.getFileHandle(parts.last, _create).toDart;
-    final w = await f.createWritable().toDart;
+    _Writer? w;
     try {
+      final d = await _dir(parts.sublist(0, parts.length - 1), create: true);
+      final f = await d.getFileHandle(parts.last, _create).toDart;
+      w = await f.createWritable().toDart;
       await w.write(bytes.toJS).toDart;
       await w.close().toDart;
     } catch (e) {
-      await w.abort().toDart.catchError((_) => null);
+      try {
+        await w?.abort().toDart;
+      } catch (_) {} // already closed by the error
       throw BackupError('$path could not be saved in the folder: $e');
     }
   }
