@@ -51,7 +51,8 @@ signed-in user reach only their own data.
 
 Settings > *Full backup*, in Chrome or Edge on a computer (`lib/backup.dart`).
 It saves every garage record, and every photo and document, into a folder you
-pick. Use the same folder each time: only new files are added. Keep it
+pick. There it makes a folder of its own, *MKs Garage backup*, so it never
+mixes with other files. Pick the same folder each time: only new files are added. Keep it
 somewhere outside the Firebase project, such as OneDrive, and keep it
 private, because prices and personal papers are in it. The knowledge export
 is not a backup: it leaves out several kinds of records and every file.

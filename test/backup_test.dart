@@ -15,6 +15,13 @@ import 'package:material_ui/material_ui.dart';
 const _any = GetOptions();
 
 class MemFolder implements BackupFolder {
+  @override
+  final String name;
+  MemFolder([this.name = 'chosen']);
+  final subs = <String, MemFolder>{};
+  @override
+  Future<MemFolder?> sub(String name, {bool create = false}) async =>
+      create ? subs[name] ??= MemFolder(name) : subs[name];
   final files = <String, Uint8List>{};
   int writes = 0;
 
@@ -352,6 +359,27 @@ void main() {
     expect(files.reads, lessThan(20));
   });
 
+  test('a backup never mixes with the owner\'s own files', () async {
+    final (db, files) = await _full('old');
+    final chosen = MemFolder('Project')
+      ..files['README.txt'] = _b('mine')
+      ..files['records-2027-01-01T18-20-00.json'] = _b('{}'); // stopped try
+    final to = await backupPlace(chosen) as MemFolder;
+    await _make(db, files, to);
+    expect(chosen.files['README.txt'], _b('mine'));
+    expect(chosen.files, hasLength(2));
+    // The same place again, whether he picks the outer or the inner folder.
+    expect(await backupPlace(chosen), same(to));
+    expect(await backupPlace(to), same(to));
+    expect(await restorePlace(chosen), same(to));
+    expect(await restorePlace(to), same(to));
+    // A finished backup made straight into a folder stays there.
+    final direct = MemFolder('GarageBackup');
+    await _make(db, files, direct);
+    expect(await backupPlace(direct), same(direct));
+    expect(await restorePlace(direct), same(direct));
+  });
+
   testWidgets('the page backs up into the picked folder', (t) async {
     final (db, files) = (await t.runAsync(() => _full('u')))!;
     final folder = MemFolder();
@@ -368,6 +396,7 @@ void main() {
         ),
       ),
     );
+    MemFolder? made() => folder.subs[backupFolderName];
     canPickFolder = () => false;
     await show();
     expect(find.textContaining('Chrome or Edge on a computer'), findsOneWidget);
@@ -378,7 +407,7 @@ void main() {
     expect(find.text('No full backup yet.'), findsOneWidget);
     await t.runAsync(() async {
       await t.tap(find.text('Choose a folder and back up'));
-      for (var i = 0; i < 40 && folder.files['README.txt'] == null; i++) {
+      for (var i = 0; i < 40 && made()?.files['README.txt'] == null; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 50));
       }
       await Future<void>.delayed(const Duration(milliseconds: 100));

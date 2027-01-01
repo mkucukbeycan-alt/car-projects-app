@@ -75,11 +75,38 @@ class BackupStopped implements Exception {
 
 /// The folder of a backup, on the computer or in a test. Paths use '/'.
 abstract class BackupFolder {
+  String get name;
+
+  /// The folder [name] right in this one; null when it isn't there.
+  Future<BackupFolder?> sub(String name, {bool create = false});
   Future<List<String>> names(String dir); // files right in [dir]
   Future<int?> size(String path); // null: not there
   Future<Uint8List> read(String path);
   Future<void> write(String path, Uint8List bytes);
 }
+
+/// The folder a backup makes for itself inside the chosen one.
+const backupFolderName = 'MKs Garage backup';
+
+Future<bool> _isOurs(BackupFolder f) async {
+  if (f.name == backupFolderName) return true;
+  if (await f.size('README.txt') == null) return false;
+  return utf8
+      .decode(await f.read('README.txt'), allowMalformed: true)
+      .startsWith(_readme.split('\n').first);
+}
+
+/// Where a backup into [chosen] goes: [chosen] itself when it is a backup
+/// already, else a folder of its own in it, so that nothing of the owner's
+/// is mixed with it or replaced (2027-01-01: a project folder was chosen).
+Future<BackupFolder> backupPlace(BackupFolder chosen) async =>
+    await _isOurs(chosen)
+    ? chosen
+    : (await chosen.sub(backupFolderName, create: true))!;
+
+/// Where the backup in [chosen] is, for a restore.
+Future<BackupFolder> restorePlace(BackupFolder chosen) async =>
+    await chosen.sub(backupFolderName) ?? chosen;
 
 /// What is known of one stored file.
 class StoredFile {

@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'backup.dart';
 
 extension type _Dir._(JSObject _) implements JSObject {
+  external String get name;
   external JSPromise<_Dir> getDirectoryHandle(String name, [JSObject options]);
   external JSPromise<_File> getFileHandle(String name, [JSObject options]);
   external _Names values();
@@ -73,6 +74,19 @@ Future<BackupFolder?> pickBackupFolder({required bool write}) async {
 class WebBackupFolder implements BackupFolder {
   final JSObject _root;
   WebBackupFolder(this._root);
+
+  @override
+  String get name => _Dir._(_root).name;
+
+  @override
+  Future<BackupFolder?> sub(String name, {bool create = false}) async {
+    try {
+      return WebBackupFolder(await _dir([name], create: create));
+    } catch (e) {
+      if (_errorName(e) == 'NotFoundError') return null;
+      rethrow;
+    }
+  }
 
   static final _create = {'create': true}.jsify()! as JSObject;
 
