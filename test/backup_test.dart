@@ -17,6 +17,9 @@ const _any = GetOptions();
 class MemFolder implements BackupFolder {
   final files = <String, Uint8List>{};
   int writes = 0;
+
+  /// How many more times saving a path fails.
+  final fail = <String, int>{};
   @override
   Future<List<String>> names(String dir) async => [
     for (final k in files.keys)
@@ -29,6 +32,12 @@ class MemFolder implements BackupFolder {
   @override
   Future<void> write(String path, Uint8List bytes) async {
     writes++;
+    final left = fail[path] ?? 0;
+    if (left > 0) {
+      fail[path] = left - 1;
+      files[path] = Uint8List(0); // what the browser leaves behind
+      throw BackupError('$path: InvalidStateError');
+    }
     files[path] = bytes;
   }
 }
@@ -114,6 +123,7 @@ Future<BackupResult> _make(
   at: at,
   appVersion: 'test',
   from: _any,
+  pause: Duration.zero,
 );
 
 void main() {
@@ -272,6 +282,62 @@ void main() {
     final b = await findBackup(folder);
     expect(b.at, '2027-01-01T18:40:00');
     expect(b.passed, ['records-2027-03-01T09-00-00.json']);
+  });
+
+  test('a file that fails is tried again and the rest goes on', () async {
+    final (db, files) = await _full('old');
+    final folder = MemFolder()..fail['files/cars/p/p1.jpg'] = 2;
+    final r = await _make(db, files, folder);
+    expect(r.failed, isEmpty);
+    expect(r.copied, 3);
+    expect((await findBackup(folder)).files, hasLength(3));
+  });
+
+  test(
+    'a file that keeps failing is listed; the rest can be restored',
+    () async {
+      final (db, files) = await _full('old');
+      final folder = MemFolder()..fail['files/cars/p/p1.jpg'] = 99;
+      final r = await _make(db, files, folder);
+      expect(r.failed.keys, ['cars/p/p1.jpg']);
+      expect(r.files, 2);
+      final b = await findBackup(folder);
+      expect(b.unsaved, ['cars/p/p1.jpg']);
+      final (_, n) = await restoreBackup(
+        b: b,
+        folder: folder,
+        user: FakeFirebaseFirestore().collection('users').doc('new'),
+        files: MemFiles(),
+        from: _any,
+      );
+      expect(n, 2);
+      // The next one into the same folder adds just that file.
+      folder.fail.clear();
+      final r2 = await _make(db, files, folder, at: '2027-01-01T19:00:00');
+      expect((r2.copied, r2.failed.length), (1, 0));
+      expect((await findBackup(folder)).unsaved, isEmpty);
+    },
+  );
+
+  test('a never finished folder: a damaged file of the same size', () async {
+    final (db, files) = await _full('old');
+    final folder = MemFolder();
+    folder.files['files/cars/p/p1.jpg'] = _b('phot0');
+    folder.files['files/cars/p/p1_t.jpg'] = _b('t');
+    final r = await _make(db, files, folder);
+    expect(r.copied, 2); // the good one is kept
+    expect(folder.files['files/cars/p/p1.jpg'], _b('photo'));
+  });
+
+  test('when nothing can be saved it stops instead of going on', () async {
+    final (db, files) = await _full('old');
+    final folder = MemFolder();
+    for (var i = 0; i < 40; i++) {
+      files.files['users/old/cars/p/n$i.jpg'] = (_b('n$i'), 'image/jpeg');
+      folder.fail['files/cars/p/n$i.jpg'] = 99;
+    }
+    await expectLater(_make(db, files, folder), throwsA(isA<BackupError>()));
+    expect(files.reads, lessThan(20));
   });
 
   testWidgets('the page backs up into the picked folder', (t) async {

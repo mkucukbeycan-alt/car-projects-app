@@ -207,13 +207,17 @@ class BackupResult {
 
   /// Files that records point to but that are not stored any more.
   final List<String> lost;
+
+  /// Files that could not be saved, with the reason of the last try.
+  final Map<String, String> failed;
   const BackupResult(
     this.name,
     this.records,
     this.files,
     this.copied,
-    this.lost,
-  );
+    this.lost, [
+    this.failed = const {},
+  ]);
 }
 
 const _format = 'mks-garage-backup';
@@ -278,7 +282,8 @@ Future<Map<String, Map<String, Object?>>> readRecords(
 
 /// Makes a backup of [user]'s garage in [to]. [at] is the time as
 /// 2027-01-01T18:30:05. Files already in the folder are not copied again.
-/// Throws when anything could not be read or written.
+/// A file that can't be saved is tried again later and, if it still fails,
+/// listed in the result; the rest of the backup is whole without it.
 Future<BackupResult> makeBackup({
   required DocumentReference<Map<String, dynamic>> user,
   required BackupFiles files,
@@ -288,6 +293,7 @@ Future<BackupResult> makeBackup({
   GetOptions from = const GetOptions(source: Source.server),
   BackupStep? step,
   bool Function()? stopped,
+  Duration pause = const Duration(seconds: 2),
 }) async {
   void check() {
     if (stopped?.call() ?? false) throw const BackupStopped();
@@ -317,58 +323,134 @@ Future<BackupResult> makeBackup({
   var n = 0;
   await _each(paths.toList()..sort(), 6, (p) async {
     check();
-    index[p.substring(root.length)] = await files.info(p);
+    index[p.substring(root.length)] = await _again(pause, () => files.info(p));
     step?.call('Checking file ${++n} of ${paths.length}', n / paths.length);
   });
   final name = 'records-${at.replaceAll(':', '-')}.json';
-  final text = jsonEncode({
-    'format': _format,
-    'version': _version,
-    'at': at,
-    'app': appVersion,
-    'records': records,
-    'files': {
-      for (final p in index.keys.toList()..sort())
-        p: {
-          'size': index[p]!.size,
-          'md5': index[p]!.md5,
-          'type': index[p]!.type,
-        },
-    },
-    'lost': lost,
-  });
-  final bytes = utf8.encode(text);
-  await to.write(name, bytes);
+  // README.txt is written last, so without it no backup here was ever
+  // finished: then a file that is there is read, not judged by its size.
+  final finished = await _sizeOf(to, 'README.txt') != null;
+  Future<void> saveRecords(Map<String, String> unsaved) =>
+      _again(pause, () async {
+        final text = jsonEncode({
+          'format': _format,
+          'version': _version,
+          'at': at,
+          'app': appVersion,
+          'records': records,
+          'files': {
+            for (final p in index.keys.toList()..sort())
+              if (!unsaved.containsKey(p))
+                p: {
+                  'size': index[p]!.size,
+                  'md5': index[p]!.md5,
+                  'type': index[p]!.type,
+                },
+          },
+          'lost': lost,
+          'unsaved': unsaved.keys.toList()..sort(),
+        });
+        await to.write(name, utf8.encode(text));
+        if (utf8.decode(await to.read(name), allowMalformed: true) != text) {
+          throw const BackupError('The records file was not saved correctly.');
+        }
+      });
+  await saveRecords(const {});
 
   var copied = 0;
   n = 0;
+  Future<void> save(String p) async {
+    final f = index[p]!;
+    final path = 'files/$p';
+    if (await _sizeOf(to, path) == f.size &&
+        (finished || _same(await to.read(path), f))) {
+      return;
+    }
+    final b = await files.read('$root$p');
+    if (!_same(b, f)) {
+      throw BackupError('The file $p did not arrive whole.');
+    }
+    await to.write(path, b);
+    if (!_same(await to.read(path), f)) {
+      throw BackupError('The file $p was not saved whole.');
+    }
+    copied++;
+  }
+
+  // A file that fails waits until the others are done, so that whatever held
+  // it (a sync program, a virus scanner) has let go. Ten in a row is not
+  // about one file: the folder, the disk or the connection is gone.
+  var failed = <String, String>{};
+  var inARow = 0;
   await _each(index.keys.toList(), 3, (p) async {
     check();
-    final f = index[p]!;
-    if (await to.size('files/$p') != f.size) {
-      final b = await files.read('$root$p');
-      if (!_same(b, f)) {
-        throw BackupError('The file $p did not arrive whole. Try again.');
-      }
-      await to.write('files/$p', b);
-      copied++;
+    try {
+      await save(p);
+      inARow = 0;
+    } catch (e) {
+      if (++inARow >= 10) rethrow;
+      failed[p] = '$e';
     }
     n++;
     step?.call('Saving file $n of ${index.length}', n / index.length);
   });
+  for (var turn = 1; turn <= 3 && failed.isNotEmpty; turn++) {
+    step?.call('Trying ${failed.length} of the files again…', null);
+    await Future<void>.delayed(pause * turn);
+    final still = <String, String>{};
+    for (final p in failed.keys) {
+      check();
+      try {
+        await save(p);
+      } catch (e) {
+        still[p] = '$e';
+      }
+    }
+    failed = still;
+  }
 
   step?.call('Checking the backup…', null);
-  if (_canon(jsonDecode(utf8.decode(await to.read(name)))) !=
-      _canon(jsonDecode(text))) {
-    throw const BackupError('The records file was not saved correctly.');
-  }
   for (final e in index.entries) {
-    if (await to.size('files/${e.key}') != e.value.size) {
-      throw BackupError('The file ${e.key} was not saved correctly.');
+    if (!failed.containsKey(e.key) &&
+        await _sizeOf(to, 'files/${e.key}') != e.value.size) {
+      failed[e.key] = 'It is not in the folder any more.';
     }
   }
-  await to.write('README.txt', utf8.encode(_readme));
-  return BackupResult(name, records.length, index.length, copied, lost);
+  if (failed.isEmpty) {
+    await _again(pause, () => to.write('README.txt', utf8.encode(_readme)));
+  } else {
+    await saveRecords(failed);
+  }
+  return BackupResult(
+    name,
+    records.length,
+    index.length - failed.length,
+    copied,
+    lost,
+    failed,
+  );
+}
+
+/// The size of a file in the folder; null when it isn't there or the folder
+/// can't say, which is then treated as not saved.
+Future<int?> _sizeOf(BackupFolder to, String path) async {
+  try {
+    return await to.size(path);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// [work], tried up to three times.
+Future<T> _again<T>(Duration pause, Future<T> Function() work) async {
+  for (var turn = 1; ; turn++) {
+    try {
+      return await work();
+    } catch (_) {
+      if (turn == 3) rethrow;
+      await Future<void>.delayed(pause * turn);
+    }
+  }
 }
 
 bool _same(Uint8List b, StoredFile f) =>
@@ -397,6 +479,9 @@ class FoundBackup {
 
   /// Newer backups in the folder that are not whole.
   final List<String> passed;
+
+  /// Files that this backup could not save.
+  final List<String> unsaved;
   const FoundBackup(
     this.name,
     this.at,
@@ -404,6 +489,7 @@ class FoundBackup {
     this.records,
     this.files, [
     this.passed = const [],
+    this.unsaved = const [],
   ]);
 
   int get cars =>
@@ -473,6 +559,7 @@ Future<FoundBackup> _readBackup(
     (j['records'] as Map).cast<String, Object?>(),
     files,
     passed,
+    [for (final p in (j['unsaved'] as List?) ?? const []) '$p'],
   );
 }
 

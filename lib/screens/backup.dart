@@ -23,6 +23,8 @@ class BackupPage extends StatefulWidget {
   State<BackupPage> createState() => _BackupPageState();
 }
 
+String _files(int n) => '${nf(n)} ${n == 1 ? 'file' : 'files'}';
+
 class _BackupPageState extends State<BackupPage> {
   bool busy = false, backing = false, stop = false;
   String words = '';
@@ -77,9 +79,13 @@ class _BackupPageState extends State<BackupPage> {
       step: _step,
       stopped: () => stop || !mounted,
     );
-    await st.setLastBackup(at);
-    return 'Backup complete: ${nf(r.records)} records, ${nf(r.files)} files '
+    if (r.failed.isEmpty) await st.setLastBackup(at);
+    return '${r.failed.isEmpty ? 'Backup complete' : 'Backup not complete'}: ${nf(r.records)} records, ${nf(r.files)} files '
         '(${nf(r.copied)} new).'
+        '${r.failed.isEmpty ? '' : '\n\n${_files(r.failed.length)} could not '
+                  'be saved, also after trying again. Back up into the same '
+                  'folder again: only what is missing is added.\n'
+                  '${r.failed.values.take(10).join('\n')}'}'
         '${r.lost.isEmpty ? '' : '\n\n${r.lost.length} photo or document '
                   '${r.lost.length == 1 ? 'file was' : 'files were'} already '
                   'missing from the app\'s storage, so the backup can\'t hold '
@@ -109,7 +115,11 @@ class _BackupPageState extends State<BackupPage> {
                         'complete, so this is the last complete one.\n\n'}'
               'Made ${b.at.replaceFirst('T', ' ')}: ${b.cars} cars, '
               '${nf(b.records.length)} records and ${nf(b.files.length)} files. '
-              'They go into the garage of the account signed in now.',
+              'They go into the garage of the account signed in now.'
+              '${b.unsaved.isEmpty ? '' : '\n\n${_files(b.unsaved.length)} '
+                        'could not be saved when this backup was made, so '
+                        '${b.unsaved.length == 1 ? 'it' : 'they'} will be '
+                        'missing.'}',
           ok: 'Restore',
         )) {
       return null;
