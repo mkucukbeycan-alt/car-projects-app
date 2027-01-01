@@ -9,6 +9,7 @@ import { defineSecret, defineString } from 'firebase-functions/params';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
 import { answer, AskError, isOwner } from './assistant.js';
+import { documentLoader, viewPage } from './documents.js';
 import { photoLoader } from './photos.js';
 
 initializeApp();
@@ -30,7 +31,7 @@ export const assistant = onCall(
     region: 'europe-west1',
     secrets: [claudeKey, geminiKey],
     timeoutSeconds: 300,
-    memory: '1GiB',
+    memory: '2GiB',
     maxInstances: 2,
     concurrency: 4,
   },
@@ -44,9 +45,19 @@ export const assistant = onCall(
         "The assistant is only for the garage's owner.",
       );
     }
+    const loadDocument = documentLoader(request.auth.uid, BUCKET);
+    // The app shows a page an answer names. This goes to no AI.
+    if (request.data?.view) {
+      try {
+        return await viewPage(request.data.view, loadDocument);
+      } catch {
+        throw new HttpsError('not-found', 'This page could not be opened.');
+      }
+    }
     try {
       return await answer(request.data, {
         loadPhoto: photoLoader(request.auth.uid, BUCKET),
+        loadDocument,
         memo,
         keys: {
           claude: () => claudeKey.value(),

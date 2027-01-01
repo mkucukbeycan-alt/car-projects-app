@@ -532,6 +532,16 @@ class Store extends ChangeNotifier {
     ];
   }
 
+  /// The technical documents the assistant may open for a question about
+  /// [car]: its own and those kept for the whole garage.
+  List<CarDoc> technicalDocsOf(String car) => [
+    for (final d in docsOf(car))
+      if (technicalDocKinds.contains(d.kind)) d,
+    for (final l in library)
+      if (l.cars.isEmpty && technicalDocKinds.contains(l.kind))
+        CarDoc(l.id, l.data, fromLib: true),
+  ];
+
   /// The car's own (pre-library) document records, copied or not.
   List<CarDoc> carDocsOf(String car) => docs[car] ?? const [];
 

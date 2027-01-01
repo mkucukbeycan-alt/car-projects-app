@@ -1563,6 +1563,19 @@ const allDocKinds = [
   'Other',
 ];
 
+/// The only kinds of document the in-app assistant is told about and can
+/// open. Registration, insurance, inspection, invoices and unsorted papers
+/// are never offered to an AI (owner 2027-01-01).
+const technicalDocKinds = [
+  'Spec sheet',
+  'Manual',
+  "Owner's manual",
+  'Workshop manual',
+  'Parts catalogue',
+  'Wiring diagram',
+  'Technical bulletin',
+];
+
 /// A document as a car sees it: registration (ruhsat), insurance,
 /// inspection, invoices, manuals. A PDF or a picture (or a web link), with
 /// the dates that matter. Since ADR-9 it normally lives in the garage
@@ -1597,6 +1610,11 @@ class CarDoc {
       cars = _l(m['cars']);
 
   bool get isPdf => mime == 'application/pdf';
+
+  /// True when an AI can read its pages: a stored PDF or picture.
+  bool get isReadable =>
+      url.isNotEmpty && (isPdf || mime.isEmpty || mime.startsWith('image/'));
+  String get name => title.isEmpty ? kind : title;
 
   /// Days until [due] from [today] (negative = overdue), or null.
   int? daysLeft(DateTime today) {

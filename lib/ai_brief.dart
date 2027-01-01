@@ -278,12 +278,14 @@ List<CarPhoto> assistantPhotos(List<CarPhoto> all) {
 /// The records for the in-app assistant (owner 2026-12-24): the same text
 /// as [aiBrief] without the rules and the question, which are sent apart,
 /// and with every record numbered. [photos] are all the car's photos: the
-/// assistant can look at the ones listed.
+/// assistant can look at the ones listed. [documents] are the technical
+/// ones it can open; papers of other kinds are left out here as well.
 (String, List<BriefRecord>) assistantRecords({
   required Car car,
   required BriefData data,
   bool prices = false,
   List<CarPhoto> photos = const [],
+  List<CarDoc> documents = const [],
 }) {
   final records = <BriefRecord>[];
   final text = aiBrief(
@@ -292,6 +294,10 @@ List<CarPhoto> assistantPhotos(List<CarPhoto> all) {
     parts: BriefParts(prices: prices),
     numbered: records,
     looked: photos,
+    documents: [
+      for (final d in documents)
+        if (technicalDocKinds.contains(d.kind)) d,
+    ],
   );
   return (text, records);
 }
@@ -308,6 +314,7 @@ String aiBrief({
   List<CarPhoto> sent = const [],
   List<BriefRecord>? numbered,
   List<CarPhoto> looked = const [],
+  List<CarDoc> documents = const [],
 }) {
   final b = StringBuffer();
   void head(String t) => b.write('\n$t\n');
@@ -325,7 +332,8 @@ String aiBrief({
     b.writeln(aiRules);
   } else {
     b.writeln(
-      'THE RECORDS OF THIS CAR. Not among them: the documents and manuals'
+      'THE RECORDS OF THIS CAR. Not among them: registration, insurance, '
+      'inspection, invoice and unsorted papers'
       '${parts.prices ? '' : ', and all prices and costs, which the owner '
                 'left out of this question'}.',
     );
@@ -480,6 +488,28 @@ String aiBrief({
     head('WHAT MY PHOTOS SHOW (${data.photos.length}, newest first)');
     for (final p in data.photos.take(_photosPasted)) {
       line(_photo(p));
+    }
+  }
+
+  if (documents.isNotEmpty) {
+    head('MY DOCUMENTS (${documents.length})');
+    for (final d in documents) {
+      rec(
+        'Document',
+        d.name,
+        d,
+        _join([
+          d.kind,
+          if (d.title.isNotEmpty) d.title,
+          systemName('${d.data['system'] ?? ''}', '${d.title} ${d.note}'),
+          d.note.trim().replaceAll(RegExp(r'\s+'), ' '),
+          if (d.cars.isEmpty && d.fromLib) 'kept for the whole garage',
+          if (!d.isReadable)
+            d.link.isEmpty
+                ? 'can\'t be opened here'
+                : 'a web page, can\'t be opened here: ${d.link}',
+        ]),
+      );
     }
   }
 

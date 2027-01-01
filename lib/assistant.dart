@@ -6,13 +6,14 @@
 // that fails is an error: the app never asks the other one by itself.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:http/http.dart' as http;
 
 import 'ai_brief.dart';
-import 'models.dart' show CarPhoto, chatSrc;
+import 'models.dart' show CarDoc, CarPhoto, chatSrc;
 import 'systems.dart';
 
 enum Ai {
@@ -72,6 +73,18 @@ class AssistantAnswer {
   final List<int> seen;
   final int unopened;
 
+  /// Pages it read of each document, by record number, and how many
+  /// documents could not be opened.
+  final Map<int, List<int>> pages;
+  final int unopenedDocs;
+
+  /// Estimated cost in US dollars; null when it is not known (Gemini, whose
+  /// key may be a free one).
+  final double? cost;
+
+  /// Tokens (about 3/4 of a word each) read and written over all rounds.
+  final int tokensRead, tokensWritten;
+
   const AssistantAnswer(
     this.ai,
     this.text, {
@@ -82,6 +95,11 @@ class AssistantAnswer {
     this.noWeb = false,
     this.seen = const [],
     this.unopened = 0,
+    this.pages = const {},
+    this.unopenedDocs = 0,
+    this.cost,
+    this.tokensRead = 0,
+    this.tokensWritten = 0,
   });
 }
 
@@ -101,6 +119,10 @@ class Turn {
 
   /// Ids of the photos he picked for it.
   final Set<String> picked;
+
+  /// When it was asked, and how long the answer took.
+  final _asked = Stopwatch()..start();
+  Duration took = Duration.zero;
   Turn(
     this.ai,
     this.web,
@@ -126,6 +148,7 @@ class AssistantChat extends ChangeNotifier {
   bool finish(Turn turn, {AssistantAnswer? answer, String error = ''}) {
     if (!turn.waiting) return false;
     turn.answer = answer;
+    turn.took = (turn._asked..stop()).elapsed;
     turn.error = error;
     notifyListeners();
     return true;
@@ -205,10 +228,34 @@ String _turnText(Turn t) {
           '${used.map((r) => '- ${r.kind}: ${r.title}').join('\n')}',
     if (a.seen.isNotEmpty)
       'It looked at ${a.seen.length} photo${a.seen.length == 1 ? '' : 's'}.',
+    if (a.pages.isNotEmpty)
+      'Document pages it read:\n'
+          '${[for (final r in t.records)
+            if (a.pages[r.no] case final p?) '- ${r.title}: ${pagesText(p)}'].join('\n')}',
     if (a.sources.isNotEmpty)
       'Web pages it used:\n'
           '${a.sources.map((s) => '- ${s.title}: ${s.url}').join('\n')}',
   ].join('\n\n');
+}
+
+/// "file page 4", "file pages 4, 5, 9".
+String pagesText(List<int> pages) {
+  final l = [...pages]..sort();
+  return '${l.length == 1 ? 'file page' : 'file pages'} ${l.join(', ')}';
+}
+
+/// How long an answer took, what it read and wrote, and what it cost.
+String usageText(Turn t) {
+  final a = t.answer!;
+  final s = t.took.inSeconds;
+  String k(int n) => n < 1000 ? '$n' : '${(n / 1000).round()}k';
+  return [
+    if (s > 0) 'Took ${s < 60 ? '$s s' : '${s ~/ 60} min ${s % 60} s'}',
+    if (a.tokensRead > 0)
+      '${k(a.tokensRead)} tokens read, ${k(a.tokensWritten)} written',
+    if (a.cost case final c?)
+      c < 0.01 ? 'under \$0.01' : 'about \$${c.toStringAsFixed(2)}',
+  ].join(' · ');
 }
 
 /// The chat of each car.
@@ -221,6 +268,7 @@ typedef AskAssistant = Future<AssistantAnswer> Function({
   required List<Map<String, String>> messages,
   required Map<String, String> photos,
   required List<int> attached,
+  required Map<String, String> documents,
 });
 
 /// Asks [ai], and only that one. Tests replace it.
@@ -232,6 +280,7 @@ AskAssistant askAssistant =
       required messages,
       required photos,
       required attached,
+      required documents,
     }) async {
       final token = await FirebaseAuth.instance.currentUser?.getIdToken();
       return postQuestion(
@@ -241,6 +290,7 @@ AskAssistant askAssistant =
         messages: messages,
         photos: photos,
         attached: attached,
+        documents: documents,
         token: token ?? '',
       );
     };
@@ -258,7 +308,15 @@ Map<String, String> photoLinks(
         '${r.no}': p.url,
 };
 
-/// Sends one question to the server part (Firebase's callable protocol).
+/// Where the documents among [records] are, by record number, for the
+/// server part to open when the AI asks for pages.
+Map<String, String> documentLinks(List<BriefRecord> records) => {
+  for (final r in records)
+    if (r.source case final CarDoc d)
+      if (d.isReadable) '${r.no}': d.url,
+};
+
+/// Sends one question to the server part.
 Future<AssistantAnswer> postQuestion({
   required Ai ai,
   required Web web,
@@ -266,6 +324,76 @@ Future<AssistantAnswer> postQuestion({
   required List<Map<String, String>> messages,
   Map<String, String> photos = const {},
   List<int> attached = const [],
+  Map<String, String> documents = const {},
+  required String token,
+  http.Client? client,
+}) async {
+  final m = await _call(
+    {
+      'provider': ai.name,
+      'web': web.name,
+      'records': records,
+      'messages': messages,
+      'photos': photos,
+      'attached': attached,
+      'documents': documents,
+    },
+    token: token,
+    client: client,
+  );
+  // The answer must come from the AI that was asked.
+  if (m['provider'] != ai.name) {
+    throw const AssistantException('The answer could not be read.');
+  }
+  final w = m['web'] is Map ? m['web'] as Map : const {};
+  final p = m['photos'] is Map ? m['photos'] as Map : const {};
+  final d = m['documents'] is Map ? m['documents'] as Map : const {};
+  final k = m['tokens'] is Map ? m['tokens'] as Map : const {};
+  final pages = <int, List<int>>{};
+  for (final x in d['read'] as List? ?? const []) {
+    if (x case {'no': final num no, 'page': final num page}) {
+      (pages[no.toInt()] ??= []).add(page.toInt());
+    }
+  }
+  return AssistantAnswer(
+    ai,
+    '${m['text'] ?? ''}',
+    cut: m['cut'] == true,
+    searches: (w['searches'] as num?)?.toInt() ?? 0,
+    queries: [for (final q in w['queries'] as List? ?? const []) '$q'],
+    sources: [
+      for (final s in w['sources'] as List? ?? const [])
+        if (s is Map) WebSource('${s['title']}', '${s['url']}'),
+    ],
+    noWeb: w['unavailable'] == true,
+    seen: [
+      for (final n in p['seen'] as List? ?? const [])
+        if (n is num) n.toInt(),
+    ],
+    unopened: (p['failed'] as List? ?? const []).length,
+    pages: pages,
+    unopenedDocs: (d['failed'] as List? ?? const []).length,
+    cost: (m['cost'] as num?)?.toDouble(),
+    tokensRead: (k['read'] as num?)?.toInt() ?? 0,
+    tokensWritten: (k['written'] as num?)?.toInt() ?? 0,
+  );
+}
+
+/// Shows page [page] of the document at [url]: the picture, and how many
+/// pages there are. The server part draws it; no AI is asked. Tests
+/// replace it.
+Future<(Uint8List, int)> Function(String url, int page) documentPage =
+    (url, page) async {
+      final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+      final m = await _call({
+        'view': {'url': url, 'page': page},
+      }, token: token ?? '');
+      return (base64Decode('${m['image']}'), (m['count'] as num).toInt());
+    };
+
+/// One call to the server part (Firebase's callable protocol).
+Future<Map> _call(
+  Map<String, Object?> data, {
   required String token,
   http.Client? client,
 }) async {
@@ -279,16 +407,7 @@ Future<AssistantAnswer> postQuestion({
             'Content-Type': 'application/json',
             'Authorization': 'Bearer $token',
           },
-          body: jsonEncode({
-            'data': {
-              'provider': ai.name,
-              'web': web.name,
-              'records': records,
-              'messages': messages,
-              'photos': photos,
-              'attached': attached,
-            },
-          }),
+          body: jsonEncode({'data': data}),
         )
         .timeout(const Duration(minutes: 5));
   } on TimeoutException {
@@ -309,30 +428,7 @@ Future<AssistantAnswer> postQuestion({
     body = null;
   }
   if (r.statusCode == 200 && body is Map && body['result'] is Map) {
-    final m = body['result'] as Map;
-    // The answer must come from the AI that was asked.
-    if (m['provider'] != ai.name) {
-      throw const AssistantException('The answer could not be read.');
-    }
-    final w = m['web'] is Map ? m['web'] as Map : const {};
-    final p = m['photos'] is Map ? m['photos'] as Map : const {};
-    return AssistantAnswer(
-      ai,
-      '${m['text'] ?? ''}',
-      cut: m['cut'] == true,
-      searches: (w['searches'] as num?)?.toInt() ?? 0,
-      queries: [for (final q in w['queries'] as List? ?? const []) '$q'],
-      sources: [
-        for (final s in w['sources'] as List? ?? const [])
-          if (s is Map) WebSource('${s['title']}', '${s['url']}'),
-      ],
-      noWeb: w['unavailable'] == true,
-      seen: [
-        for (final n in p['seen'] as List? ?? const [])
-          if (n is num) n.toInt(),
-      ],
-      unopened: (p['failed'] as List? ?? const []).length,
-    );
+    return body['result'] as Map;
   }
   final e = body is Map ? body['error'] : null;
   if (e is Map && '${e['message'] ?? ''}'.isNotEmpty) {
