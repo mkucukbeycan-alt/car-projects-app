@@ -1256,6 +1256,9 @@ const noteKinds = ['Decision', 'Diagnostic', 'Question', 'Change', 'Note'];
 /// AI suggests it again (vision doc: rejected hypotheses are history).
 const noteStatuses = ['Open', 'Settled', 'Rejected'];
 
+/// [NoteEntry.src] of a saved assistant chat.
+const chatSrc = 'ai-chat';
+
 /// The car's notebook: decisions and why, diagnostic findings, open
 /// questions and plain notes, often summarised from AI chats.
 class NoteEntry {
@@ -1281,6 +1284,10 @@ class NoteEntry {
   final String question;
   final String answer;
   bool get rejected => status == 'Rejected';
+
+  /// A whole assistant chat he kept to read again: [answer] holds it all.
+  /// Nothing in it is approved, so no AI is told it as a record.
+  bool get isChat => src == chatSrc;
 
   NoteEntry(this.id, Map<String, dynamic> m)
     : kind = noteKinds.contains(_s(m['kind'])) ? _s(m['kind']) : 'Note',
