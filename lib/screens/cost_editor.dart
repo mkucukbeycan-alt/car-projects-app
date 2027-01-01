@@ -14,6 +14,24 @@ import '../widgets.dart';
 import 'inventory.dart' show ItemTile, createPartsFromPurchase, shelfPreset;
 import 'workshop.dart' show ShelfEditor;
 
+/// What uses cost [c] of [car], in words: Work done, wishlist items, parts
+/// and shelf items made from it. While any does, the cost is not deleted.
+List<String> costUsers(Store st, String car, Cost c) {
+  bool uses(Map<String, dynamic> data) => ((data['lines'] as List?) ?? const [])
+      .whereType<Map>()
+      .any((l) => (l['costIds'] as List?)?.contains(c.id) ?? false);
+  return [
+    for (final j in st.jobsOf(car))
+      if (uses(j.data)) 'Work done: ${j.title}',
+    for (final w in st.wishOf(car))
+      if (uses(w.data)) 'Wishlist: ${w.title}',
+    for (final i in st.items)
+      if (i.costCar == car && i.cost == c.id) 'Part: ${i.name}',
+    for (final x in st.shelf)
+      if (x.costCar == car && x.cost == c.id) 'Shelf: ${x.name}',
+  ];
+}
+
 class CostEditor extends StatefulWidget {
   final Car car;
   final Cost? cost;
@@ -85,6 +103,28 @@ class _CostEditorState extends State<CostEditor> {
   }
 
   Future<void> _delete() async {
+    final by = costUsers(StoreScope.of(context), widget.car.id, c!);
+    if (by.isNotEmpty) {
+      await showDialog<void>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: const Text('This cost is in use'),
+          content: SingleChildScrollView(
+            child: Text(
+              'It was not deleted, because totals would silently drop. '
+              'Take it off here first:\n\n${by.map((x) => '• $x').join('\n')}',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(d),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
     if (!await confirm(context, 'Delete this cost?', c!.item)) return;
     if (!mounted) return;
     StoreScope.of(context).deleteCost(widget.car.id, c!.id);

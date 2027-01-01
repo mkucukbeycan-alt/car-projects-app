@@ -4,7 +4,7 @@
 import 'package:garage_money/garage_money.dart' show currencies, todayStr;
 import 'package:material_ui/material_ui.dart';
 
-import '../calc.dart' show jobTotal;
+import '../calc.dart' show jobTotal, notCounted;
 import '../allocation.dart';
 import '../edit.dart';
 import '../format.dart';
@@ -99,6 +99,7 @@ class UsesCard extends StatelessWidget {
   final List<Widget> rows;
   final String totalLabel;
   final String? total; // null: nothing to add up
+  final int left; // amounts not in [total] (jobSum)
   final String empty;
   const UsesCard({
     super.key,
@@ -106,6 +107,7 @@ class UsesCard extends StatelessWidget {
     required this.rows,
     required this.totalLabel,
     required this.total,
+    this.left = 0,
     required this.empty,
   });
 
@@ -143,9 +145,25 @@ class UsesCard extends StatelessWidget {
                   child: Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          totalLabel,
-                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              left == 0 ? totalLabel : 'Known total',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            if (left > 0)
+                              Text(
+                                notCounted(left),
+                                key: const ValueKey('uses-left-out'),
+                                style: const TextStyle(
+                                  color: PL.orange,
+                                  fontSize: 13,
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                       Text(

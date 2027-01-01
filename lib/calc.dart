@@ -101,24 +101,45 @@ CarTotals carTotals(Car car, List<Cost> costs, List<Budget> budgets, Money m) {
 
 /// A job's total in the car's currency: linked costs at their own dates,
 /// other lines at the job's date.
-double jobTotal(Job j, Car car, List<Cost> costs, Money m) {
+double jobTotal(Job j, Car car, List<Cost> costs, Money m) =>
+    jobSum(j, car, costs, m).$1;
+
+/// The total of [jobTotal], and how many amounts are not in it: a linked
+/// cost that was deleted or has no amount or valid date, and a typed amount
+/// on a job with no date.
+(double, int) jobSum(Job j, Car car, List<Cost> costs, Money m) {
   final byId = {for (final c in costs) c.id: c};
   var t = 0.0;
+  var left = 0;
   for (final l in j.lines) {
     if (l.costIds.isNotEmpty) {
       for (final id in l.costIds) {
         final c = byId[id];
         final v = c == null ? null : valueOf(c, car, m);
-        if (v == null) continue;
+        if (v == null) {
+          left++;
+          continue;
+        }
         // A share (R3) takes its part of the cost's value at the cost's
         // own date and currency.
         final whole = (c!.tutar ?? 0).toDouble();
         final part = whole == 0 ? 1.0 : shareOf(l, c) / whole;
         t += v.inCur(car.currency) * part;
       }
-    } else if (l.tutar != null && j.tarih.isNotEmpty) {
-      t += m.convert(l.tutar!, l.pb, car.currency, j.tarih) ?? 0;
+    } else if (l.tutar != null) {
+      final v = j.tarih.isEmpty
+          ? null
+          : m.convert(l.tutar!, l.pb, car.currency, j.tarih);
+      if (v == null) {
+        left++;
+      } else {
+        t += v;
+      }
     }
   }
-  return t;
+  return (t, left);
 }
+
+/// Said next to a total that misses [n] amounts; '' when it is complete.
+String notCounted(int n) =>
+    n == 0 ? '' : '$n amount${n == 1 ? '' : 's'} not counted';

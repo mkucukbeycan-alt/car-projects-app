@@ -13,6 +13,7 @@ import 'package:carprojects/screens/inventory.dart' show ItemPage;
 import 'package:carprojects/screens/jobs.dart' show JobEditor;
 import 'package:carprojects/screens/notebook.dart' show WishEditor;
 import 'package:carprojects/store.dart';
+import 'package:garage_money/garage_money.dart' show Rate;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -223,6 +224,8 @@ void main() {
         st = await withWish();
         await st.setShowAll(false);
         await settleDown();
+        // Without any rate the total would say that it misses amounts.
+        st.rates = const [Rate('2026-01-02', 40, 42)];
       });
       await open(
         t,

@@ -157,7 +157,8 @@ List<String> reportYears(List<Cost> costs, List<Job> jobs) {
 class JobRow {
   final Job job;
   final double total; // car's currency
-  JobRow(this.job, this.total);
+  final int left; // amounts not in [total] (jobSum)
+  JobRow(this.job, this.total, [this.left = 0]);
 }
 
 /// Work done of [car] in [period] (by the job's date) with their totals,
@@ -172,7 +173,8 @@ List<JobRow> jobRows(
   final out = [
     for (final j in jobs)
       if (period.isAll || period.has(j.tarih, m.today))
-        JobRow(j, jobTotal(j, car, costs, m)),
+        if (jobSum(j, car, costs, m) case (final t, final left))
+          JobRow(j, t, left),
   ];
   out.sort((a, b) => b.job.tarih.compareTo(a.job.tarih));
   return out;

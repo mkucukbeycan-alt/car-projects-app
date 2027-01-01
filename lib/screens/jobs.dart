@@ -156,6 +156,9 @@ class _JobsTabState extends State<JobsTab> {
                                     ? 'Date not known'
                                     : fmtD(j.tarih),
                                 if (j.km != null) '${nf(j.km)} km',
+                                if (jobSum(j, car, costs, m).$2 case final n
+                                    when n > 0)
+                                  notCounted(n),
                               ].join(' · '),
                               style: const TextStyle(
                                 color: PL.muted,
@@ -747,7 +750,7 @@ class _JobEditorState extends State<JobEditor> {
       [for (final l in lines) l.costIds],
       {for (final e in rows.entries) e.key: _buysOf(st, e.value)},
     );
-    final t = jobTotal(
+    final (t, left) = jobSum(
       Job(j?.id ?? '', {'tarih': date, 'lines': all}),
       widget.car,
       _costs(st),
@@ -767,6 +770,7 @@ class _JobEditorState extends State<JobEditor> {
         total: rows.isEmpty && lines.isEmpty
             ? null
             : cm(t, widget.car.currency),
+        left: left,
         rows: [
           for (final e in rows.entries)
             _partTile(context, st, e.key, e.value, byPart, [
