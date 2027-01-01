@@ -319,6 +319,18 @@ void main() {
     },
   );
 
+  test('many scattered failures in one run are all made good', () async {
+    final (db, files) = await _full('old');
+    final folder = MemFolder();
+    for (var i = 0; i < 60; i++) {
+      files.files['users/old/cars/p/n$i.jpg'] = (_b('n$i'), 'image/jpeg');
+      if (i.isEven) folder.fail['files/cars/p/n$i.jpg'] = 1 + i % 3;
+    }
+    final r = await _make(db, files, folder);
+    expect(r.failed, isEmpty);
+    expect((await findBackup(folder)).files, hasLength(63));
+  });
+
   test('a never finished folder: a damaged file of the same size', () async {
     final (db, files) = await _full('old');
     final folder = MemFolder();
