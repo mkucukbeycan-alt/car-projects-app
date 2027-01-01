@@ -3,6 +3,7 @@
 // used, and nothing is written to the records by it. The server part has
 // its own tests (functions/assistant.test.js). With SHOTS=1 this also
 // writes screenshots.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:carprojects/ai_brief.dart';
@@ -11,6 +12,7 @@ import 'package:carprojects/models.dart';
 import 'package:carprojects/screens/ask_ai.dart';
 import 'package:carprojects/screens/assistant.dart';
 import 'package:carprojects/screens/inventory.dart' show ItemPage;
+import 'package:carprojects/screens/notebook.dart' show NoteEditor;
 import 'package:carprojects/store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -392,6 +394,133 @@ void main() {
       await t.pumpAndSettle();
       await ask(t, Ai.claude, '3');
       expect(asked.last.m[1]['text'], 'Yes.');
+    });
+
+    testWidgets('Stop ends the wait, and the late answer is dropped', (
+      t,
+    ) async {
+      await open(t);
+      final late = Completer<AssistantAnswer>();
+      reply = (_) => late.future;
+      const box = Key('assistant-question');
+      await t.enterText(find.byKey(box), 'Does the kit fit?');
+      await t.tap(find.byKey(const Key('assistant-ask-gemini')));
+      await t.pump();
+      expect(find.textContaining('Gemini is reading'), findsOneWidget);
+      await t.tap(find.byKey(const Key('assistant-stop')));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Stopped.'), findsOneWidget);
+      expect(
+        t.widget<TextField>(find.byKey(box)).controller!.text,
+        'Does the kit fit?',
+      );
+      reply = (a) async => AssistantAnswer(a.ai, 'Yes, it fits.');
+      await t.tap(find.byKey(const Key('assistant-ask-claude')));
+      await t.pumpAndSettle();
+      late.complete(const AssistantAnswer(Ai.gemini, 'Too late.'));
+      await t.pumpAndSettle();
+      expect(find.text('Yes, it fits.'), findsOneWidget);
+      expect(find.text('Too late.'), findsNothing);
+      expect(t.widget<TextField>(find.byKey(box)).controller!.text, isEmpty);
+    });
+
+    testWidgets('an answer that comes after leaving and coming back shows', (
+      t,
+    ) async {
+      final st = await open(t);
+      final late = Completer<AssistantAnswer>();
+      reply = (_) => late.future;
+      await t.enterText(
+        find.byKey(const Key('assistant-question')),
+        'Does the kit fit?',
+      );
+      await t.tap(find.byKey(const Key('assistant-ask-gemini')));
+      await t.pump();
+      await t.pumpWidget(const SizedBox());
+      await t.pumpWidget(
+        StoreScope(
+          store: st,
+          child: MaterialApp(home: AssistantPage(car: st.car('p')!)),
+        ),
+      );
+      await t.pump();
+      expect(find.textContaining('Gemini is reading'), findsOneWidget);
+      late.complete(const AssistantAnswer(Ai.gemini, 'Yes, it fits.'));
+      await t.pumpAndSettle();
+      expect(find.text('Yes, it fits.'), findsOneWidget);
+    });
+
+    testWidgets('Save chat keeps every answered question in one note, and '
+        'brings it up to date', (t) async {
+      final st = await open(t);
+      final before = {for (final n in st.notesOf('p')) n.id};
+      List<NoteEntry> added() => [
+        for (final n in st.notesOf('p'))
+          if (!before.contains(n.id)) n,
+      ];
+      const save = Key('assistant-save-chat');
+      expect(find.byKey(save), findsNothing);
+      reply = (a) async => throw const AssistantException('No credit left.');
+      await ask(t, Ai.gemini, 'Lost question');
+      expect(find.byKey(save), findsNothing);
+
+      reply = (a) async => AssistantAnswer(
+        a.ai,
+        '**Yes**, on shelf B [R${_no(a.records, 'Kayser AOS')}].\n\n'
+        'CONCLUSION\nDECIDED: Fit it in spring',
+        seen: const [1],
+        sources: const [WebSource('AOS 997', 'https://parts.example/a')],
+      );
+      await ask(t, Ai.claude, 'Do I have an AOS?');
+      await _shot(t, '6-save-chat');
+      await t.tap(find.byKey(save));
+      await t.pumpAndSettle();
+      final n = added().single;
+      expect(
+        (n.kind, n.title, n.from, n.isChat),
+        ('Note', 'Do I have an AOS?', 'Claude', true),
+      );
+      expect(n.answer, contains('YOU ASKED CLAUDE:\nDo I have an AOS?'));
+      expect(n.answer, contains('Yes, on shelf B.'));
+      expect(n.answer, contains('DECIDED: Fit it in spring'));
+      expect(n.answer, contains('- Spare: Kayser AOS'));
+      expect(n.answer, contains('looked at 1 photo.'));
+      expect(n.answer, contains('https://parts.example/a'));
+      expect(n.answer, isNot(contains('Lost question')));
+      expect(n.answer, isNot(contains('[R')));
+      // Nothing new to save.
+      expect(t.widget<TextButton>(find.byKey(save)).onPressed, isNull);
+
+      // A title he changed stays; the chat itself is brought up to date.
+      await st.notesRef('p').doc(n.id).update({'title': 'AOS in hand'});
+      await t.pumpAndSettle();
+      reply = (a) async => AssistantAnswer(a.ai, 'About 2 hours.');
+      await ask(t, Ai.gemini, 'How long does it take?');
+      // A saved chat is never told to an AI as a record.
+      expect(asked.last.records, isNot(contains('AOS in hand')));
+      await t.tap(find.byKey(save));
+      await t.pumpAndSettle();
+      final again = added().single;
+      expect(
+        (again.id, again.title, again.from),
+        (n.id, 'AOS in hand', 'Claude and Gemini'),
+      );
+      expect(again.answer, contains('Yes, on shelf B.'));
+      expect(again.answer, contains('GEMINI ANSWERED:\nAbout 2 hours.'));
+
+      // Deleted in Knowledge: saving after another answer makes a new one.
+      await st.notesRef('p').doc(n.id).delete();
+      await t.pumpAndSettle();
+      await ask(t, Ai.claude, 'Thanks');
+      await t.tap(find.byKey(save));
+      await t.pumpAndSettle();
+      expect(added().single.id, isNot(n.id));
+
+      await aiOpen(t, st, NoteEditor(car: st.car('p')!, note: added().single));
+      await t.tap(find.byKey(const Key('ai-chat')));
+      await t.pumpAndSettle();
+      expect(find.text('THE WHOLE CHAT'), findsOneWidget);
+      await _shot(t, '7-saved-chat');
     });
 
     testWidgets('opened from Ask an AI, with the question typed there', (

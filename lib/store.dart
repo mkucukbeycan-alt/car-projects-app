@@ -168,6 +168,22 @@ class Store extends ChangeNotifier {
     return ref.id;
   }
 
+  /// Keeps an assistant chat as one Knowledge entry. Saved again, under the
+  /// [id] given before, only the chat is brought up to date: a title or
+  /// system he changed stays. Returns the entry's id.
+  String saveChat(String car, Map<String, dynamic> data, {String? id}) {
+    if (id == null || !notesOf(car).any((n) => n.id == id)) {
+      return saveDoc(notesRef(car), data);
+    }
+    notesRef(car)
+        .doc(id)
+        .set({
+          for (final k in ['from', 'answer']) k: data[k],
+        }, SetOptions(merge: true))
+        .catchError(_onError);
+    return id;
+  }
+
   /// Saves a garage cost from its editor. An existing one is merged, so
   /// fields the editor does not show (alloc/allocRev, `from`) are kept.
   String saveGarageCost(Map<String, dynamic> data, {String? id}) {

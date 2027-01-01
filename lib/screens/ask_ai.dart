@@ -1165,10 +1165,10 @@ class AiChatCard extends StatelessWidget {
         if (note.answer.isNotEmpty) ...[
           Row(
             children: [
-              const Expanded(
+              Expanded(
                 child: Text(
-                  'THE WHOLE ANSWER',
-                  style: TextStyle(fontSize: 11.5, color: PL.muted),
+                  note.isChat ? 'THE WHOLE CHAT' : 'THE WHOLE ANSWER',
+                  style: const TextStyle(fontSize: 11.5, color: PL.muted),
                 ),
               ),
               TextButton.icon(

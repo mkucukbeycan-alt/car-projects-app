@@ -27,6 +27,11 @@ export const MAX_PHOTOS = 8;
 /** Most back-and-forth with an AI for one question. */
 const MAX_ROUNDS = 8;
 
+// The longest wait for one question, retries and photos included, so that
+// the owner is told before Firebase stops the function at 5 minutes. Not
+// shorter: Gemini took over 2 minutes for a good answer (2027-01-01).
+const WAIT_MS = 270_000;
+
 export const RULES = `You are the assistant inside a car owner's own garage app. You answer the owner's questions about one car from the records below.
 
 1. Give a direct answer first, then the reasons. Keep it short: it is read on a phone.
@@ -230,7 +235,7 @@ class Photos {
   }
 }
 
-async function askClaude(client, ask, photos) {
+async function askClaude(client, ask, photos, signal) {
   const piece = (x) =>
     x.image
       ? {
@@ -277,31 +282,34 @@ async function askClaude(client, ask, photos) {
   // said before is always sent back unchanged. The search limit counts over
   // the whole question.
   for (let round = 0; round < MAX_ROUNDS; round++) {
-    const stream = client.beta.messages.stream({
-      model: CLAUDE_MODEL,
-      max_tokens: MAX_TOKENS,
-      output_config: { effort: 'medium' },
-      // A question Claude's safety check declines is retried by another
-      // Claude model, never by another company's.
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      ...(tools.length > 0 ? { tools } : {}),
-      // Photos are cached too, so another round doesn't pay for them again.
-      ...(photos.seen.length > 0
-        ? { cache_control: { type: 'ephemeral' } }
-        : {}),
-      // The rules and records are the same for every question of a chat, so
-      // they are cached: a follow-up costs a fraction of the first question.
-      system: [
-        { type: 'text', text: RULES },
-        {
-          type: 'text',
-          text: ask.records,
-          cache_control: { type: 'ephemeral' },
-        },
-      ],
-      messages,
-    });
+    const stream = client.beta.messages.stream(
+      {
+        model: CLAUDE_MODEL,
+        max_tokens: MAX_TOKENS,
+        output_config: { effort: 'medium' },
+        // A question Claude's safety check declines is retried by another
+        // Claude model, never by another company's.
+        betas: ['server-side-fallback-2026-07-01'],
+        fallbacks: 'default',
+        ...(tools.length > 0 ? { tools } : {}),
+        // Photos are cached too, so another round doesn't pay for them again.
+        ...(photos.seen.length > 0
+          ? { cache_control: { type: 'ephemeral' } }
+          : {}),
+        // The rules and records are the same for every question of a chat, so
+        // they are cached: a follow-up costs a fraction of the first question.
+        system: [
+          { type: 'text', text: RULES },
+          {
+            type: 'text',
+            text: ask.records,
+            cache_control: { type: 'ephemeral' },
+          },
+        ],
+        messages,
+      },
+      { signal },
+    );
     r = await stream.finalMessage();
     blocks.push(...r.content);
     searches += r.usage?.server_tool_use?.web_search_requests ?? 0;
@@ -346,7 +354,7 @@ async function askClaude(client, ask, photos) {
 // How long a refused search is remembered before it is tried again.
 const NO_SEARCH_MS = 60 * 60 * 1000;
 
-async function askGemini(client, ask, photos, memo) {
+async function askGemini(client, ask, photos, signal, memo) {
   const piece = (x) =>
     x.image
       ? {
@@ -399,6 +407,7 @@ async function askGemini(client, ask, photos, memo) {
     // 5 requests a minute, so one refused search would use them all up.
     return client.interactions.create(body, {
       maxRetries: web === 'off' ? 1 : 0,
+      signal,
     });
   };
   let { web } = ask;
@@ -532,9 +541,13 @@ export function explain(provider, e) {
  * Answers one question with the AI named in it, and only that one.
  * [clients] makes a client for an AI from its key; [keys] holds the keys;
  * [loadPhoto] fetches one of the owner's photos; [memo] keeps, between
- * questions, that a key was refused the web search.
+ * questions, that a key was refused the web search; [wait] is the longest
+ * wait for an answer, in milliseconds.
  */
-export async function answer(data, { clients, keys, loadPhoto, memo = {} }) {
+export async function answer(
+  data,
+  { clients, keys, loadPhoto, memo = {}, wait = WAIT_MS },
+) {
   const ask = readRequest(data);
   const { provider } = ask;
   const key = (keys[provider]() ?? '').trim();
@@ -545,14 +558,21 @@ export async function answer(data, { clients, keys, loadPhoto, memo = {} }) {
     );
   }
   const photos = new Photos(ask, loadPhoto);
+  const signal = AbortSignal.timeout(wait);
   let out;
   try {
     const client = clients[provider](key);
     out = await (provider === 'claude'
-      ? askClaude(client, ask, photos)
-      : askGemini(client, ask, photos, memo));
+      ? askClaude(client, ask, photos, signal)
+      : askGemini(client, ask, photos, signal, memo));
   } catch (e) {
-    const told = explain(provider, e);
+    const told = signal.aborted
+      ? new AskError(
+          'deadline-exceeded',
+          `${NAMES[provider]} took too long to answer. It may be busy: try ` +
+            'again later. Nothing was sent to another AI.',
+        )
+      : explain(provider, e);
     // For the log: what the AI's service answered.
     told.status ??= e?.status;
     throw told;

@@ -19,6 +19,7 @@ import {
 
 const got = { claude: [], gemini: [] };
 let fail = {}; // provider -> [status, message]
+let hang = false; // the AI never answers
 let failSearch = false; // Gemini refuses requests with the search tool
 let looks = []; // photo numbers the AI asks to see, one round each
 let searched = false; // the AI answers after a web search
@@ -200,6 +201,7 @@ before(async () => {
           headers: req.headers,
           body: JSON.parse(body),
         });
+        if (hang) return;
         const noSearch =
           name === 'gemini' && failSearch && body.includes('google_search');
         if (!fail[name] && !noSearch) return reply(res);
@@ -227,6 +229,7 @@ beforeEach(() => {
   got.claude = [];
   got.gemini = [];
   fail = {};
+  hang = false;
   failSearch = false;
   searched = false;
   looks = [];
@@ -312,6 +315,20 @@ test('a Gemini key from a project with billing but no credit', async () => {
   assert.equal(got.gemini.length, 1);
   assert.equal(got.claude.length, 0);
 });
+
+for (const name of ['claude', 'gemini']) {
+  test(`${name} that never answers is given up, and asked once`, async () => {
+    hang = true;
+    const t = Date.now();
+    await assert.rejects(
+      answer(ask(name), { ...deps, wait: 300 }),
+      /took too long/,
+    );
+    assert.ok(Date.now() - t < 2000);
+    assert.equal(got[name].length, 1);
+    assert.equal(got[name === 'claude' ? 'gemini' : 'claude'].length, 0);
+  });
+}
 
 test('an AI without a key says so; the other one still works', async () => {
   const keys = { claude: () => 'c-key', gemini: () => NO_KEY };

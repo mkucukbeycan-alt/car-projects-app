@@ -2,7 +2,9 @@
 // and get an answer from its records, with the records it used below it.
 // One button for each AI, so every question is sent to the one tapped and
 // to no other. It never writes a record: what is worth keeping goes through
-// "Save an AI answer", one line at a time.
+// "Save an AI answer", one line at a time, and "Save chat" keeps the whole
+// chat to read again (owner 2027-01-01).
+import 'package:garage_money/garage_money.dart' show todayStr;
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -139,7 +141,7 @@ class _AssistantPageState extends State<AssistantPage> {
       q,
     ].join('\n\n');
     final messages = c.messages(sent, text);
-    final turn = Turn(ai, web, q, records, sent: sent);
+    final turn = Turn(ai, web, q, records, sent: sent, picked: chosen);
     setState(() {
       c.turns.add(turn);
       question.clear();
@@ -148,8 +150,10 @@ class _AssistantPageState extends State<AssistantPage> {
       picked = {};
     });
     _toEnd();
+    var error = '';
+    AssistantAnswer? answer;
     try {
-      turn.answer = await askAssistant(
+      answer = await askAssistant(
         ai: ai,
         web: turn.web,
         records: text,
@@ -157,20 +161,46 @@ class _AssistantPageState extends State<AssistantPage> {
         photos: photoLinks(records, picked: chosen),
         attached: attached,
       );
-      focus = '';
     } on AssistantException catch (e) {
-      turn.error = e.message;
+      error = e.message;
     } catch (_) {
-      turn.error = '${ai.label} could not be asked. Try again.';
+      error = '${ai.label} could not be asked. Try again.';
     }
-    if (!mounted) return;
-    // A question that failed comes back, to send again to either AI.
-    if (turn.error.isNotEmpty && question.text.isEmpty) {
-      question.text = q;
-      if (picked.isEmpty) picked = chosen;
+    if (!c.finish(turn, answer: answer, error: error) || !mounted) return;
+    if (answer != null) {
+      focus = '';
+    } else {
+      _giveBack(turn);
     }
-    setState(() {});
     _toEnd();
+  }
+
+  /// A question that failed or was stopped comes back, to send again to
+  /// either AI.
+  void _giveBack(Turn t) {
+    if (question.text.isNotEmpty) return;
+    question.text = t.question;
+    if (picked.isEmpty) setState(() => picked = {...t.picked});
+  }
+
+  /// Stops waiting. What was sent can't be called back.
+  void _stop(Turn t) {
+    chat.finish(t, error: 'Stopped. The question was already sent.');
+    _giveBack(t);
+  }
+
+  void _saveChat() {
+    final c = chat;
+    final again = c.savedAs != null;
+    final done = c.answered;
+    c.savedAs = StoreScope.of(
+      context,
+    ).saveChat(widget.car.id, chatNote(done, today: todayStr()), id: c.savedAs);
+    setState(() => c.savedAnswers = done.length);
+    snack(
+      context,
+      again ? 'Saved chat brought up to date.' : 'Chat saved in Knowledge.',
+    );
   }
 
   void _save(Turn t) {
@@ -192,7 +222,10 @@ class _AssistantPageState extends State<AssistantPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ListenableBuilder(listenable: chat, builder: (c, _) => _page(c));
+
+  Widget _page(BuildContext context) {
     final st = StoreScope.of(context);
     final car = st.car(widget.car.id) ?? widget.car;
     final turns = chat.turns;
@@ -201,6 +234,16 @@ class _AssistantPageState extends State<AssistantPage> {
       appBar: AppBar(
         title: Text('Assistant · ${car.title}'),
         actions: [
+          if (chat.answered.isNotEmpty)
+            TextButton.icon(
+              key: const Key('assistant-save-chat'),
+              icon: Icon(
+                chat.saved ? Icons.bookmark_added : Icons.bookmark_add_outlined,
+                size: 20,
+              ),
+              label: Text(chat.saved ? 'Saved' : 'Save chat'),
+              onPressed: waiting || chat.saved ? null : _saveChat,
+            ),
           if (turns.isNotEmpty)
             IconButton(
               tooltip: 'New chat',
@@ -237,7 +280,12 @@ class _AssistantPageState extends State<AssistantPage> {
                       padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
                       children: [
                         for (final t in turns)
-                          _TurnView(car: car, turn: t, onSave: () => _save(t)),
+                          _TurnView(
+                            car: car,
+                            turn: t,
+                            onSave: () => _save(t),
+                            onStop: () => _stop(t),
+                          ),
                       ],
                     ),
             ),
@@ -347,10 +395,12 @@ class _TurnView extends StatelessWidget {
   final Car car;
   final Turn turn;
   final VoidCallback onSave;
+  final VoidCallback onStop;
   const _TurnView({
     required this.car,
     required this.turn,
     required this.onSave,
+    required this.onStop,
   });
 
   void _open(BuildContext context, BriefRecord r) {
@@ -421,9 +471,14 @@ class _TurnView extends StatelessWidget {
                     Expanded(
                       child: Text(
                         '${turn.ai.label} is reading your records. This can '
-                        'take a minute.',
+                        'take a few minutes.',
                         style: small,
                       ),
+                    ),
+                    TextButton(
+                      key: const Key('assistant-stop'),
+                      onPressed: onStop,
+                      child: const Text('Stop'),
                     ),
                   ],
                 ),

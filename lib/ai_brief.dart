@@ -210,7 +210,9 @@ class BriefData {
        ],
        notes = [
          for (final n in notes)
-           if (n.kind != 'Change' && _in(system, n.system, n.also)) n,
+           // A saved chat is an AI's own words, not a record.
+           if (n.kind != 'Change' && !n.isChat && _in(system, n.system, n.also))
+             n,
        ]..sort((a, b) => b.tarih.compareTo(a.tarih)),
        workshop = [
          for (final i in workshop)

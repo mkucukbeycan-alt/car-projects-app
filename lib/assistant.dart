@@ -8,10 +8,12 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:http/http.dart' as http;
 
 import 'ai_brief.dart';
-import 'models.dart' show CarPhoto;
+import 'models.dart' show CarPhoto, chatSrc;
+import 'systems.dart';
 
 enum Ai {
   claude('Claude'),
@@ -96,8 +98,17 @@ class Turn {
   final List<BriefRecord> records;
   AssistantAnswer? answer;
   String error = '';
-  Turn(this.ai, this.web, this.question, this.records, {String? sent})
-    : sent = sent ?? question;
+
+  /// Ids of the photos he picked for it.
+  final Set<String> picked;
+  Turn(
+    this.ai,
+    this.web,
+    this.question,
+    this.records, {
+    String? sent,
+    this.picked = const {},
+  }) : sent = sent ?? question;
   bool get waiting => answer == null && error.isEmpty;
 }
 
@@ -106,8 +117,30 @@ const _turnsSent = 10;
 
 /// A chat about one car. Kept while the app is open; what is worth keeping
 /// goes into Knowledge, line by line, when the owner saves it.
-class AssistantChat {
+class AssistantChat extends ChangeNotifier {
   final turns = <Turn>[];
+
+  /// Ends [turn] with its answer or an error and tells the page on screen,
+  /// which may be a newer one than the page that asked. An answer that
+  /// comes after he tapped Stop is dropped, and false returned.
+  bool finish(Turn turn, {AssistantAnswer? answer, String error = ''}) {
+    if (!turn.waiting) return false;
+    turn.answer = answer;
+    turn.error = error;
+    notifyListeners();
+    return true;
+  }
+
+  /// The Knowledge entry this chat was saved as, and how many answers it
+  /// had then.
+  String? savedAs;
+  int savedAnswers = 0;
+  List<Turn> get answered => [
+    for (final t in turns)
+      if (t.answer != null) t,
+  ];
+  bool get saved => savedAs != null && savedAnswers == answered.length;
+
   String _records = '';
 
   /// The messages for [question], after the answered ones before it. Record
@@ -139,6 +172,43 @@ class AssistantChat {
   }
 
   final _stale = <Turn>{};
+}
+
+/// The Knowledge entry for a whole chat: every answered question with the
+/// AI asked, its answer, and the records, photos and pages it used.
+Map<String, dynamic> chatNote(List<Turn> turns, {required String today}) {
+  final first = turns.first.question.trim().replaceAll(RegExp(r'\s+'), ' ');
+  final ais = {for (final t in turns) t.ai.label};
+  return {
+    'kind': 'Note',
+    'tarih': today,
+    'title': first.length <= 120 ? first : '${first.substring(0, 119)}…',
+    'system': systemOf('', first),
+    'confidence': 'Unknown',
+    'status': 'Settled',
+    'from': ais.join(' and '),
+    'src': chatSrc,
+    'answer': turns.map(_turnText).join('\n\n----------\n\n'),
+  };
+}
+
+String _turnText(Turn t) {
+  final a = t.answer!;
+  final used = readReply(a.text, t.records).used;
+  return [
+    'YOU ASKED ${t.ai.label.toUpperCase()}:\n${t.question.trim()}',
+    '${t.ai.label.toUpperCase()} ANSWERED:\n'
+        '${withoutRefs(a.text).replaceAll('**', '').trim()}',
+    if (a.cut) '(The answer stopped at its length limit.)',
+    if (used.isNotEmpty)
+      'Your records it used:\n'
+          '${used.map((r) => '- ${r.kind}: ${r.title}').join('\n')}',
+    if (a.seen.isNotEmpty)
+      'It looked at ${a.seen.length} photo${a.seen.length == 1 ? '' : 's'}.',
+    if (a.sources.isNotEmpty)
+      'Web pages it used:\n'
+          '${a.sources.map((s) => '- ${s.title}: ${s.url}').join('\n')}',
+  ].join('\n\n');
 }
 
 /// The chat of each car.

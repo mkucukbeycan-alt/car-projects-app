@@ -68,7 +68,13 @@ and no switching over when one fails; `functions/assistant.test.js` checks
 this. The assistant can't write to the records. Prices are left out unless
 ticked. It can look at the car's saved photos, up to 8 for a question: the
 function fetches only the ones asked for (`functions/photos.js`, the owner's
-own folder only) and sends them only to that AI. Web search: the AI decides, always, or never, at most 3 searches (a
+own folder only) and sends them only to that AI.
+
+An answer can take a few minutes; *Stop* ends the wait, and the function gives
+up after 4.5 minutes. *Save chat* keeps the whole chat as one Knowledge note,
+which is never sent to an AI as a record.
+
+Web search: the AI decides, always, or never, at most 3 searches (a
 hard limit for Claude, an instruction for Gemini, which has no such setting).
 
 Setup, once. No key ever goes into the app, this repository or a chat:
