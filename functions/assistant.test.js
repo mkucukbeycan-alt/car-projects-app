@@ -21,7 +21,10 @@ const got = { claude: [], gemini: [] };
 let fail = {}; // provider -> [status, message]
 let hang = false; // the AI never answers
 let failSearch = false; // Gemini refuses requests with the search tool
-let looks = []; // photo numbers the AI asks to see, one round each
+// What the AI asks to see, one round each: photo numbers, or [tool, input].
+let looks = [];
+const call = (look) =>
+  typeof look[0] === 'string' ? look : ['look_at_photos', { numbers: look }];
 let searched = false; // the AI answers after a web search
 const QUOTA =
   'You exceeded your current quota, please check your plan and billing details.';
@@ -53,7 +56,7 @@ function claudeReply(res) {
             content_block: {
               type: 'tool_use',
               id: `t${got.claude.length}`,
-              name: 'look_at_photos',
+              name: call(look)[0],
               input: {},
             },
           },
@@ -62,7 +65,7 @@ function claudeReply(res) {
             index: 0,
             delta: {
               type: 'input_json_delta',
-              partial_json: JSON.stringify({ numbers: look }),
+              partial_json: JSON.stringify(call(look)[1]),
             },
           },
           { type: 'content_block_stop', index: 0 },
@@ -146,8 +149,8 @@ function geminiReply(res) {
           {
             type: 'function_call',
             id: `g${got.gemini.length}`,
-            name: 'look_at_photos',
-            arguments: { numbers: look },
+            name: call(look)[0],
+            arguments: call(look)[1],
           },
         ],
       }),
@@ -236,7 +239,24 @@ beforeEach(() => {
 });
 
 const loaded = [];
+let closed = 0;
+// A document of 30 pages with text, or a scanned one.
+const fakeDocument = (url) => ({
+  count: 30,
+  text: (no) => (url.includes('scan') ? '' : `text of ${url} page ${no}`),
+  image: async (no) => Buffer.from(`${url}#${no}`).toString('base64'),
+  find: (terms) =>
+    url.includes('scan')
+      ? { hits: [], more: false, noText: 30 }
+      : { hits: [{ page: 12, near: terms[0] }], more: false, noText: 0 },
+  close: () => closed++,
+});
 const deps = {
+  loadDocument: async (url) => {
+    loaded.push(url);
+    if (url.includes('broken')) throw new Error('gone');
+    return fakeDocument(url);
+  },
   loadPhoto: async (url) => {
     loaded.push(url);
     if (url.includes('broken')) throw new Error('gone');
@@ -269,6 +289,9 @@ test('a question for Claude reaches Claude only', async () => {
     cut: false,
     web: { searches: 0, queries: [], sources: [], unavailable: false },
     photos: { seen: [], failed: [] },
+    documents: { read: [], failed: [] },
+    cost: 0.000104,
+    tokens: { read: 1, written: 5 },
   });
   assert.equal(got.claude.length, 1);
   assert.equal(got.gemini.length, 0);
@@ -512,4 +535,90 @@ test('photos already sent to Claude are cached between rounds', async () => {
   await answer(withPhotos('claude'), deps);
   assert.equal(got.claude[0].body.cache_control, undefined);
   assert.deepEqual(got.claude[1].body.cache_control, { type: 'ephemeral' });
+});
+
+const withDocuments = (provider) => ({
+  ...ask(provider),
+  documents: { 50: 'manual', 51: 'scan', 52: 'broken' },
+});
+
+for (const name of ['claude', 'gemini']) {
+  const other = name === 'claude' ? 'gemini' : 'claude';
+
+  test(`${name}: finds and reads document pages, only there`, async () => {
+    closed = 0;
+    loaded.length = 0;
+    looks = [
+      ['find_in_document', { number: 50, words: ['oil filter'] }],
+      ['read_document', { number: 50, pages: [12, 12, 99] }],
+      ['find_in_document', { number: 51, words: ['oil filter'] }],
+      ['read_document', { number: 52, pages: [1] }],
+      ['read_document', { number: 7, pages: [1] }],
+    ];
+    const r = await answer(withDocuments(name), deps);
+    assert.deepEqual(r.documents, {
+      read: [{ no: 50, page: 12 }],
+      failed: [52],
+    });
+    const last = JSON.stringify(got[name].at(-1).body);
+    assert.match(last, /page 12: oil filter/);
+    assert.match(last, /text of manual page 12/);
+    assert.match(last, new RegExp(b64('manual#12')));
+    assert.match(last, /has no page 99; it has 30/);
+    assert.match(last, /It is scanned/);
+    assert.match(last, /R52 could not be opened/);
+    assert.match(last, /R7 is not a document/);
+    assert.equal(got[other].length, 0);
+    // Each is fetched once and closed again.
+    assert.deepEqual(loaded, ['manual', 'scan', 'broken']);
+    assert.equal(closed, 2);
+  });
+
+  test(`${name}: at most 10 pages, and told when to answer`, async () => {
+    const all = Array.from({ length: 15 }, (_, i) => i + 1);
+    looks = [['read_document', { number: 51, pages: all }]];
+    const r = await answer(withDocuments(name), deps);
+    assert.equal(r.documents.read.length, 10);
+    assert.match(
+      JSON.stringify(got[name].at(-1).body),
+      /page 11 not shown: the limit is reached/,
+    );
+    got[name] = [];
+    looks = all.map((n) => [
+      'find_in_document',
+      { number: 50, words: [`${n}`] },
+    ]);
+    looks = looks.slice(0, 7);
+    assert.match((await answer(withDocuments(name), deps)).text, /^From/);
+    assert.equal(got[name].length, 8);
+    const told = got[name].map((x) =>
+      JSON.stringify(x.body).includes('That was the last look'),
+    );
+    assert.deepEqual(told, [...Array(7).fill(false), true]);
+  });
+
+  test(`${name}: no document look-ups without documents`, async () => {
+    await answer(ask(name), deps);
+    assert.doesNotMatch(
+      JSON.stringify(got[name][0].body.tools ?? []),
+      /document/,
+    );
+  });
+}
+
+test('documents that are not links are refused', () => {
+  for (const documents of [null, ['x'], { a: 'x' }, { 1: 2 }]) {
+    assert.throws(
+      () => readRequest({ ...ask('claude'), documents }),
+      /documents could not be read/,
+    );
+  }
+});
+
+test('Claude gives an estimated cost, over all rounds', async () => {
+  looks = [['find_in_document', { number: 50, words: ['x'] }]];
+  const r = await answer(withDocuments('claude'), deps);
+  // Two rounds of 1 token read and 5 written.
+  assert.ok(Math.abs(r.cost - (2 * (4 + 5 * 20)) / 1e6) < 1e-9);
+  assert.equal((await answer(ask('gemini'), deps)).cost, undefined);
 });

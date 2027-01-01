@@ -29,6 +29,7 @@ typedef Asked = ({
   List<Map<String, String>> m,
   Map<String, String> photos,
   List<int> attached,
+  Map<String, String> documents,
 });
 
 (String, List<BriefRecord>) _records(Store st, {bool prices = false}) =>
@@ -36,6 +37,7 @@ typedef Asked = ({
       car: st.car('p')!,
       prices: prices,
       photos: st.photosOf('p'),
+      documents: st.technicalDocsOf('p'),
       data: BriefData(
         system: null,
         build: st.buildOf('p'),
@@ -52,6 +54,11 @@ typedef Asked = ({
 
 int _no(String records, String line) =>
     int.parse(RegExp('- \\[R(\\d+)\\] $line').firstMatch(records)![1]!);
+
+/// A picture of one dot.
+final _dot = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+);
 
 Future<void> _shot(WidgetTester t, String name) async {
   if (!shots) return;
@@ -133,12 +140,25 @@ void main() {
                   {'title': 'T', 'url': 'https://x.example/'},
                 ],
               },
+              'documents': {
+                'read': [
+                  {'no': 9, 'page': 45},
+                  {'no': 9, 'page': 46},
+                ],
+                'failed': [10],
+              },
+              'cost': 0.2,
+              'tokens': {'read': 7, 'written': 3},
             },
           }),
           200,
         );
       });
       expect((a.text, a.searches, a.sources.single.title), ('ok', 1, 'T'));
+      expect(a.pages, {
+        9: [45, 46],
+      });
+      expect((a.unopenedDocs, a.cost, a.tokensRead), (1, 0.2, 7));
       expect(sent.single.headers['Authorization'], 'Bearer tok');
       final d = (jsonDecode(sent.single.body) as Map)['data'] as Map;
       expect((d['provider'], d['web']), ('claude', 'auto'));
@@ -193,6 +213,7 @@ void main() {
             required messages,
             required photos,
             required attached,
+            required documents,
           }) async {
             final a = (
               ai: ai,
@@ -201,6 +222,7 @@ void main() {
               m: messages,
               photos: photos,
               attached: attached,
+              documents: documents,
             );
             asked.add(a);
             return reply(a);
@@ -370,6 +392,82 @@ void main() {
       expect(find.text('Pick photos'), findsOneWidget);
       await ask(t, Ai.gemini, 'Next');
       expect(asked.last.attached, isEmpty);
+    });
+
+    testWidgets('documents: technical ones are offered, papers never; the '
+        'pages read are shown and open', (t) async {
+      final st = await aiUi(t);
+      LibraryItem doc(String id, String kind, {List<String> cars = const []}) =>
+          LibraryItem(id, {
+            'kind': kind,
+            'title': 'T-$id',
+            'url': 'https://x/$id.pdf',
+            'mime': 'application/pdf',
+            'cars': cars,
+          });
+      st.library = [
+        doc('shop', 'Workshop manual', cars: ['p']),
+        doc('bulletin', 'Technical bulletin'),
+        doc('othercar', 'Workshop manual', cars: ['m']),
+        for (final k in [
+          'Registration',
+          'Insurance',
+          'Inspection',
+          'Invoice',
+          'Other',
+        ])
+          doc(k, k, cars: ['p']),
+      ];
+      await aiOpen(t, st, AssistantPage(car: st.car('p')!));
+      reply = (a) async {
+        final no = _no(a.records, 'Workshop manual');
+        return AssistantAnswer(
+          a.ai,
+          'The workshop manual gives **25 Nm** for the filter housing, file '
+          'page 45, printed 17-12 [R$no].\n\nIt describes the car as built. '
+          'Your records don\'t say which housing is fitted now.',
+          pages: {
+            no: [46, 45],
+          },
+          unopenedDocs: 1,
+          cost: 0.184,
+          tokensRead: 41200,
+          tokensWritten: 830,
+        );
+      };
+      await ask(t, Ai.claude, 'Torque for the oil filter housing?');
+      final a = asked.single;
+      expect(a.documents.values, [
+        'https://x/shop.pdf',
+        'https://x/bulletin.pdf',
+      ]);
+      expect(a.records, contains('MY DOCUMENTS (2)'));
+      for (final k in ['T-Reg', 'T-Ins', 'T-Inv', 'T-Other', 'T-othercar']) {
+        expect(a.records, isNot(contains(k)), reason: k);
+      }
+      expect(
+        find.text('41k tokens read, 830 written · about \$0.18'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('A document could not be opened, or not all of it.'),
+        findsOneWidget,
+      );
+      await _shot(t, '8-document-answer');
+
+      final seen = <(String, int)>[];
+      final before = documentPage;
+      addTearDown(() => documentPage = before);
+      documentPage = (url, page) async {
+        seen.add((url, page));
+        return (_dot, 300);
+      };
+      await t.tap(find.text('File page 45'));
+      await t.pumpAndSettle();
+      expect(find.text('File page 45 of 300'), findsOneWidget);
+      await t.tap(find.byTooltip('Next page'));
+      await t.pumpAndSettle();
+      expect(seen, [('https://x/shop.pdf', 45), ('https://x/shop.pdf', 46)]);
     });
 
     test('a photo left out of presentations goes only when he picks it', () {

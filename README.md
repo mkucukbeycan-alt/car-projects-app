@@ -70,6 +70,15 @@ ticked. It can look at the car's saved photos, up to 8 for a question: the
 function fetches only the ones asked for (`functions/photos.js`, the owner's
 own folder only) and sends them only to that AI.
 
+It can also search and read the technical documents kept in the app, up to 10
+pages for a question (`functions/documents.js`): manuals, spec sheets, parts
+catalogues, wiring diagrams and bulletins (`technicalDocKinds`). Papers of any
+other kind (registration, insurance, inspection, invoice, other) are never
+offered, not even their titles. A page is sent as a picture with its text, so
+scans work; they can't be searched, so the AI starts from their contents
+pages. Below an answer are the pages it read and, for Claude, an estimated
+cost (prices in `functions/assistant.js`).
+
 An answer can take a few minutes; *Stop* ends the wait, and the function gives
 up after 4.5 minutes. *Save chat* keeps the whole chat as one Knowledge note,
 which is never sent to an AI as a record.

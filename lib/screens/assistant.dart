@@ -18,6 +18,8 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'ask_ai.dart' show SaveAnswerPage, lastAi, lastSystem;
 import 'build_sheet.dart' show PhotoPage;
+import 'docs.dart' show openDoc;
+import 'document_page.dart';
 import 'inventory.dart' show ItemPage;
 import 'jobs.dart' show JobEditor;
 import 'maint.dart' show MaintEditor;
@@ -113,6 +115,7 @@ class _AssistantPageState extends State<AssistantPage> {
       car: car,
       prices: prices,
       photos: st.photosOf(car.id),
+      documents: st.technicalDocsOf(car.id),
       data: BriefData(
         system: null,
         build: st.buildOf(car.id),
@@ -160,6 +163,7 @@ class _AssistantPageState extends State<AssistantPage> {
         messages: messages,
         photos: photoLinks(records, picked: chosen),
         attached: attached,
+        documents: documentLinks(records),
       );
     } on AssistantException catch (e) {
       error = e.message;
@@ -267,9 +271,9 @@ class _AssistantPageState extends State<AssistantPage> {
                         child: Text(
                           'Ask about this car. The answer comes from your '
                           'records and shows which ones it used. It can '
-                          'look at the photos you saved on this car, and you '
-                          'can pick some yourself. It can\'t change '
-                          'anything.',
+                          'look at the photos you saved on this car and read '
+                          'your manuals, catalogues and wiring diagrams. '
+                          'It can\'t change anything.',
                           textAlign: TextAlign.center,
                           style: TextStyle(color: PL.muted, height: 1.45),
                         ),
@@ -378,7 +382,9 @@ class _AssistantPageState extends State<AssistantPage> {
                   const SizedBox(height: 6),
                   const Text(
                     'Your question, this chat, the car\'s records and the '
-                    'photos it looks at go only to the one you tap.',
+                    'photos and manual pages it opens go only to the one you '
+                    'tap. Registration, insurance and invoices are never '
+                    'offered.',
                     style: TextStyle(color: PL.muted, fontSize: 12),
                   ),
                 ],
@@ -404,6 +410,16 @@ class _TurnView extends StatelessWidget {
   });
 
   void _open(BuildContext context, BriefRecord r) {
+    if (r.source case final CarDoc d) {
+      if (d.isReadable) {
+        openDoc(context, d);
+      } else if (d.link.isNotEmpty) {
+        _web(context, Uri.parse(d.link));
+      } else {
+        snack(context, 'This file can\'t be opened here.');
+      }
+      return;
+    }
     final page = recordPage(StoreScope.of(context), car, r);
     if (page == null) return snack(context, 'This record is no longer there.');
     openPage(context, page);
@@ -546,6 +562,46 @@ class _TurnView extends StatelessWidget {
                       style: const TextStyle(color: PL.orange, fontSize: 12.5),
                     ),
                   ),
+                if (a.pages.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  const Text('Read in your documents:', style: small),
+                  for (final r in turn.records)
+                    if (a.pages[r.no] case final pages?)
+                      if (r.source case final CarDoc d) ...[
+                        const SizedBox(height: 4),
+                        Text(r.title, style: const TextStyle(fontSize: 13.5)),
+                        Wrap(
+                          spacing: 6,
+                          children: [
+                            for (final p in [...pages]..sort())
+                              ActionChip(
+                                key: Key('assistant-page-${r.no}-$p'),
+                                avatar: const Icon(
+                                  Icons.menu_book_outlined,
+                                  size: 16,
+                                ),
+                                label: Text('File page $p'),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () => openPage(
+                                  context,
+                                  DocumentPageView(doc: d, page: p),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                ],
+                if (a.unopenedDocs > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      a.unopenedDocs == 1
+                          ? 'A document could not be opened, or not all of it.'
+                          : '${a.unopenedDocs} documents could not be opened, '
+                                'or not all of them.',
+                      style: const TextStyle(color: PL.orange, fontSize: 12.5),
+                    ),
+                  ),
                 if (a.noWeb)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
@@ -585,6 +641,11 @@ class _TurnView extends StatelessWidget {
                   const Padding(
                     padding: EdgeInsets.only(top: 8),
                     child: Text('It did not search the web.', style: small),
+                  ),
+                if (usageText(turn).isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(usageText(turn), style: small),
                   ),
                 if (keep > 0) ...[
                   const SizedBox(height: 8),

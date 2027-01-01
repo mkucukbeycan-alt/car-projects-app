@@ -85,18 +85,7 @@ Future<void> openDoc(BuildContext context, CarDoc d) async {
 /// documents (spec sheets, manuals). Display only; kinds are unchanged.
 const docGroups = [
   ('Vehicle papers', ['Registration', 'Insurance', 'Inspection', 'Invoice']),
-  (
-    'Technical',
-    [
-      'Spec sheet',
-      'Manual',
-      "Owner's manual",
-      'Workshop manual',
-      'Parts catalogue',
-      'Wiring diagram',
-      'Technical bulletin',
-    ],
-  ),
+  ('Technical', technicalDocKinds),
   // Renders, internet pictures and web pages (owner 2026-12-17): kept to
   // look things up, never facts about the car or its photos.
   ('References', [referenceKind]),
