@@ -302,6 +302,17 @@ test('Gemini failing is told, and Claude is not tried', async () => {
   assert.equal(got.claude.length, 0);
 });
 
+test('a Gemini key from a project with billing but no credit', async () => {
+  fail = { gemini: [402, 'Your prepayment credits are depleted.'] };
+  await assert.rejects(answer(ask('gemini', 'auto'), deps), (e) => {
+    assert.match(e.message, /billing but no Gemini credit/);
+    assert.equal(e.status, 402);
+    return true;
+  });
+  assert.equal(got.gemini.length, 1);
+  assert.equal(got.claude.length, 0);
+});
+
 test('an AI without a key says so; the other one still works', async () => {
   const keys = { claude: () => 'c-key', gemini: () => NO_KEY };
   await assert.rejects(

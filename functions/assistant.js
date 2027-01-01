@@ -488,6 +488,16 @@ export function explain(provider, e) {
         'Nothing was sent to another AI.',
     );
   }
+  // 402: the key's Google project has billing, so it is not on the free tier,
+  // and its prepaid Gemini credit is used up or was never bought.
+  if (provider === 'gemini' && status === 402) {
+    return new AskError(
+      'resource-exhausted',
+      "This Gemini key's Google project has billing but no Gemini credit. " +
+        'Use a key from a project without billing (free), or add credit in ' +
+        'Google AI Studio. Nothing was sent to another AI.',
+    );
+  }
   if (/credit balance|billing|spend limit|usage limit/.test(about)) {
     return new AskError(
       'resource-exhausted',
@@ -542,7 +552,10 @@ export async function answer(data, { clients, keys, loadPhoto, memo = {} }) {
       ? askClaude(client, ask, photos)
       : askGemini(client, ask, photos, memo));
   } catch (e) {
-    throw explain(provider, e);
+    const told = explain(provider, e);
+    // For the log: what the AI's service answered.
+    told.status ??= e?.status;
+    throw told;
   }
   if (!out.text.trim()) {
     throw new AskError(
